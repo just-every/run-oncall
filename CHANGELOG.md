@@ -1,3 +1,14 @@
+# 0.5.46 · 2026-11-29
+
+- With owner-only mail through the platform relay (MAIL_PROVIDER=rer, MAIL_RECIPIENTS=owner), email pages reach the installation owner at OWNER_EMAIL without the owner first opening a mailed sign-in link. The relay delivers only to the Business owner's platform-verified mailbox.
+- Pages to anyone else, to another address or to an inactive member are still refused. Other mail providers still need the owner's confirmed sign-in link or managed owner claim. Sign-in is unchanged.
+- This release adds no D1 or Durable Object migrations and keeps the existing OncallWorkspace class.
+- **Hosted rollback.** Redeploy 0.5.45 from the original deployment checkout with the same environment and private settings.
+
+### Upgrade from 0.5.45
+
+From 0.5.45, back up the existing installation. Stop local development and preview before running `rer export --output exports/before-0.5.46.rer`. For a hosted installation, use the original deployment checkout and credentials to export the hosted D1 database, and keep the deployment record and private settings. Fetch and check out the published `v0.5.46` tag. Restart local development with `rer dev --host localhost`, or redeploy using `rer deploy --environment ENVIRONMENT --env-file PRIVATE_FILE`. No setting changes: with `MAIL_PROVIDER=rer` and `MAIL_RECIPIENTS=owner`, an email rule for the owner's `OWNER_EMAIL` contact now pages without a prior sign-in click. For rollback, redeploy 0.5.45 from the original checkout with the same environment and private settings. No migration or Durable Object class change is required.
+
 # 0.5.45 · 2026-11-29
 
 - Oncall pages the installation owner by text through the platform relay. Due email goes before text when the saved rules have the same delay. Acknowledgment stops later steps.
