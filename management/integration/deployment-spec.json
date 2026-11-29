@@ -494,6 +494,7 @@
     "MAIL_FROM": "",
     "MAIL_PROVIDER": "",
     "MAIL_RELAY_URL": "",
+    "TEXT_RELAY_URL": "",
     "MAIL_ACCOUNT_ID": ""
   },
   "secretNames": [
@@ -507,13 +508,7 @@
     "MAIL_RECIPIENTS",
     "INBOUND_EMAIL_DOMAIN",
     "PAGERDUTY_OAUTH_CLIENT_ID",
-    "PAGERDUTY_OAUTH_CLIENT_SECRET",
-    "TWILIO_ACCOUNT_SID",
-    "TWILIO_AUTH_TOKEN",
-    "TWILIO_API_KEY_SID",
-    "TWILIO_API_KEY_SECRET",
-    "TWILIO_FROM_NUMBER",
-    "TWILIO_TO_NUMBER"
+    "PAGERDUTY_OAUTH_CLIENT_SECRET"
   ],
   "schedules": [
     "* * * * *"

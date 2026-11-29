@@ -13,7 +13,8 @@
   "originVar": "AUTH_ORIGIN",
   "publicSettings": [
     "MAIL_FROM",
-    "MAIL_RELAY_URL"
+    "MAIL_RELAY_URL",
+    "TEXT_RELAY_URL"
   ],
   "vars": {
     "AUTH_LOCAL": "false"
@@ -87,33 +88,8 @@
       "optional": true
     },
     {
-      "binding": "TWILIO_ACCOUNT_SID",
-      "environment": "TWILIO_ACCOUNT_SID",
-      "optional": true
-    },
-    {
-      "binding": "TWILIO_AUTH_TOKEN",
-      "environment": "TWILIO_AUTH_TOKEN",
-      "optional": true
-    },
-    {
-      "binding": "TWILIO_API_KEY_SID",
-      "environment": "TWILIO_API_KEY_SID",
-      "optional": true
-    },
-    {
-      "binding": "TWILIO_API_KEY_SECRET",
-      "environment": "TWILIO_API_KEY_SECRET",
-      "optional": true
-    },
-    {
-      "binding": "TWILIO_FROM_NUMBER",
-      "environment": "TWILIO_FROM_NUMBER",
-      "optional": true
-    },
-    {
-      "binding": "TWILIO_TO_NUMBER",
-      "environment": "TWILIO_TO_NUMBER",
+      "binding": "TEXT_RELAY_URL",
+      "environment": "TEXT_RELAY_URL",
       "optional": true
     }
   ],

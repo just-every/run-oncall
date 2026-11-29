@@ -1,7 +1,7 @@
 import {fail,type State} from '../domain.ts';
 
 // Stored run outcomes end with the claim "no sender, paging OFF", written before Oncall had a sender and kept as
-// recorded. The sender and its pages are read from the SMS paging tables (sms-paging/run-pages.ts) instead.
+// recorded. The sender and its pages are read from the page delivery log instead.
 const senderClaim = /;\s*(recorded only; )?no sender(, paging OFF)?$/;
 const outcome = (text:string) => text.replace(senderClaim,'');
 /** Viewer-or-above read of on-call assignment and notification records. What was texted is added by the API from oc_page_deliveries. */

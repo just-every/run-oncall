@@ -2,7 +2,7 @@ import type {Alert, State} from '../family/response-operations/domain';
 import {onCallNotifications} from '../family/response-operations/on-call-notifications/read';
 import type {OnCall} from '../on-call/read';
 import {shortTime} from '../reviews/time';
-import {PageLog} from '../sms-paging/PageLog';
+import {PageLog} from '../paging/PageLog';
 
 const duration=(seconds:number)=>{
   const hours=Math.floor(seconds/3600),minutes=Math.floor(seconds%3600/60),rest=seconds%60;
@@ -31,14 +31,14 @@ export function AlertNotificationRun({alert,state,onCall,unmatched}:{alert:Alert
         <p>Future alerts can go to the primary on call when the service’s rotas point to one available primary. Check the <a href={rotaPath}>rota</a>.</p>
       </>}
     </>:<>
-      <PageLog alert={alert.id} step={run.step} names={Object.fromEntries(state.members.map(member=>[member.id,member.name]))}/>
+      <PageLog alert={alert.id} revision={alert.revision} names={Object.fromEntries(state.members.map(member=>[member.id,member.name]))}/>
       {run.status==='answered'&&<p className="alert-run-outcome">Answered · The alert was acknowledged; later steps have stopped.</p>}
       {run.status==='closed'&&<p className="alert-run-outcome">Closed · {run.outcome}</p>}
       <ol className="alert-notification-rules" aria-label="Recorded notification steps">
         {run.records.map(record=><li key={record.id}>
           <div className="alert-notification-title"><strong>{record.person?.name??'Nobody on call'}{record.contact&&' · '+{email:'Email',phone:'Phone call',sms:'Text message'}[record.contact.type]}</strong><span className={'alert-notification-state is-'+record.status}>{statuses[record.status]}</span></div>
           {record.contact?<>
-            <p>{record.contact.label} · {record.contact.type==='email'?record.contact.address:'+'+record.contact.countryCode+' '+record.contact.address}</p>
+            <p>{record.contact.label}{record.contact.type==='sms'?'':record.contact.type==='email'?' · '+record.contact.address:' · +'+record.contact.countryCode+' '+record.contact.address}</p>
             <p>Step {record.step} · {record.rule!.delayMinutes===0?'At step start':duration(record.rule!.delayMinutes*60)+' into the step'} · <time dateTime={record.dueAt}>{shortTime(record.dueAt)}</time></p>
             <p>{record.waitSeconds===0?'No wait':`Wait ${duration(record.waitSeconds)}`} {record.next==='rule'?'before the next rule':record.next==='step'?'before step 2':'before the run ends'}.</p>
           </>:<p>{!record.person?'No responder was on call for this step.':record.person.name==='Erased member'?'This recipient was erased.':<>No notification rule matches this alert. <a href="/settings/team">Add one</a></>}</p>}

@@ -4,7 +4,7 @@ import {normalizeEmail} from '../../../modules/operator-auth/index.mjs';
 import type {MailMessage, MailSender} from '../../../modules/operator-auth/index.mjs';
 import {escapeHtml} from '../../../modules/operator-auth/http.mjs';
 import type {State} from '../domain';
-import type {DueEmail} from './model';
+import type {DuePage} from './model';
 
 type Mail = NonNullable<ReturnType<typeof pagingMail>>;
 type Attempt = {id: string; statement: D1PreparedStatement; message: MailMessage | null};
@@ -24,7 +24,7 @@ async function verifiedOwner(db: D1Database, env: Bindings) {
   return owner && {...owner, address};
 }
 
-export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail, state: State, due: DueEmail[], token: string, at: number): Promise<Attempt[]> {
+export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail, state: State, due: DuePage[], token: string, at: number): Promise<Attempt[]> {
   if (!due.length) return [];
   const owner = mail.mode === 'owner' ? await verifiedOwner(db, env) : null;
   const members = new Map(state.members.map(member => [member.id, member]));
@@ -64,21 +64,17 @@ function pageMessage(env: Bindings, id: string, to: string, title: string, servi
   };
 }
 
-export async function sendClaimedEmailPages(db: D1Database, sender: MailSender, attempts: Attempt[], results: D1Result[]) {
-  const settlements = await Promise.all(attempts.map(async ({id, message}, index) => {
-    if (!message || results[index].meta.changes !== 1) return;
-    let accepted = false, providerRef: string | null = null, detail = 'Mail provider could not accept this page';
-    try {
-      const result = await sender.send(message);
-      accepted = result.status === 'accepted';
-      providerRef = accepted ? result.providerMessageId : null;
-      if (result.status === 'uncertain') detail = 'Mail provider outcome unknown';
-    } catch { /* Never retain provider bodies or recipient addresses in the delivery log. */ }
-    return db.prepare("UPDATE oc_page_deliveries SET status=?,provider_ref=?,detail=?,updated_at=? WHERE id=? AND status='sending'")
-      .bind(accepted ? 'sent' : 'failed', providerRef, accepted ? null : detail, Date.now(), id);
-  }));
-  const writes = settlements.filter(statement => statement !== undefined);
-  if (writes.length) await db.batch(writes);
+export async function sendClaimedEmailPage(db: D1Database, sender: MailSender, {id, message}: Attempt) {
+  if (!message) return;
+  let accepted = false, providerRef: string | null = null, detail = 'Mail provider could not accept this page';
+  try {
+    const result = await sender.send(message);
+    accepted = result.status === 'accepted';
+    providerRef = accepted ? result.providerMessageId : null;
+    if (result.status === 'uncertain') detail = 'Mail provider outcome unknown';
+  } catch { /* Never retain provider bodies or recipient addresses in the delivery log. */ }
+  await db.prepare("UPDATE oc_page_deliveries SET status=?,provider_ref=?,detail=?,updated_at=? WHERE id=? AND status='sending'")
+    .bind(accepted ? 'sent' : 'failed', providerRef, accepted ? null : detail, Date.now(), id).run();
 }
 
 export async function closeInterruptedEmailPages(db: D1Database, at: number) {

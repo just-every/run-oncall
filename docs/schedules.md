@@ -67,6 +67,6 @@ You or a workspace administrator can revoke a subscription. The next read is ref
 
 ## Escalation policy as data
 
-On the rota page, expand **Paging** to see which channels are configured and to set the escalation waits. Oncall uses the saved policy for the contact order and timing. Email pages use the installation's mail sender and the on-call recipient's matching notification rule. Text messages require a separate sender and an administrator's switch on the rota. See [Paging](paging.md) and [What Oncall does not do](limits.md).
+On the rota page, expand **Paging** to see which channels are configured and to set the escalation waits. Oncall uses the saved policy for the contact order and timing. Email pages use the installation's mail sender and the responder's matching notification rule. A matching SMS rule for the selected owner pages them through the Business relay. See [Paging](paging.md) and [What Oncall does not do](limits.md).
 
 Machine API schedule publication and explicit import adoption record the same schedule-change obligations atomically. The machine client remains the recorded creator and permanent audit actor; adoption records the current administrator. Neither path sends a notice.

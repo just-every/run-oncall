@@ -2,142 +2,215 @@ import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {localWorker} from './worker.mjs';
 
-// The real emitted Worker and D1; only Twilio's API is faked, inside the Worker at the network edge.
-// No real text message is ever sent from a test.
-const sid = 'AC' + '0'.repeat(32), token = 'synthetic-twilio-auth-token', from = '+15550100000', ownerNumber = '+15550100001', bobNumber = '+14155550123';
-const twilio = `
+const origin = 'https://paging.example.test';
+const relay = 'https://relay.example.test';
+const mailUrl = relay + '/api/managed-mail/send';
+const textUrl = relay + '/api/managed-mail/text';
+const accountUrl = relay + '/account';
+const key = randomBytes(32).toString('base64url');
+const owner = 'paging-owner@example.test';
+const legacyNumber = '2025550147';
+const retryAfter = 91;
+const privateMarker = 'private synthetic relay response';
+
+// Both transports use the emitted Worker. The recorder substitutes only for
+// the relay and never stores authorization headers or unmasked destinations.
+const fetchSource = `
 let providerMode='normal',providerCalls=[],pkceChallenge='',pkceValid=true,revoked=false;
 globalThis.fetch=async (input,init)=>{
  const request=new Request(input,init);
- if(request.url!=='https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json'||request.method!=='POST')throw Error('Unexpected outbound request '+request.url);
- const form=Object.fromEntries(new URLSearchParams(await request.text()));
- providerCalls.push({to:form.To,from:form.From,body:form.Body,auth:request.headers.get('authorization')==='Basic '+btoa('${sid}:${token}')});
- if(providerMode==='down')return Response.json({code:20500,message:'Down for '+form.To},{status:503});
- if(providerMode==='bad')return Response.json({code:21211,message:'The number '+form.To+' is not valid'},{status:400});
- return Response.json({sid:'SM'+providerCalls.length.toString().padStart(32,'0'),status:'queued'},{status:201});
+ const channel=request.url===${JSON.stringify(mailUrl)}?'email':request.url===${JSON.stringify(textUrl)}?'sms':'unexpected';
+ const auth=request.headers.get('Authorization')==='Bearer '+${JSON.stringify(key)};
+ const call={channel,valid:false};
+ providerCalls.push(call);
+ if (channel==='unexpected'||request.method!=='POST'||!auth) return new Response(null,{status:403});
+ const body=await request.json();
+ if (channel==='email') {
+  call.valid=body.to===${JSON.stringify(owner)}&&typeof body.text==='string';
+  call.text=body.text;
+  return Response.json({accepted:true,queued:true,messageId:'<oncall@relay.example.test>'},{status:202});
+ }
+ call.valid=Object.keys(body).join()==='text'&&typeof body.text==='string'&&body.text.length>0&&body.text.length<=300;
+ call.text=body.text;
+ if (providerMode==='phone-required') return Response.json({code:'business_text_owner_phone_required',
+  error:'The owner has not confirmed a mobile number yet: he adds it under Account at '+${JSON.stringify(accountUrl)}},{status:409});
+ const privateError=${JSON.stringify(privateMarker + ' ' + legacyNumber)};
+ if (providerMode==='unavailable') return Response.json({code:'managed_text_unavailable',error:privateError},{status:503});
+ if (providerMode==='forbidden') return Response.json({code:'business_text_recipient_forbidden',error:privateError},{status:403});
+ if (providerMode==='limited') return Response.json({code:'managed_text_limited',error:privateError},
+  {status:429,headers:{'Retry-After':${JSON.stringify(String(retryAfter))}}});
+ return Response.json({accepted:true,queued:true,textId:'text-00000000-0000-4000-8000-000000000001',to:'…1234'},{status:202});
 };`;
-const ok = (r, status = 200) => {assert.equal(r.status, status, JSON.stringify(r.value)); return r.value;};
-// Readiness says what the SMS sender does; its paging row and coverage read the same state as GET /api/paging/sms.
-const coverage = async (worker, cookie) => {const r = (await worker.request('/api/readiness', undefined, cookie)).value; return {...r.pagerCoverage, row: r.matrix.find(row => row.id === 'paging')};};
-const w = await localWorker({TWILIO_ACCOUNT_SID: sid, TWILIO_AUTH_TOKEN: token, TWILIO_FROM_NUMBER: from, TWILIO_TO_NUMBER: ownerNumber}, {clock: true, fetchSource: twilio});
-const bare = await localWorker({}, {outboundLedger: true});
+
+const w = await localWorker({
+  AUTH_LOCAL: 'false', AUTH_ORIGIN: origin, OWNER_EMAIL: owner,
+  MAIL_PROVIDER: 'rer', MAIL_RECIPIENTS: 'owner', MAIL_API_KEY: key,
+  MAIL_FROM: 'Oncall <oncall@example.test>', MAIL_RELAY_URL: mailUrl, TEXT_RELAY_URL: textUrl,
+}, {clock: true, requestOrigin: origin, fetchSource});
+
 try {
-  const start = Date.now();
   let cookie;
-  const req = (path, data) => w.request(path, data, cookie);
-  const mode = async value => ok(await w.request('/__provider_control', {mode: value}));
-  const calls = async () => (await w.request('/__provider_calls')).value.calls;
-  const tick = async at => {await w.time(at); assert.equal((await w.send('/cdn-cgi/local/scheduled', undefined, {}, 'GET')).status, 200);};
-  await w.time(start);
-  cookie = (await w.request('/api/setup', {name: 'Paging operator', password: 'synthetic-paging-operator-password'})).cookie;
-  const admin = ok(await req('/api/session')).member;
-  // The deploying owner is this administrator: TWILIO_TO_NUMBER is theirs.
-  w.sql(`INSERT INTO oa_operators(id,email,display_name,role,status,created_at) VALUES('op-owner','owner@example.test','Owner','owner','active',0)`);
-  w.sql(`INSERT INTO operator_members(operator_id,member_id) VALUES('op-owner','${admin.id}')`);
-  const bob = ok(await req('/api/members', {name: 'Second Responder', role: 'responder', password: 'synthetic-paging-bob-password'}), 201);
-  ok(await req(`/api/members/${bob.id}/notification-rules`, {revision: 0, contacts: [{id: 'mobile', type: 'sms', label: 'Mobile', address: '4155550123', countryCode: 1}], rules: []}));
-  ok(await req('/api/command', {type: 'service', id: 'checkout', name: 'Checkout', environment: 'production', owner: admin.id, runbook: [], pager: ''}));
-  const schedule = ok(await req('/api/paging/schedules', {id: 'checkout', service: 'checkout', name: 'Checkout rota', revision: 0, timezone: 'UTC', validFrom: '2026-01-01T00:00:00.000Z', validUntil: null,
-    primary: {anchorLocal: '2026-11-01T00:00', periodDays: 1, members: [admin.id], ambiguity: 'earlier'}, backup: {anchorLocal: '2026-11-01T00:00', periodDays: 1, members: [bob.id], ambiguity: 'earlier'}, overrides: []}));
-  ok(await req('/api/paging/policies', {service: 'checkout', scheduleId: schedule.id, revision: 0, primaryWaitSeconds: 1200, backupWaitSeconds: 600, retrySeconds: 10, maxAttempts: 1}));
-  ok(await req('/api/response/services/checkout', {baseVersion: 0, defaultMode: 'incident', recoveredNotice: 'silent', rules: [], reason: 'Coordinate checkout'}), 201);
-  const key = randomBytes(32).toString('hex');
-  ok(await req('/api/intake/sources', {id: 'monitor', name: 'Checkout monitoring', provider: 'pagerduty', service: 'checkout', key, revision: 0}), 201);
-  const trigger = async dedup => ok(await w.request('/v2/enqueue', {routing_key: key, event_action: 'trigger', dedup_key: dedup, payload: {summary: 'Checkout latency ' + dedup, source: 'checkout-monitor', severity: 'critical'}}), 202);
-  const alertFor = async dedup => (ok(await req('/api/state')).alerts).find(a => a.key === dedup);
-  const pages = async dedup => ok(await req('/api/paging/sms/deliveries?alert=' + encodeURIComponent((await alertFor(dedup)).id))).deliveries;
-  const acknowledge = async dedup => {
-    const state = ok(await req('/api/state')), incident = state.incidents.find(i => i.alerts.includes(state.alerts.find(a => a.key === dedup).id));
-    ok(await req('/api/command', {type: 'transition', incident: incident.id, revision: incident.revision, state: 'acknowledged', summary: 'On it'}));
+  const request = (path, data, status = 200) => w.request(path, data, cookie, {origin, 'CF-Connecting-IP': '192.0.2.30'})
+    .then(response => {
+      assert.equal(response.status, status, path.split('?')[0]);
+      return response;
+    });
+  const read = async (path, data, status) => (await request(path, data, status)).value;
+  const calls = async () => (await read('/__provider_calls')).calls;
+  const channels = () => read('/api/paging/channels');
+  const assertCalls = async (...expected) => {
+    const attempts = await calls();
+    assert.deepEqual(attempts.map(call => [call.channel, call.valid]), expected.map(channel => [channel, true]));
+    return attempts;
+  };
+  const cron = async () => assert.equal((await w.send('/cdn-cgi/local/scheduled', undefined, {}, 'GET')).status, 200);
+  const tick = async at => {await w.time(at); await cron();};
+
+  await request('/auth/bootstrap', {token: w.vars.SETUP_TOKEN, displayName: 'Paging operator'}, 303);
+  await request('/auth/magic-link', {email: owner}, 202);
+  const [signIn] = await assertCalls('email');
+  const confirm = new URL(signIn.text.split('\n').at(-1));
+  assert.ok(confirm.origin === origin && confirm.pathname === '/auth/confirm', 'relay mail carries the owner sign-in link');
+  cookie = (await request('/auth/confirm', {token: confirm.searchParams.get('token')}, 303)).cookie;
+  const admin = (await read('/api/session')).member;
+  const backup = await read('/api/members', {
+    name: 'Backup responder', role: 'responder', password: 'synthetic-backup-responder-password',
+  }, 201);
+
+  const contact = {
+    email: {id: 'inbox', type: 'email', label: 'Work email', address: owner, countryCode: null},
+    text: {id: 'account-mobile', type: 'sms', label: 'Account mobile', address: '', countryCode: null},
+    legacy: {id: 'old-mobile', type: 'sms', label: 'Old mobile', address: legacyNumber, countryCode: 1},
+  };
+  const rule = (id, destination, delayMinutes) => ({id, contact: destination.id, delayMinutes, urgency: 'high'});
+  const saveRules = (member, revision, contacts, rules) => read('/api/members/' + member.id + '/notification-rules', {revision, contacts, rules});
+  await saveRules(admin, 0, Object.values(contact), [rule('text-first', contact.legacy, 0), rule('email-first', contact.email, 0)]);
+  await saveRules(backup, 0, [contact.legacy], [rule('backup-text', contact.legacy, 0)]);
+  const service = 'checkout';
+  const intakeKey = randomBytes(32).toString('hex');
+  await read('/api/command', {type: 'service', id: service, name: 'Checkout', environment: 'production', owner: admin.id, runbook: [], pager: ''});
+  const rotation = member => ({anchorLocal: '2026-01-01T00:00', periodDays: 1, members: [member.id], ambiguity: 'earlier'});
+  const schedule = await read('/api/paging/schedules', {
+    id: service, service, name: 'Checkout rota', revision: 0, timezone: 'UTC',
+    validFrom: '2026-01-01T00:00:00.000Z', validUntil: null, primary: rotation(admin), backup: rotation(backup), overrides: [],
+  });
+  await read('/api/paging/policies', {service, scheduleId: schedule.id, revision: 0, secondStep: 'backup',
+    primaryWaitSeconds: 300, backupWaitSeconds: 180, retrySeconds: 10, maxAttempts: 1});
+  await read('/api/response/services/' + service, {
+    baseVersion: 0, defaultMode: 'incident', recoveredNotice: 'silent', rules: [], reason: 'Coordinate checkout',
+  }, 201);
+  await read('/api/intake/sources', {id: service, name: 'Checkout monitor', provider: 'pagerduty', service, key: intakeKey, revision: 0}, 201);
+
+  const trigger = id => read('/v2/enqueue', {routing_key: intakeKey, event_action: 'trigger', dedup_key: id,
+    payload: {summary: 'Checkout timeout ' + id, source: 'checkout monitor', severity: 'critical', custom_details: {privateMarker}}}, 202);
+  const run = async alert => {
+    const {runs} = await read('/api/on-call/notifications?alert=' + encodeURIComponent(alert.id));
+    assert.equal(runs.length, 1);
+    return runs[0];
+  };
+  const page = async alert => (await run(alert)).pages.find(item => item.channel === 'sms');
+  const expectPage = async (alert, status, attempts) => {
+    const row = await page(alert);
+    assert.ok(row, 'the notification run contains an SMS page');
+    assert.deepEqual([row.alert, row.step, row.schedule, row.member, row.status, row.attempts],
+      [alert.id, 1, schedule.id, admin.id, status, attempts]);
+    const serialized = JSON.stringify(row);
+    assert.ok(![owner, key, legacyNumber, privateMarker].some(privateValue => serialized.includes(privateValue)), 'the page log keeps only safe relay details');
+    return row;
+  };
+  const acknowledge = async alert => {
+    const {incidents} = await read('/api/state');
+    const incident = incidents.find(item => item.alerts.includes(alert.id));
+    assert.ok(incident);
+    await read('/api/command', {type: 'transition', incident: incident.id, revision: incident.revision, state: 'acknowledged', summary: 'On it'});
+  };
+  let at = Date.now();
+  const start = async (id, mode = 'normal') => {
+    at += 600_000;
+    await w.time(at);
+    await read('/__provider_control', {mode});
+    await trigger(id);
+    const {alerts} = await read('/api/state');
+    const alert = alerts.find(item => item.key === id);
+    assert.ok(alert);
+    await assertCalls();
+    return alert;
   };
 
-  // OFF by default: a sender is configured but no rota is switched on, so an alert pages nobody.
-  assert.equal(ok(await req('/api/paging/sms')).configured, true);
-  await trigger('off'); await tick(start + 1000);
-  assert.deepEqual(await calls(), [], 'no rota has paging on');
-  let ready = await coverage(w, cookie);
-  assert.deepEqual([ready.paging, ready.sender, ready.row.state], ['off', 'sms', 'off']);
-  assert.match(ready.reason, /SMS sender is configured, but no rota has paging switched on/);
+  assert.deepEqual(await channels(), {email: 'owner', text: 'unverified'});
+  const queued = await start('queued');
+  await trigger('queued');
+  await assertCalls();
+  await Promise.all([cron(), cron()]);
+  const [sentMail, sentText] = await assertCalls('email', 'sms');
+  for (const {text} of [sentMail, sentText]) {
+    assert.ok(text.includes('Checkout timeout queued'));
+    assert.ok(text.includes('/alerts/' + queued.id));
+    assert.ok(![owner, legacyNumber, key, privateMarker].some(privateValue => text.includes(privateValue)), 'the page carries only the alert summary and its link');
+  }
+  const accepted = await expectPage(queued, 'sent', 1);
+  assert.equal(accepted.toHint, '1234');
+  assert.ok(/queued.*relay/i.test(accepted.detail), 'the record describes relay queue acceptance');
+  assert.deepEqual(await channels(), {email: 'owner', text: 'on'});
+  await tick(at + 301_000);
+  await assertCalls('email', 'sms');
+  const skipped = (await run(queued)).pages.find(item => item.channel === 'sms' && item.step === 2);
+  assert.ok(skipped, 'the non-owner escalation leaves a page record');
+  assert.deepEqual([skipped.member, skipped.status, skipped.attempts], [backup.id, 'skipped', 0]);
+  assert.ok(/installation owner/i.test(skipped.detail), 'the non-owner refusal is visible');
+  await acknowledge(queued);
 
-  // Only an administrator switches a rota on; the owner then gets exactly one page per new alert however often it is delivered (an alert open before the switch is not texted about).
-  const viewer = await w.request('/api/login', {name: 'Second Responder', password: 'synthetic-paging-bob-password'});
-  ok(await w.request('/api/paging/sms/schedules', {schedule: schedule.id, enabled: true}, viewer.cookie), 403);
-  ok(await req('/api/paging/sms/schedules', {schedule: 'missing', enabled: true}), 404);
-  await w.time(start + 500);
-  assert.deepEqual(ok(await req('/api/paging/sms/schedules', {schedule: schedule.id, enabled: true})), {schedule: schedule.id, enabled: true});
-  ready = await coverage(w, cookie);
-  assert.deepEqual([ready.paging, ready.sender, ready.row.state], ['on', 'sms', 'unproven-live']);
-  assert.match(ready.reason, /^Paging is on by SMS for 1 rota/);
-  await trigger('first'); await trigger('first');
-  await Promise.all([tick(start + 61_000), tick(start + 61_000)]); await tick(start + 62_000);
-  let sent = await calls();
-  assert.equal(sent.length, 1, 'one alert, however many deliveries and overlapping crons, is one page');
-  assert.deepEqual({to: sent[0].to, from: sent[0].from, auth: sent[0].auth}, {to: ownerNumber, from, auth: true});
-  assert.match(sent[0].body, /Checkout latency first/); assert.match(sent[0].body, /\/alerts\//);
-  let log = await pages('first');
-  assert.deepEqual(log.map(p => [p.step, p.status, p.toHint, p.attempts]), [[1, 'sent', '0001', 1]]);
-  assert.ok(!JSON.stringify(log).includes(ownerNumber.slice(1, 8)), 'the log keeps four digits, never the number');
-  // Health and the alert's run record report the same sender and the same page, never a credential or a number.
-  const health = ok(await w.request('/health'));
-  assert.equal(health.paging, 'configured');
-  assert.ok(![token, ownerNumber, from].some(secret => JSON.stringify(health).includes(secret)));
-  let record = ok(await req('/api/on-call/notifications?alert=' + encodeURIComponent((await alertFor('first')).id)));
-  assert.equal(record.sender, 'sms');
-  assert.deepEqual([record.runs[0].sender, record.runs[0].paging, record.runs[0].pages.map(p => [p.step, p.status, p.toHint])], ['sms', 'on', [[1, 'sent', '0001']]]);
-  assert.ok(!/no sender|paging OFF/.test(JSON.stringify(record)), 'the run record no longer says nothing was sent');
+  for (const [mode, detail, textState] of [
+    ['phone-required', /account/i, 'owner-phone-required'],
+    ['unavailable', /platform/i, 'unavailable'],
+    ['forbidden', /refused/i, undefined],
+  ]) {
+    const alert = await start(mode, mode);
+    await tick(at + 1_000);
+    await assertCalls('email', 'sms');
+    const failed = await expectPage(alert, 'failed', 1);
+    assert.ok(detail.test(failed.detail), 'the run shows the safe reason the text was refused');
+    if (mode === 'phone-required') assert.ok(failed.detail.includes(accountUrl), 'the refusal links to Account');
+    if (textState) assert.equal((await channels()).text, textState);
+    if (mode === 'phone-required') assert.equal((await channels()).confirmAt, accountUrl);
+    await tick(at + 180_000);
+    await assertCalls('email', 'sms');
+    await acknowledge(alert);
+  }
 
-  // No acknowledgment in 20 minutes: person 2 is paged, once.
-  await tick(start + 1199_000 - 1000); assert.equal((await calls()).length, 1);
-  await tick(start + 1200_000 + 61_000); await tick(start + 1200_000 + 62_000);
-  sent = await calls(); assert.equal(sent.length, 2);
-  assert.equal(sent[1].to, bobNumber); assert.match(sent[1].body, /^Escalated, no ack in 20 min/);
-  assert.deepEqual((await pages('first')).map(p => [p.step, p.status]).sort(), [[1, 'sent'], [2, 'sent']]);
+  const limited = await start('limited', 'limited');
+  const initialAttempt = at + 1_000;
+  await tick(initialAttempt);
+  await assertCalls('email', 'sms');
+  const deferred = await expectPage(limited, 'retry', 1);
+  const retryAt = initialAttempt + retryAfter * 1_000;
+  assert.equal(deferred.nextAttempt, retryAt, 'the next attempt follows the relay’s Retry-After');
+  await tick(retryAt - 1);
+  await assertCalls('email', 'sms');
+  await w.time(retryAt);
+  await Promise.all([cron(), cron()]);
+  await expectPage(limited, 'failed', 2);
+  await tick(at + 290_000);
+  await assertCalls('email', 'sms', 'sms');
+  await acknowledge(limited);
 
-  // An acknowledgment stops escalation.
-  const t2 = start + 4000_000; await w.time(t2);
-  await trigger('acked'); await tick(t2 + 61_000); assert.equal((await calls()).length, 3);
-  await acknowledge('acked'); await tick(t2 + 1300_000);
-  assert.equal((await calls()).length, 3, 'no second page after an acknowledgment');
-  assert.deepEqual((await pages('acked')).map(p => p.step), [1]);
+  await saveRules(admin, 1, [contact.email, contact.text], [
+    rule('email-first', contact.email, 0), rule('text-first', contact.text, 0),
+    rule('email-later', contact.email, 2), rule('text-later', contact.text, 2),
+  ]);
+  const answered = await start('answered', 'limited');
+  await tick(at + 1_000);
+  await expectPage(answered, 'retry', 1);
+  await acknowledge(answered);
+  await tick(at + 301_000);
+  await assertCalls('email', 'sms');
+  const stopped = await run(answered);
+  assert.equal(stopped.status, 'answered');
+  assert.deepEqual(stopped.records.filter(record => record.rule?.delayMinutes === 2).map(record => record.state), ['stopped', 'stopped']);
+  assert.deepEqual(stopped.pages.map(item => [item.channel, item.step, item.status, item.attempts]),
+    [['email', 1, 'sent', 1], ['sms', 1, 'failed', 1]]);
 
-  // A failed send is recorded and visible; transient failures retry on a ladder, a permanent one does not.
-  const t3 = start + 9000_000; await w.time(t3);
-  await mode('down'); await trigger('down'); await tick(t3 + 61_000);
-  let [row] = await pages('down'); assert.deepEqual([row.status, row.attempts, row.detail], ['retry', 1, 'twilio 503 code 20500']);
-  await tick(t3 + 62_000); assert.equal((await calls()).length, 1, 'a retry waits for its backoff');
-  await tick(t3 + 125_000); await tick(t3 + 250_000);
-  [row] = await pages('down'); assert.deepEqual([row.status, row.attempts, row.detail], ['failed', 3, 'twilio 503 code 20500']);
-  await tick(t3 + 400_000); assert.equal((await calls()).length, 3, 'a failed page is not sent again');
-  assert.ok(!JSON.stringify(await pages('down')).includes('Down for'), "the provider's message, which can echo a number, is not kept");
-  await mode('bad'); await trigger('bad'); await tick(t3 + 460_000);
-  [row] = await pages('bad'); assert.deepEqual([row.status, row.attempts, row.detail], ['failed', 1, 'twilio 400 code 21211']);
-  await mode('down'); await trigger('flaky'); await tick(t3 + 520_000); await mode('normal'); await tick(t3 + 600_000);
-  [row] = await pages('flaky'); assert.deepEqual([row.status, row.attempts, row.detail], ['sent', 2, null]);
-  await mode('down'); await trigger('acked-retry'); await tick(t3 + 660_000); await acknowledge('acked-retry'); await mode('normal'); await tick(t3 + 800_000);
-  [row] = await pages('acked-retry'); assert.equal(row.status, 'failed'); assert.match(row.detail, /not retried/);
-
-  // The documented first check: one test page to the administrator's own number.
-  await mode('normal'); const before = (await calls()).length;
-  const test = ok(await req('/api/paging/sms/test', {}));
-  assert.deepEqual([test.status, test.toHint, (await calls()).length - before], ['sent', '0001', 1]);
-  assert.equal((await calls()).at(-1).body, 'Oncall test page. If you can read this, paging works.');
-
-  // Switched off again, a new alert pages nobody.
-  ok(await req('/api/paging/sms/schedules', {schedule: schedule.id, enabled: false}));
-  const after = (await calls()).length; await w.time(start + 12_000_000);
-  await trigger('off-again'); await tick(start + 12_100_000);
-  assert.equal((await calls()).length, after);
-
-  // Without a sender the switch refuses and nothing leaves the Worker.
-  const bareCookie = (await bare.request('/api/setup', {name: 'Bare operator', password: 'synthetic-bare-operator-password'})).cookie;
-  assert.equal(ok(await bare.request('/api/paging/sms', undefined, bareCookie)).configured, false);
-  ready = await coverage(bare, bareCookie);
-  assert.deepEqual([ready.paging, ready.sender, ready.row.state], ['off', 'none', 'off']);
-  assert.match(ready.reason, /no text-message sender/);
-  assert.equal(ok(await bare.request('/health')).paging, 'not-configured');
-  ok(await bare.request('/api/paging/sms/test', {}, bareCookie), 409);
-  assert.deepEqual(await bare.outboundRequests(), []);
-  console.log('PASS paging sender: off by default, readiness says on/off/no sender, one page per alert, 20-minute escalation, ack stops it, failures recorded, no number or credential kept');
+  console.log('PASS Oncall relay paging from intake and Cron, email first, masked acceptance, visible refusals, owner-only SMS, one scheduled retry, and acknowledgment');
 } finally {
-  await w.close(); await bare.close();
+  await w.close();
 }

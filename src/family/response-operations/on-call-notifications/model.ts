@@ -25,13 +25,13 @@ export function markOnCallStart(state:State,alert:Alert) {
   ids.add(alert.id);
 }
 /** Called by intake writers before their workspace write; a no-op unless this request opened a generation. */
-export async function beginOnCall(db:D1Database,state:State,mailEnabled:()=>boolean) {
+export async function beginOnCall(db:D1Database,state:State,channels:()=>EnabledChannels) {
   const ids = pendingStarts.get(state);
   if(!ids?.size)return {sql:'1=1',values:[] as number[]};
   const [control,policies,schedules] = await db.batch<{data:string;revision:number}>([db.prepare('SELECT revision FROM paging_control WHERE id=1'),db.prepare('SELECT data FROM paging_policies ORDER BY rowid'),db.prepare('SELECT data FROM paging_schedules ORDER BY rowid')]);
   const revision=control.results[0]?.revision;
   if(!Number.isSafeInteger(revision))fail('Scheduling storage unavailable',503);
-  startOnCall(state,policies.results.map(r=>JSON.parse(r.data)),schedules.results.map(r=>JSON.parse(r.data)),Date.now(),mailEnabled());
+  startOnCall(state,policies.results.map(r=>JSON.parse(r.data)),schedules.results.map(r=>JSON.parse(r.data)),Date.now(),channels());
   return {sql:'EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)',values:[revision]};
 }
 
@@ -39,21 +39,32 @@ function stepRecords(state:State,run:OnCallRun,step:1|2,member:string|null,from:
   const base = {step,member,contact:null,rule:null,dueAt:iso(from),recordedAt:iso(at),state:'recorded' as const,sender:'none' as const};
   if(member===null)return [{id:`${run.id}:${step}:no-one-on-call`,...base,outcome:`No one on call at step ${step}; operator action required`}];
   const {contacts,rules} = memberNotificationRules(state,member);
-  const matching = rules.filter(rule=>rule.urgency===run.urgency&&(run.policy.revision!==0||contacts.some(contact=>contact.id===rule.contact&&contact.type==='email')));
+  const matching = rules.filter(rule=>rule.urgency===run.urgency&&(run.policy.revision!==0||contacts.some(contact=>contact.id===rule.contact&&pageChannel(contact))));
   if(!matching.length)return [{id:`${run.id}:${step}:${member}:no-rule`,...base,outcome:`No ${run.urgency}-urgency notification rule for this person`}];
-  return matching.map(rule=>({id:`${run.id}:${step}:${rule.id}`,step,member,contact:structuredClone(contacts.find(c=>c.id===rule.contact)!),rule:structuredClone(rule),
-    dueAt:iso(from+rule.delayMinutes*60000),recordedAt:null,state:'pending',sender:'none',outcome:'Awaiting due time'}));
+  return matching.map(rule=>{
+    const contact=structuredClone(contacts.find(c=>c.id===rule.contact)!);
+    // A saved SMS number has no sending role and need not follow each alert.
+    if(contact.type==='sms'){contact.address='';contact.countryCode=null;}
+    return {id:`${run.id}:${step}:${rule.id}`,step,member,contact,rule:structuredClone(rule),
+      dueAt:iso(from+rule.delayMinutes*60000),recordedAt:null,state:'pending',sender:'none',outcome:'Awaiting due time'};
+  });
 }
-export type DueEmail = {alert: Alert; run: OnCallRun; record: OnCallRecord};
-function recordDue(alert:Alert,run:OnCallRun,at:number,limit:number,email?:DueEmail[],deferEmail=false) {
+export type DuePage = {alert: Alert; run: OnCallRun; record: OnCallRecord};
+type EnabledChannels = {email:boolean;text:boolean};
+function pageChannel(contact: Contact | null) {
+  return contact?.type==='email' ? 'email' : contact?.type==='sms' ? 'text' : null;
+}
+function recordDue(alert:Alert,run:OnCallRun,at:number,limit:number,options:{due:DuePage[]}|{defer:EnabledChannels}) {
   for(const record of run.records) {
-    if(record.state!=='pending'||Date.parse(record.dueAt)>Math.min(at,limit))continue;
-    if(record.contact?.type==='email') {
-      // Admission leaves email pending so the due index wakes the scheduled sender.
-      if(deferEmail)continue;
-      email?.push({alert,run,record});
+    const recordedAt=Math.min(at,limit);
+    if(record.state!=='pending'||Date.parse(record.dueAt)>recordedAt)continue;
+    const channel=pageChannel(record.contact);
+    if(channel) {
+      // Admission leaves configured delivery channels pending for the scheduled sender.
+      if('defer' in options && options.defer[channel])continue;
+      if('due' in options)options.due.push({alert,run,record});
     }
-    record.state='recorded';record.recordedAt=iso(at);record.outcome='Notification recorded';
+    record.state='recorded';record.recordedAt=iso(recordedAt);record.outcome='Notification recorded';
   }
 }
 function end(run:OnCallRun,state:'stopped'|'completed',at:number,outcome:string) {
@@ -88,17 +99,19 @@ function assignRotaPrimary(state:State,alert:Alert,first:Event,schedules:Schedul
   }
 }
 
-// Revision zero has no saved escalation policy. Only the assigned person's
-// email rules apply; the last rule has a minute in its step before completion.
-function emailRulePolicy(state:State,service:string,member:string|null,urgency:OnCallRun['urgency']):OnCallRun['policy']|undefined {
+// Without a saved escalation policy the assignee's email and text rules have one step.
+function rulePolicy(state:State,service:string,member:string|null,urgency:OnCallRun['urgency'],channels:EnabledChannels):OnCallRun['policy']|undefined {
   if(!member)return;
   const {contacts,rules} = memberNotificationRules(state,member);
-  const delays = rules.filter(rule=>rule.urgency===urgency&&contacts.some(contact=>contact.id===rule.contact&&contact.type==='email')).map(rule=>rule.delayMinutes);
+  const delays = rules.filter(rule=>{
+    const channel=pageChannel(contacts.find(contact=>contact.id===rule.contact)??null);
+    return rule.urgency===urgency&&channel!==null&&channels[channel];
+  }).map(rule=>rule.delayMinutes);
   if(!delays.length)return;
   return {service,scheduleId:'',revision:0,secondStep:'none',primaryWaitSeconds:(Math.max(...delays)+1)*60,backupWaitSeconds:1,retrySeconds:1,maxAttempts:1};
 }
 
-export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Schedule[],now:number,mailEnabled:boolean) {
+export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Schedule[],now:number,channels:EnabledChannels) {
   const ids = pendingStarts.get(state);
   pendingStarts.delete(state);
   for(const id of ids??[]) {
@@ -110,7 +123,7 @@ export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Sc
     if(!saved)assignRotaPrimary(state,alert,first,schedules);
     const schedule = saved ? schedules.find(s=>s.id===saved.scheduleId) : undefined;
     const target = alert.coordination?.assignee ?? alert.owner ?? (schedule ? coverage(schedule,state.members,t0).primary : null);
-    const policy = saved ? {...saved,secondStep:saved.secondStep??'backup'} : mailEnabled ? emailRulePolicy(state,alert.service,target,urgency) : undefined;
+    const policy = saved ? {...saved,secondStep:saved.secondStep??'backup'} : rulePolicy(state,alert.service,target,urgency,channels);
     if(!policy)continue;
     const {revision,scheduleId,secondStep,primaryWaitSeconds,backupWaitSeconds,retrySeconds,maxAttempts} = policy;
     const incident = linkedIncidents(state,alert).find(i=>!i.mergedInto) ?? null;
@@ -120,7 +133,7 @@ export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Sc
       secondStepAt:iso(t0+primaryWaitSeconds*1000),endsAt:iso(t0+(primaryWaitSeconds+(secondStep==='none'?0:backupWaitSeconds))*1000),
       step:1,endedAt:null,outcome:'Step 1 recorded',records:[]};
     run.records = stepRecords(state,run,1,target,t0,now);
-    recordDue(alert,run,now,Date.parse(run.secondStepAt)-1,undefined,mailEnabled);
+    recordDue(alert,run,now,Date.parse(run.secondStepAt)-1,{defer:channels});
     alert.onCall = run;
     if(target){alert.owner??=target;if(alert.obligation)alert.obligation.target={kind:'user',id:target};}
     if(incident&&incident.state==='declared'&&!incident.assignee&&!incident.commander) {
@@ -147,25 +160,25 @@ export function stopOnCall(state:State,now:number) {
     end(run,'stopped',now,reason);
   }
 }
-/** Record the due rules and hand their first email attempts to the scheduled sender. */
+/** Record due rules and hand page attempts to the scheduled sender. */
 export function advanceOnCall(state:State,schedules:Schedule[],now:number) {
   stopOnCall(state,now);
-  const email:DueEmail[] = [];
+  const due:DuePage[] = [];
   for(const alert of state.alerts) {
     const run = alert.onCall;if(run?.state!=='running')continue;
     const second = Date.parse(run.secondStepAt), ends = Date.parse(run.endsAt);
-    if(run.policy.secondStep==='none'&&now>=ends){recordDue(alert,run,now,ends-1,email);end(run,'completed',now,'Escalation ended after step 1; no repeat');continue;}
+    if(run.policy.secondStep==='none'&&now>=ends){recordDue(alert,run,now,ends-1,{due});end(run,'completed',now,'Escalation ended after step 1; no repeat');continue;}
     if(run.step===1&&now>=second&&run.policy.secondStep!=='none') {
-      recordDue(alert,run,now,second-1,email);
+      recordDue(alert,run,now,second-1,{due});
       for(const r of run.records)if(r.state==='pending'){r.state='stopped';r.outcome='Step 1 wait ended';}
       const schedule = schedules.find(s=>s.id===run.policy.scheduleId), held = schedule ? coverage(schedule,state.members,second) : null;
       run.records.push(...stepRecords(state,run,2,held?.[run.policy.secondStep]??null,second,now));
       run.step = 2;run.outcome = `Step 2 (${run.policy.secondStep} on call) recorded`;
     }
-    recordDue(alert,run,now,ends-1,email);
+    recordDue(alert,run,now,ends-1,{due});
     if(now>=ends)end(run,'completed',now,'Escalation ended after step 2; no repeat');
   }
-  return email;
+  return due;
 }
 export function holdOnCall(state:State) {
   for(const alert of state.alerts)if(alert.onCall?.state==='running')end(alert.onCall,'stopped',Date.now(),'Restored inactive; will not resume');
@@ -196,8 +209,8 @@ export function validateOnCall(state:State,alert:Alert) {
   if(run.policy.revision===0) {
     if(run.policy.secondStep!=='none'||run.policy.primaryWaitSeconds>86_460||run.policy.scheduleId!==''||
       run.policy.backupWaitSeconds!==1||run.policy.retrySeconds!==1||run.policy.maxAttempts!==1||
-      run.records.some((record:any)=>record?.contact?.type!=='email'&&!state.members.some(m=>m.id===record?.member&&m.erased)))
-      fail('Invalid email notification run without an escalation policy');
+      run.records.some((record:any)=>!pageChannel(record?.contact??null)&&!state.members.some(m=>m.id===record?.member&&m.erased)))
+      fail('Invalid notification run without an escalation policy');
   } else validatePolicy(run.policy);
   const first=state.events.find(e=>e.id===alert.events[0]);
   if(!first||run.startedAt!==first.acceptedAt||run.incident!==null&&!state.incidents.some(i=>i.id===run.incident&&i.service===alert.service)||run.state==='completed'&&(run.step!==(run.policy.secondStep==='none'?1:2)||Date.parse(run.endedAt)<Date.parse(run.endsAt)))fail('Invalid on-call run provenance');

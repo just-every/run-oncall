@@ -104,34 +104,9 @@
       "secret": true
     },
     {
-      "name": "TWILIO_ACCOUNT_SID",
+      "name": "TEXT_RELAY_URL",
       "required": false,
-      "secret": true
-    },
-    {
-      "name": "TWILIO_AUTH_TOKEN",
-      "required": false,
-      "secret": true
-    },
-    {
-      "name": "TWILIO_API_KEY_SID",
-      "required": false,
-      "secret": true
-    },
-    {
-      "name": "TWILIO_API_KEY_SECRET",
-      "required": false,
-      "secret": true
-    },
-    {
-      "name": "TWILIO_FROM_NUMBER",
-      "required": false,
-      "secret": true
-    },
-    {
-      "name": "TWILIO_TO_NUMBER",
-      "required": false,
-      "secret": true
+      "secret": false
     }
   ],
   "deploy": {
@@ -141,7 +116,7 @@
       "/health",
       "/signin"
     ],
-    "notes": "Hosted incident coordination beside your existing pager; paging OFF, no independent standby. Native owner sessions guard private APIs. rer deploy claims the configured owner and retires its setup token. Sign in through configured remote mail. Local rer dev uses a private RER_OPEN owner entry; no mail sender is configured by default."
+    "notes": "Hosted incident coordination beside your existing pager; email and relay text paging follow saved notification rules, with no independent standby. Native owner sessions guard private APIs. rer deploy claims the configured owner and retires its setup token. Sign in through configured remote mail. Local rer dev uses a private RER_OPEN owner entry; no mail sender is configured by default."
   },
   "extensionPoints": {
     "contributions": [],

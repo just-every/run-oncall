@@ -24,7 +24,7 @@ export function validateNotificationRules(input:any):NotificationRules {
     if(typeof c.address!=='string')fail('Contact address is required');
     if(c.type==='email'){
       if(c.countryCode!==null||c.address.length>320||!/^[^\s@]+@[^\s@]+$/.test(c.address))fail('Email contacts need one address with @ and countryCode null');
-    } else if(!Number.isSafeInteger(c.countryCode)||c.countryCode<1||c.countryCode>999||!/^[0-9]{4,14}$/.test(c.address)||String(c.countryCode).length+c.address.length>15)
+    } else if(!(c.type==='sms'&&c.address===''&&c.countryCode===null)&&(!Number.isSafeInteger(c.countryCode)||c.countryCode<1||c.countryCode>999||!/^[0-9]{4,14}$/.test(c.address)||String(c.countryCode).length+c.address.length>15))
       fail('Phone and SMS contacts need a numeric country calling code and national digits (E.164, at most 15 digits)');
     return {id:c.id,type:c.type,label:c.label.trim(),address:c.address,countryCode:c.countryCode};
   });

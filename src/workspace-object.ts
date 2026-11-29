@@ -11,7 +11,14 @@ export class OncallWorkspace extends DurableObject<Bindings> {
     return app.fetch(request, this.env);
   }
 
-  async runScheduled() {
+  private scheduledRun?: Promise<void>;
+
+  runScheduled() {
+    // Keep overlapping minute events from overtaking an in-flight email for the same alert.
+    return this.scheduledRun ??= this.executeScheduled().finally(() => {this.scheduledRun = undefined;});
+  }
+
+  private async executeScheduled() {
     const { default: app } = await import('./application');
     await app.scheduled(undefined, this.env);
   }

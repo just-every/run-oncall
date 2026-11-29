@@ -5,11 +5,14 @@ Open **Settings → Readiness** as a current workspace member. The read-only
 sessions have no access; stakeholders cannot read it. Refresh reads a new
 observation. It sends nothing, starts no timer and changes no configuration.
 
-Pager coverage says what this installation's paging does, from the same state
-as `GET /api/paging/sms`: on by SMS for the rotas an administrator switched on,
-off with a sender configured, or off with no sender. Either way web or storage
-health cannot establish pager coverage. Keep your existing pager authoritative. No localhost test, demo or provider
-sandbox substitutes for live acceptance. OC-054 remains PARTIAL.
+Pager coverage reports email and texts separately using the same state as
+`GET /api/paging/channels`. Email can be on for the owner or all selected
+recipients. Text status reflects the relay configuration and the latest
+recorded relay result that established availability, required owner mobile
+confirmation or reported that the platform had no text provider. A newly
+configured relay shows as waiting for its first result. Keep your existing
+pager authoritative. Live acceptance requires an authorized real-phone drill.
+OC-054 remains PARTIAL.
 
 ## Release matrix
 
@@ -102,9 +105,9 @@ retaining the readable signals and an unproven pager-coverage statement. A fully
 read report can contain failing signals: HTTP 200 means the observations were
 read, not that cutover or paging is ready. Authentication/storage failures that
 prevent checking current membership refuse the report entirely. `/health`
-retains its storage/deployment identity contract and reports `paging:
-configured` or `paging: not-configured`, the same SMS sender state
-`GET /api/paging/sms` reads; it never carries a credential or number.
+retains its storage and deployment identity contract. Its paging status uses
+the same channel observations as `GET /api/paging/channels` and omits
+credentials and phone numbers.
 
 ## Backup and restore today
 

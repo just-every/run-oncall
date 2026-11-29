@@ -53,9 +53,7 @@ import { installWorkspaceReads } from './workspace-read-api';
 import { installMoveIn } from './move-in/api';
 import { deploymentHealth } from "./base/deployment-health";
 import { installPaging } from "./paging-api";
-import { installSmsPaging } from "./sms-paging/api";
-import { senderConfigured } from "./sms-paging/twilio";
-import { pagingMailMode } from "./mail.server.mjs";
+import { pagingInputs, readPagingChannels } from "./paging/channels";
 import { recoverySnapshot, prepareCheckpointReplacement, prepareCoordinationRestore } from "./paging-store";
 import { createRecoveryCheckpoint } from "./family/response-operations/recovery";
 import { createRecoveryCheckpointV2, validateAnyRecoveryCheckpoint } from "./family/response-operations/recovery-v2";
@@ -125,11 +123,14 @@ installWorkspaceReads(api);
 installHeldKeys(api);
 api.get("/health", async (c) => {
   const identity = deploymentHealth(c.env);
-  // The same source GET /api/paging/sms reads: whether this Worker has an SMS sender. Never a credential or number.
-  const scope = { paging: (senderConfigured(c.env) || pagingMailMode(c.env)) ? "configured" : "not-configured", target: "coordination" };
+  const {email,text} = pagingInputs(c.env);
+  const scope = { paging: (email || text) ? "configured" : "not-configured", target: "coordination" };
   try {
-    await c.env.DB.prepare("SELECT revision FROM workspace_control WHERE id=1").first();
-    return c.json({ ...identity, ...scope, status: "ok", storage: "available" });
+    const [, channels] = await Promise.all([
+      c.env.DB.prepare("SELECT revision FROM workspace_control WHERE id=1").first(),
+      readPagingChannels(c.env.DB, c.env),
+    ]);
+    return c.json({ ...identity, ...scope, pagingChannels: {email: channels.email, text: channels.text}, status: "ok", storage: "available" });
   } catch (error) {
     console.error("oncall health storage failure", error instanceof Error ? error.name : "Error");
     return c.json({ ...identity, ...scope, ok: false, status: "unavailable", storage: "unavailable",
@@ -509,7 +510,6 @@ api.get("/api/handoff/:id", async (c) => {
 });
 installTeams(api,{body,state:authorizedState,save:(c,state,revision)=>save(c.env.DB,state,revision,sessionGuard(c))});
 installPaging(api, body);
-installSmsPaging(api, body);
 installSchedules(api,body);
 installScheduleCoordination(api,body);
 installMoveIn(api,body);

@@ -1,5 +1,4 @@
 import {sweepOnCall} from './family/response-operations/on-call-notifications/sweep';
-import {sweepPages} from './sms-paging/sweep';
 import { sweepMoveInConsent } from './move-in/pagerduty-oauth';
 import {sweepDeadlines} from './incident-deadlines/sweep';
 import { dispatchOutbox } from './automation/dispatch'
@@ -20,8 +19,6 @@ export async function scheduled(env: Bindings) {
   });
   const notifications=auditedDatabase(env.DB,{feature:'on-call',kind:'on-call.record',actor:{kind:'service',id:'on-call'},source:{kind:'door',id:'scheduled'},commits:0,storageFailed:false});
   await sweepOnCall(notifications.db,env);
-  const paging=auditedDatabase(env.DB,{feature:'paging',kind:'paging.send',actor:{kind:'service',id:'paging'},source:{kind:'door',id:'scheduled'},commits:0,storageFailed:false});
-  await sweepPages(paging.db,env,env.AUTH_ORIGIN);
   for(let n=0;n<10;n++) {
     const audit=auditedDatabase(env.DB,{feature:'automation',kind:'automation.dispatch',actor:{kind:'service',id:'outbox-dispatcher'},source:{kind:'door',id:'outbox-dispatcher'},commits:0,storageFailed:false});
     if(!(await dispatchOutbox({...env,DB:audit.db})).processed)break;

@@ -140,7 +140,7 @@ async function exerciseOwnerPaging({worker,request,owner},cookie) {
  const first=await alertFor('rule-only');
  assert.equal((await readRun(first)).assignedTo.id,actor.id);
  assert.equal((await calls()).length,0,'the webhook sends nothing');
- assert.equal((await ok('/api/paging/sms')).configured,false);
+ assert.equal((await ok('/api/paging/channels')).text,'not-configured');
  await tick(start+30_000);
  const [page]=await calls();
  assert.deepEqual(page.to,[{email:owner}]);

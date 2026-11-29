@@ -8,9 +8,9 @@ Start with the dated [US installation and dependency checklist](readiness.md#us-
 
 Oncall is not a 911 dispatch service. For a US emergency, **call 911** directly to reach US emergency services. Do not send the emergency to Oncall or wait for an Oncall alert, acknowledgment or responder.
 
-## It does not page anyone
+## Paging alongside your existing pager
 
-Oncall sends no voice calls, push notifications or paging emails, and by default it sends nothing and never wakes anyone up: paging is OFF and your existing pager stays in charge. The one exception is optional [text-message paging](paging.md), which does nothing until the installation has Twilio credentials and an administrator switches it on for a rota. Escalation delays you save are stored as data your team can read and, for a rota with paging on, drive the texts described there; for every other rota no timer runs from them.
+Paging is OFF by default. Your existing pager stays authoritative. With configured channels, saved notification rules can page the selected responder by email or the installation owner by text through the Business relay. Escalation uses the saved rule delays and policy. Voice calls, push notifications and independent standby are outside the available paging channels. See [Paging](paging.md).
 
 ## It does not decide for you
 
@@ -34,11 +34,11 @@ The legacy incident draft remains explicitly review-required, including after so
 
 ## Hosted coordination keeps your existing pager
 
-Run Oncall locally or host release 1 in your own Cloudflare account with `rer deploy`. It coordinates incidents alongside your existing pager with paging OFF; no independent standby is required for coordination. Release 2 paging and independent standby are not built. Hosted email-link sign-in requires a configured remote mail provider. See [Getting started](getting-started.md#host-for-your-team) for setup, deployment and removal. A local dry run does not establish hosted health or mail delivery.
+Run Oncall locally or host release 1 in your own Cloudflare account with `rer deploy`. It coordinates incidents alongside your existing pager. Paging is off by default and coordination can run without an independent standby. Hosted email-link sign-in requires a configured remote mail provider. See [Getting started](getting-started.md#host-for-your-team) for setup, deployment and removal. A local dry run does not establish hosted health or mail delivery.
 
 ## Availability and capacity are not guaranteed
 
-There is no measured availability commitment for this release. A healthy web page or storage check does not prove that a responder can be reached. Paging is OFF, independent standby is not built, and OC-064 reference-load capacity and paging timing remain unmeasured. Local intake limits and explicit refusals are storage safeguards, not measured paging capacity or an alternate delivery route. Keep your existing pager authoritative; if coordination is unavailable, use your team's existing incident communication process.
+There is no measured availability commitment for this release. A healthy web page or storage check does not prove that a responder can be reached. Independent standby is not built, and OC-064 reference-load capacity and paging timing remain unmeasured. Local intake limits and explicit refusals are storage safeguards, not measured paging capacity or an alternate delivery route. Keep your existing pager authoritative; if coordination is unavailable, use your team's existing incident communication process.
 
 [Readiness](readiness.md) explains the current observations and their limits. Settings → Readiness shows the installed release identity and distinguishes local behavior from unproven live operation. Neither a local test nor a provider sandbox establishes live availability or authorizes cutover.
 

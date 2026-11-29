@@ -1,4 +1,4 @@
-import type {PagingSender} from '../sms-paging/words';
+import type {PagingSender} from '../paging/words';
 
 export type SignalState = 'ok' | 'degraded' | 'failing' | 'unavailable';
 export type Signal = {

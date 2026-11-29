@@ -91,9 +91,9 @@ Export includes supported durable records and the import journal, excluding sess
 
 A deploy dry run builds and validates the local deployment plan. With no env file or Cloudflare credentials, a valid local plan exits 0: it sends nothing to Cloudflare, changes nothing remotely and checks no target secrets, deployment permissions or remote readiness. Adding `--env-file` to a dry run does not enable remote checks. For those checks, prepare the private credentials file and run the real deployment described in [Host for your team](#host-for-your-team); it creates or updates hosted resources. Email delivery needs the separate sign-in test below.
 
-Release 1 supports hosted incident coordination alongside your existing pager. Paging stays OFF; an independent standby is not required for coordination. Release 2 paging and its independent standby are not built. See [hosting instructions](docs/getting-started.md#host-for-your-team) for deployment, sign-in and removal. Use `describe` for flags and `doctor` for missing local prerequisites.
+Release 1 supports hosted incident coordination alongside your existing pager. Paging is off by default, and coordination can run without an independent standby. See [hosting instructions](docs/getting-started.md#host-for-your-team) for deployment, sign-in and removal. Use `describe` for flags and `doctor` for missing local prerequisites.
 
-Oncall keeps rotas, schedules, overrides, incident coordination and recorded alert intake beside your existing pager. The existing pager stays authoritative. When a mail sender is configured, Oncall can page the assigned responder by email using their saved notification rule. Owner-only mail limits this to the verified installation owner. Text-message paging still needs a configured sender and an administrator’s switch on the rota. See [paging](docs/paging.md). To connect monitoring, see the [alert intake JSON and curl example](docs/incidents.md#send-an-alert-event).
+Oncall keeps rotas, schedules, overrides, incident coordination and recorded alert intake beside your existing pager. The existing pager stays authoritative. When a mail sender is configured, Oncall can page the assigned responder by email using their saved notification rule. Owner-only mail limits this to the verified installation owner. A matching SMS rule for the selected owner pages them through the Business relay. See [Paging](docs/paging.md). To connect monitoring, see the [alert intake JSON and curl example](docs/incidents.md#send-an-alert-event).
 
 Schedules use named IANA zones, calendar-day turns, explicit repeated-time rules and half-open UTC overrides. Inspect who is on call now and at the next hand-off, download a private seven-day ICS feed, and store primary/backup escalation delays as data. Coverage gaps remain visible.
 
@@ -138,7 +138,7 @@ The update applies Oncall's additive migrations. Your data, owner and password a
 
 ### Host for your team
 
-Hosting is in `v0.3.0` and later. Release 1 hosts coordination alongside your existing pager, with paging OFF and no standby requirement. Follow [Getting started](docs/getting-started.md#host-for-your-team) to set up the owner and save your Cloudflare account ID and API token in an owner-only `0600` file outside Git.
+Hosting is in `v0.3.0` and later. Release 1 hosts coordination alongside your existing pager, with paging off by default and no standby requirement. Follow [Getting started](docs/getting-started.md#host-for-your-team) to set up the owner and save your Cloudflare account ID and API token in an owner-only `0600` file outside Git.
 
 Mail is optional. Choose how the owner will sign in and set it in the same deploy file:
 

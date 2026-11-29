@@ -2,8 +2,8 @@ import {fail,type State} from '../domain.ts';
 import {setAuditSubject} from '../../../audit-store.ts';
 import {notificationRulesView,writeNotificationRules} from './rules.ts';
 import {onCallNotifications} from './read.ts';
-import {pagingMailMode} from '../../../mail.server.mjs';
-import {withPages} from '../../../sms-paging/run-pages.ts';
+import {pagingInputs, readPagingChannels} from '../../../paging/channels';
+import {withPages} from '../../../paging/run-pages.ts';
 
 type Dependencies = {
   body: (c: any) => Promise<unknown>;
@@ -12,8 +12,8 @@ type Dependencies = {
   guard: (c: any) => {sql: string; values: (string | number | null)[]};
 };
 function ruleResponse(c: any, view: ReturnType<typeof notificationRulesView>) {
-  const email = pagingMailMode(c.env);
-  return c.json({...view, paging:email?'ON':'OFF', label:email?'Email notification rules':'Recorded destinations only: never verified and never used for delivery'});
+  const {email,text} = pagingInputs(c.env);
+  return c.json({...view, paging:email||text?'ON':'OFF', label:email||text?'Paging notification rules':'Recorded destinations only: never verified and never used for delivery'});
 }
 
 /** Contacts, notification rules and the provider outcomes held for each run. */
@@ -29,6 +29,10 @@ export function installOnCallNotifications(api: any, deps: Dependencies) {
     const result = writeNotificationRules(state, c.get('actor'), c.req.param('id'), input, new Date().toISOString());
     await deps.save(c.env.DB, state, revision, deps.guard(c));
     return ruleResponse(c, result);
+  });
+  api.get('/api/paging/channels', async (c: any) => {
+    if (c.get('actor').role === 'stakeholder') fail('Current workspace member required', 403);
+    return c.json(await readPagingChannels(c.env.DB, c.env));
   });
   api.get('/api/on-call/notifications', async (c: any) => {
     const state = await deps.state(c);

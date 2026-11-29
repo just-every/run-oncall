@@ -43,7 +43,7 @@
           "slug": "paging",
           "title": "Paging",
           "source": "docs/paging.md",
-          "summary": "Off by default. Optional text-message paging through your own Twilio account: how to turn it on and check it."
+          "summary": "Set up email rules and owner text paging, and read each alert's delivery outcomes."
         },
         {
           "slug": "incidents",

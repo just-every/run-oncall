@@ -37,7 +37,8 @@
         "MAIL_PROVIDER",
         "MAIL_FROM",
         "MAIL_RELAY_URL",
-        "MAIL_ACCOUNT_ID"
+        "MAIL_ACCOUNT_ID",
+        "TEXT_RELAY_URL"
       ],
       "secretNames": [
         "SESSION_SECRET",
@@ -50,13 +51,7 @@
         "MAIL_RECIPIENTS",
         "INBOUND_EMAIL_DOMAIN",
         "PAGERDUTY_OAUTH_CLIENT_ID",
-        "PAGERDUTY_OAUTH_CLIENT_SECRET",
-        "TWILIO_ACCOUNT_SID",
-        "TWILIO_AUTH_TOKEN",
-        "TWILIO_API_KEY_SID",
-        "TWILIO_API_KEY_SECRET",
-        "TWILIO_FROM_NUMBER",
-        "TWILIO_TO_NUMBER"
+        "PAGERDUTY_OAUTH_CLIENT_SECRET"
       ],
       "providerEffects": [
         "outbound-mail",

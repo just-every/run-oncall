@@ -1,23 +1,56 @@
 import type {Bindings} from '../../../auth.server';
 import {pagingMail} from '../../../mail.server.mjs';
+import {textRelay} from '../../../paging/text-relay';
 import {pagingSnapshot} from '../../../paging-store';
 import {workspaceWrite} from '../../../workspace-store';
-import {claimEmailPages, closeInterruptedEmailPages, sendClaimedEmailPages} from './email';
-import {advanceOnCall} from './model';
+import {claimEmailPages, closeInterruptedEmailPages, sendClaimedEmailPage} from './email';
+import {claimTextPages, closeInterruptedTextPages, dueTextRetries, retryTextPages, sendClaimedTextPage} from './text';
+import {advanceOnCall, type DuePage} from './model';
 
-/** The minute Cron advances notification runs and delivers each due email rule once. */
+/** The minute Cron advances saved rules and dispatches pages in due order for each alert. */
 export async function sweepOnCall(db: D1Database, env: Bindings) {
-  const at = Date.now(), mail = pagingMail(env);
+  const at = Date.now(), mail = pagingMail(env), relay = textRelay(env);
   if (mail) await closeInterruptedEmailPages(db, at);
-  const due = await db.prepare('SELECT 1 FROM oc_on_call_due WHERE due_at<=julianday(?) LIMIT 1').bind(new Date(at).toISOString()).first();
-  if (!due) return;
-  const snapshot = await pagingSnapshot(db), state = snapshot.workspace, revision = state.revision;
-  const before = JSON.stringify(state.alerts);
-  const email = advanceOnCall(state, snapshot.archive.schedules, at);
-  if (before === JSON.stringify(state.alerts)) return;
-  const token = crypto.randomUUID();
-  const writes = workspaceWrite(db, state, revision, {sql: 'EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)', values: [snapshot.revision]}, token);
-  const claims = mail ? await claimEmailPages(db, env, mail, state, email, token, at) : [];
-  const results = await db.batch([...writes, ...claims.map(claim => claim.statement)]);
-  if (mail && results[0].meta.changes === 1) await sendClaimedEmailPages(db, mail.sender, claims, results.slice(writes.length));
+  if (relay) await closeInterruptedTextPages(db, at);
+  const [due, retries] = await Promise.all([
+    db.prepare('SELECT 1 FROM oc_on_call_due WHERE due_at<=julianday(?) LIMIT 1').bind(new Date(at).toISOString()).first(),
+    dueTextRetries(db, at),
+  ]);
+  if (!due && !retries.length) return;
+
+  const snapshot = await pagingSnapshot(db), state = snapshot.workspace;
+  if (due) {
+    const before = JSON.stringify(state.alerts), revision = state.revision;
+    const pages = advanceOnCall(state, snapshot.archive.schedules, at);
+    if (before !== JSON.stringify(state.alerts)) {
+      const token = crypto.randomUUID();
+      const writes = workspaceWrite(db, state, revision, {sql: 'EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)', values: [snapshot.revision]}, token);
+      const email = mail ? pages.filter(page => page.record.contact?.type === 'email') : [];
+      const text = relay ? pages.filter(page => page.record.contact?.type === 'sms') : [];
+      const [emails, texts] = await Promise.all([
+        mail ? claimEmailPages(db, env, mail, state, email, token, at) : [],
+        relay ? claimTextPages(db, env, state, text, token, at) : [],
+      ]);
+      const attempts: {page: DuePage; statement: D1PreparedStatement; send: () => Promise<void>}[] = [
+        ...emails.map((claim, index) => ({page: email[index], statement: claim.statement, send: () => sendClaimedEmailPage(db, mail!.sender, claim)})),
+        ...texts.map(claim => ({page: claim.page, statement: claim.statement, send: () => sendClaimedTextPage(db, env, relay!, claim)})),
+      ];
+      const results = await db.batch([...writes, ...attempts.map(attempt => attempt.statement)]);
+      if (results[0].meta.changes === 1) {
+        const byAlert = new Map<string, typeof attempts>();
+        attempts.forEach((attempt, index) => {
+          if (results[writes.length + index].meta.changes !== 1) return;
+          const id = attempt.page.alert.id;
+          if (!byAlert.has(id)) byAlert.set(id, []);
+          byAlert.get(id)!.push(attempt);
+        });
+        await Promise.all([...byAlert.values()].map(async attempts => {
+          // Stable sorting retains saved rule order within a channel. A tied email goes first.
+          attempts.sort((a, b) => a.page.record.dueAt.localeCompare(b.page.record.dueAt));
+          for (const attempt of attempts) await attempt.send();
+        }));
+      }
+    }
+  }
+  await retryTextPages(db, env, relay, state, retries, at);
 }
