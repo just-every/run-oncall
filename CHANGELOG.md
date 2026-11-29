@@ -1,3 +1,14 @@
+# 0.5.47 · 2026-11-29
+
+- Uptime now sends Oncall a readable handoff title in the form `Down: <monitor name> (<host>) · seen from <networks>`. Oncall uses that title in the email subject so the owner can see what is down before opening the page.
+- The Oncall owner-page journey now checks the exact subject. The Oncall source is unchanged.
+- This release adds no D1 or Durable Object migrations and keeps the existing `OncallWorkspace` class.
+- **Hosted rollback.** Redeploy 0.5.46 from the original deployment checkout with the same environment and private settings.
+
+### Upgrade from 0.5.46
+
+Fetch and check out the published `v0.5.47` tag. Restart local development with `rer dev --host localhost`, or redeploy using `rer deploy --environment ENVIRONMENT --env-file PRIVATE_FILE`. The readable subject requires the Uptime release that sends the new handoff title. For rollback, redeploy 0.5.46 from the original checkout with the same environment and private settings. No migration or Durable Object class change is required.
+
 # 0.5.46 · 2026-11-29
 
 - With owner-only mail through the platform relay (MAIL_PROVIDER=rer, MAIL_RECIPIENTS=owner), email pages reach the installation owner at OWNER_EMAIL without the owner first opening a mailed sign-in link. The relay delivers only to the Business owner's platform-verified mailbox.
