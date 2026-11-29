@@ -5,4 +5,4 @@ export function hostedSignInMailSender(env: Bindings): Promise<{sender: string; 
 export function mailRecipients(env: Bindings): 'any' | 'owner' | undefined
 export function ownerAddress(env: Bindings): string | undefined
 export function pagingMailMode(env: Bindings): 'any' | 'owner' | null
-export function pagingMail(env: Bindings): {mode: 'any' | 'owner'; sender: MailSender} | null
+export function pagingMail(env: Bindings): {mode: 'any' | 'owner'; ownerRelay: boolean; sender: MailSender} | null

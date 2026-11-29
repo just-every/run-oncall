@@ -9,24 +9,27 @@ import type {DuePage} from './model';
 type Mail = NonNullable<ReturnType<typeof pagingMail>>;
 type Attempt = {id: string; statement: D1PreparedStatement; message: MailMessage | null};
 
-async function verifiedOwner(db: D1Database, env: Bindings) {
+// Owner-only mail pages only the active owner at OWNER_EMAIL. The owner relay
+// verifies that mailbox itself; any other sender needs the owner's own click
+// on a mailed sign-in link or a completed managed owner claim.
+async function verifiedOwner(db: D1Database, env: Bindings, ownerRelay: boolean) {
   const address = ownerAddress(env);
   if (!address) return null;
   const owner = await db.prepare(`SELECT l.member_id AS member, (
-    EXISTS (SELECT 1 FROM oa_sessions s JOIN oa_tokens t ON t.id=s.source_token_id
+    ? OR EXISTS (SELECT 1 FROM oa_sessions s JOIN oa_tokens t ON t.id=s.source_token_id
       WHERE s.operator_id=o.id AND s.kind='native' AND t.operator_id=o.id AND t.operator_version=o.version
       AND t.kind='magic' AND t.consumed_at IS NOT NULL AND t.revoked_at IS NULL)
     OR EXISTS (SELECT 1 FROM oc_owner_claims c JOIN oa_sessions s ON s.id=c.session_id
       WHERE c.completed=1 AND c.operator_id=o.id AND c.email=o.email AND s.kind='oidc')
     ) AS verified
     FROM oa_operators o JOIN operator_members l ON l.operator_id=o.id
-    WHERE o.email=? AND o.role='owner' AND o.status='active'`).bind(address).first<{member: string; verified: number}>();
+    WHERE o.email=? AND o.role='owner' AND o.status='active'`).bind(ownerRelay ? 1 : 0, address).first<{member: string; verified: number}>();
   return owner && {...owner, address};
 }
 
 export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail, state: State, due: DuePage[], token: string, at: number): Promise<Attempt[]> {
   if (!due.length) return [];
-  const owner = mail.mode === 'owner' ? await verifiedOwner(db, env) : null;
+  const owner = mail.mode === 'owner' ? await verifiedOwner(db, env, mail.ownerRelay) : null;
   const members = new Map(state.members.map(member => [member.id, member]));
   const services = new Map(state.services.map(service => [service.id, service.name]));
   const titles = new Map(state.events.map(event => [event.id, event.title]));

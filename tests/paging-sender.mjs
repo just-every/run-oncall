@@ -72,6 +72,9 @@ try {
   const confirm = new URL(signIn.text.split('\n').at(-1));
   assert.ok(confirm.origin === origin && confirm.pathname === '/auth/confirm', 'relay mail carries the owner sign-in link');
   cookie = (await request('/auth/confirm', {token: confirm.searchParams.get('token')}, 303)).cookie;
+  // Like a deploy whose owner never opened a mailed link: no click counts, and
+  // the owner relay alone vouches for OWNER_EMAIL as an email page recipient.
+  w.sql("UPDATE oa_tokens SET revoked_at=1 WHERE kind='magic'");
   const admin = (await read('/api/session')).member;
   const backup = await read('/api/members', {
     name: 'Backup responder', role: 'responder', password: 'synthetic-backup-responder-password',
@@ -81,11 +84,14 @@ try {
     email: {id: 'inbox', type: 'email', label: 'Work email', address: owner, countryCode: null},
     text: {id: 'account-mobile', type: 'sms', label: 'Account mobile', address: '', countryCode: null},
     legacy: {id: 'old-mobile', type: 'sms', label: 'Old mobile', address: legacyNumber, countryCode: 1},
+    other: {id: 'other-inbox', type: 'email', label: 'Other email', address: 'paging-other@example.test', countryCode: null},
+    backup: {id: 'backup-inbox', type: 'email', label: 'Backup email', address: 'paging-backup@example.test', countryCode: null},
   };
   const rule = (id, destination, delayMinutes) => ({id, contact: destination.id, delayMinutes, urgency: 'high'});
   const saveRules = (member, revision, contacts, rules) => read('/api/members/' + member.id + '/notification-rules', {revision, contacts, rules});
-  await saveRules(admin, 0, Object.values(contact), [rule('text-first', contact.legacy, 0), rule('email-first', contact.email, 0)]);
-  await saveRules(backup, 0, [contact.legacy], [rule('backup-text', contact.legacy, 0)]);
+  await saveRules(admin, 0, [contact.email, contact.text, contact.legacy, contact.other],
+    [rule('text-first', contact.legacy, 0), rule('email-first', contact.email, 0), rule('email-other', contact.other, 0)]);
+  await saveRules(backup, 0, [contact.legacy, contact.backup], [rule('backup-text', contact.legacy, 0), rule('backup-email', contact.backup, 0)]);
   const service = 'checkout';
   const intakeKey = randomBytes(32).toString('hex');
   await read('/api/command', {type: 'service', id: service, name: 'Checkout', environment: 'production', owner: admin.id, runbook: [], pager: ''});
@@ -151,6 +157,9 @@ try {
   const accepted = await expectPage(queued, 'sent', 1);
   assert.equal(accepted.toHint, '1234');
   assert.ok(/queued.*relay/i.test(accepted.detail), 'the record describes relay queue acceptance');
+  const ownerMail = (await run(queued)).pages.filter(item => item.channel === 'email').map(item => [item.member, item.status, item.attempts, item.detail]).sort((a, b) => a[1].localeCompare(b[1]));
+  assert.deepEqual(ownerMail, [[admin.id, 'sent', 1, null], [admin.id, 'skipped', 0, "Email rule must use the owner's verified address"]],
+    'relay mail pages the owner address with no click, and refuses another address');
   assert.deepEqual(await channels(), {email: 'owner', text: 'on'});
   await tick(at + 301_000);
   await assertCalls('email', 'sms');
@@ -158,6 +167,9 @@ try {
   assert.ok(skipped, 'the non-owner escalation leaves a page record');
   assert.deepEqual([skipped.member, skipped.status, skipped.attempts], [backup.id, 'skipped', 0]);
   assert.ok(/installation owner/i.test(skipped.detail), 'the non-owner refusal is visible');
+  const backupMail = (await run(queued)).pages.find(item => item.channel === 'email' && item.step === 2);
+  assert.deepEqual([backupMail?.member, backupMail?.status, backupMail?.attempts], [backup.id, 'skipped', 0]);
+  assert.ok(backupMail.detail.startsWith('owner-only mail'), 'owner-only relay mail still refuses a non-owner');
   await acknowledge(queued);
 
   for (const [mode, detail, textState] of [
