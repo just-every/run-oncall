@@ -1,3 +1,15 @@
+# 0.5.45 · 2026-11-29
+
+- Oncall pages the installation owner by text through the platform relay. Due email goes before text when the saved rules have the same delay. Acknowledgment stops later steps.
+- Set TEXT_RELAY_URL and the matching MAIL_API_KEY from the tool’s mail.sender result. Add an SMS notification rule in Settings → Team. The platform selects the owner’s confirmed mobile.
+- Oncall’s direct SMS sender, its deployment settings and the rota switch were removed. Health, the rota and Readiness show separate email and text status. Text acceptance is shown as queued with at most the last four digits.
+- This release adds no D1 or Durable Object migrations and keeps the existing OncallWorkspace class.
+- **Hosted rollback.** Redeploy 0.5.44 from the original deployment checkout with the same environment and private settings.
+
+### Upgrade from 0.5.44
+
+From 0.5.44, back up the existing installation. Stop local development and preview before running `rer export --output exports/before-0.5.45.rer`. For a hosted installation, use the original deployment checkout and credentials to export the hosted D1 database, and keep the deployment record and private settings. Fetch and check out the published `v0.5.45` tag. Restart local development with `rer dev --host localhost`, or redeploy using `rer deploy --environment ENVIRONMENT --env-file PRIVATE_FILE`. For text paging, set `TEXT_RELAY_URL` and its matching `MAIL_API_KEY` from the tool's platform relay sender and save the owner's SMS rule after email. Confirm the owner's mobile under platform Account. The previous direct SMS settings and per-rota switch were removed. Keep the existing pager for carrier coverage. For rollback, redeploy 0.5.44 from the original checkout with the same environment and private settings. No migration or Durable Object class change is required.
+
 # 0.5.44 · 2026-11-29
 
 - Oncall sends pages by email through its configured mail sender. Set an email notification rule in Settings → Team to page the assigned responder at the rule's delay. A saved escalation policy controls later steps, and acknowledging stops further pages.
