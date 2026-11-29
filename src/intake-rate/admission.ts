@@ -1,3 +1,4 @@
+import {pagingMailMode} from '../mail.server.mjs';
 import {beginOnCall} from '../family/response-operations/on-call-notifications/model';
 import {BatchAllowanceFault} from './fault';
 import {fail,type State} from '../family/response-operations/domain';
@@ -57,7 +58,7 @@ export async function beginRate(c:any,deps:IntakeDependencies,state:State,key:Ra
 }
 /** The event debit, coordination records and permanent audit commit together. */
 export async function saveRate(c:any,deps:IntakeDependencies,state:State,revision:number,rate:RateAdmission,newEvents:number) {
- const pagingGuard=await beginOnCall(c.env.DB,state);
+ const pagingGuard=await beginOnCall(c.env.DB,state,()=>Boolean(pagingMailMode(c.env)));
  const db: D1Database = c.env.DB;
  const used=await db.prepare('SELECT COALESCE(SUM(events),0) AS events FROM oc_key_rate_usage WHERE key_id=? AND at>?')
   .bind(rate.key.id,rate.at-windowMs).first<number>('events');

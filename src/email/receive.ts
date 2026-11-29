@@ -1,3 +1,4 @@
+import {pagingMailMode} from '../mail.server.mjs';
 import {beginOnCall} from '../family/response-operations/on-call-notifications/model';
 import { finishResponseAdmission } from '../response-policy/model.ts';
 import type { Bindings } from '../auth.server';
@@ -58,7 +59,7 @@ export async function receiveEmail(message:InboundEmail & Pick<ForwardableEmailM
     }
     if(state.emailReceipts.length>10000)fail('Email receipt capacity reached',429);
     checkEmailCustody(state);
-    const pagingGuard=await beginOnCall(db,state);
+    const pagingGuard=await beginOnCall(db,state,()=>Boolean(pagingMailMode(env)));
     const result=await db.batch(workspaceWrite(db,state,revision,pagingGuard));
     if(result[0].meta.changes!==1)fail('Email admission changed; provider must retry',409);
     if(['quarantined','refused'].includes(receipt.outcome))message.setReject(receipt.diagnostic);

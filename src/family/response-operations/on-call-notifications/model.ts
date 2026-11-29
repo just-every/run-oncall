@@ -25,13 +25,13 @@ export function markOnCallStart(state:State,alert:Alert) {
   ids.add(alert.id);
 }
 /** Called by intake writers before their workspace write; a no-op unless this request opened a generation. */
-export async function beginOnCall(db:D1Database,state:State) {
+export async function beginOnCall(db:D1Database,state:State,mailEnabled:()=>boolean) {
   const ids = pendingStarts.get(state);
   if(!ids?.size)return {sql:'1=1',values:[] as number[]};
   const [control,policies,schedules] = await db.batch<{data:string;revision:number}>([db.prepare('SELECT revision FROM paging_control WHERE id=1'),db.prepare('SELECT data FROM paging_policies ORDER BY rowid'),db.prepare('SELECT data FROM paging_schedules ORDER BY rowid')]);
   const revision=control.results[0]?.revision;
   if(!Number.isSafeInteger(revision))fail('Scheduling storage unavailable',503);
-  startOnCall(state,policies.results.map(r=>JSON.parse(r.data)),schedules.results.map(r=>JSON.parse(r.data)),Date.now());
+  startOnCall(state,policies.results.map(r=>JSON.parse(r.data)),schedules.results.map(r=>JSON.parse(r.data)),Date.now(),mailEnabled());
   return {sql:'EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)',values:[revision]};
 }
 
@@ -45,13 +45,13 @@ function stepRecords(state:State,run:OnCallRun,step:1|2,member:string|null,from:
     dueAt:iso(from+rule.delayMinutes*60000),recordedAt:null,state:'pending',sender:'none',outcome:'Awaiting due time'}));
 }
 export type DueEmail = {alert: Alert; run: OnCallRun; record: OnCallRecord};
-function recordDue(alert:Alert,run:OnCallRun,at:number,limit:number,email?:DueEmail[]) {
+function recordDue(alert:Alert,run:OnCallRun,at:number,limit:number,email?:DueEmail[],deferEmail=false) {
   for(const record of run.records) {
     if(record.state!=='pending'||Date.parse(record.dueAt)>Math.min(at,limit))continue;
     if(record.contact?.type==='email') {
       // Admission leaves email pending so the due index wakes the scheduled sender.
-      if(!email)continue;
-      email.push({alert,run,record});
+      if(deferEmail)continue;
+      email?.push({alert,run,record});
     }
     record.state='recorded';record.recordedAt=iso(at);record.outcome='Notification recorded';
   }
@@ -98,7 +98,7 @@ function emailRulePolicy(state:State,service:string,member:string|null,urgency:O
   return {service,scheduleId:'',revision:0,secondStep:'none',primaryWaitSeconds:(Math.max(...delays)+1)*60,backupWaitSeconds:1,retrySeconds:1,maxAttempts:1};
 }
 
-export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Schedule[],now:number) {
+export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Schedule[],now:number,mailEnabled:boolean) {
   const ids = pendingStarts.get(state);
   pendingStarts.delete(state);
   for(const id of ids??[]) {
@@ -110,7 +110,7 @@ export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Sc
     if(!saved)assignRotaPrimary(state,alert,first,schedules);
     const schedule = saved ? schedules.find(s=>s.id===saved.scheduleId) : undefined;
     const target = alert.coordination?.assignee ?? alert.owner ?? (schedule ? coverage(schedule,state.members,t0).primary : null);
-    const policy = saved ? {...saved,secondStep:saved.secondStep??'backup'} : emailRulePolicy(state,alert.service,target,urgency);
+    const policy = saved ? {...saved,secondStep:saved.secondStep??'backup'} : mailEnabled ? emailRulePolicy(state,alert.service,target,urgency) : undefined;
     if(!policy)continue;
     const {revision,scheduleId,secondStep,primaryWaitSeconds,backupWaitSeconds,retrySeconds,maxAttempts} = policy;
     const incident = linkedIncidents(state,alert).find(i=>!i.mergedInto) ?? null;
@@ -120,7 +120,7 @@ export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Sc
       secondStepAt:iso(t0+primaryWaitSeconds*1000),endsAt:iso(t0+(primaryWaitSeconds+(secondStep==='none'?0:backupWaitSeconds))*1000),
       step:1,endedAt:null,outcome:'Step 1 recorded',records:[]};
     run.records = stepRecords(state,run,1,target,t0,now);
-    recordDue(alert,run,now,Date.parse(run.secondStepAt)-1);
+    recordDue(alert,run,now,Date.parse(run.secondStepAt)-1,undefined,mailEnabled);
     alert.onCall = run;
     if(target){alert.owner??=target;if(alert.obligation)alert.obligation.target={kind:'user',id:target};}
     if(incident&&incident.state==='declared'&&!incident.assignee&&!incident.commander) {
