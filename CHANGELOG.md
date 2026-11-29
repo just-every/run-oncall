@@ -1,3 +1,16 @@
+# 0.5.44 · 2026-11-29
+
+- Oncall sends pages by email through its configured mail sender. Set an email notification rule in Settings → Team to page the assigned responder at the rule's delay. A saved escalation policy controls later steps, and acknowledging stops further pages.
+- Owner-only mail uses the verified installation owner's address. Pages for other members appear as refusals in the alert's delivery log. Health, the rota and Readiness report email and text-message paging separately where applicable.
+- This release adds no D1 or Durable Object migrations and keeps the existing `OncallWorkspace` class.
+- **Hosted rollback.** Redeploy 0.5.43 from the original deployment checkout with the same environment and private settings.
+
+### Upgrade from 0.5.43
+
+Back up the existing installation before switching tags. Stop the local app and any preview before running `rer export --output exports/before-0.5.44.rer`. For a hosted installation, export D1 from the original deploying checkout and keep its private environment file.
+
+Fetch and check out the published `v0.5.44` tag. Restart the local app with `rer dev --host localhost`, or run `rer deploy --environment ENVIRONMENT --env-file PRIVATE_FILE` from the original hosted checkout. Keep the existing mail configuration and bound secrets. Save an email notification rule for the owner using the verified installation address. Keep your existing pager authoritative.
+
 # 0.5.43 · 2026-11-28
 
 - Fixes the 0.5.42 hosted demo start, which returned HTTP 502 because the demo's SQLite adapter reports a D1 primary without a region. Oncall now looks up placement once per Worker isolate and uses the local workspace object name without a hint when there is no region. A reported region still names the object and supplies a placement hint when Cloudflare supports it. Production D1 reporting a supported region uses the same workspace placement as 0.5.42.
