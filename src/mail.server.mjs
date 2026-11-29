@@ -55,12 +55,17 @@ export function pagingMailMode(env) {
 export function pagingMail(env) {
  const mode = pagingMailMode(env)
  if (!mode) return null
- const sender = configuredMail(env, productionMailOptions(env), mode)
- return { mode, sender: mode === 'owner' ? ownerOnly(env, sender) : sender }
+ const options = productionMailOptions(env)
+ const sender = configuredMail(env, options, mode)
+ return { mode, ownerRelay: ownerRelay(options, mode), sender: mode === 'owner' ? ownerOnly(env, sender) : sender }
 }
 
+// Owner-only mail through the Business relay: the relay delivers only to the
+// Business owner's platform-verified mailbox, and the sender pins OWNER_EMAIL.
+const ownerRelay = (options, recipients) => options.provider === 'rer' && recipients === 'owner'
+
 function configuredMail(env, options, recipients) {
- const sender = options.provider === 'rer' && recipients === 'owner'
+ const sender = ownerRelay(options, recipients)
   ? createOwnerRelaySender({ ownerEmail: env.OWNER_EMAIL, relayUrl: env.MAIL_RELAY_URL, apiKey: env.MAIL_API_KEY })
   : createMailSender(options)
  return sender

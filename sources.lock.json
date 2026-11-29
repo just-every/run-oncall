@@ -280,7 +280,7 @@
       "executable": false
     },
     "docs/paging.md": {
-      "sha256": "91a287f9066342646b6d5211cd4f9532a6fbf1214876447363d0f83d03de75e3",
+      "sha256": "5f188d970d6171fd26a1dd392a0ad90e78ca2fa28e8b9e360b617e774c057c56",
       "executable": false
     },
     "docs/readiness.md": {
@@ -2532,7 +2532,7 @@
       "executable": false
     },
     "src/family/response-operations/on-call-notifications/email.ts": {
-      "sha256": "310438c66ec460c80610da70acc43bb98c0f55cb1697f171b8aa467c74283424",
+      "sha256": "73667317107944df3a94ab78619513fd253ddf73c9364a919f85083eb167ee1f",
       "executable": false
     },
     "src/family/response-operations/on-call-notifications/model.ts": {
@@ -3056,11 +3056,11 @@
       "executable": false
     },
     "src/mail.server.d.mts": {
-      "sha256": "809e9956b01e66fbc9e0506120f0cda144044dab8647554d7609b2c46a6924ae",
+      "sha256": "6a333021dfc8c78f0920ca45da164b206bd224934b79e8e34a27371ab70e0d5b",
       "executable": false
     },
     "src/mail.server.mjs": {
-      "sha256": "f0e7b21ff35f544309758a0cbebf46e35eb5228219cad2fda4233a0a927b7dd4",
+      "sha256": "b3662f51e61ae51287187834ebd061799a0186cf1b8761c73b972c6ed4655326",
       "executable": false
     },
     "src/manual-pages/archive.ts": {
@@ -7164,7 +7164,7 @@
       "executable": false
     },
     "tests/paging-sender.mjs": {
-      "sha256": "4d7743fa7bd0bb10bc00dfe11f86e2d7a29aac662e9d3c3aca37eaabd65e71d2",
+      "sha256": "301e3da8da1e4e94a8f5ec1c217f4c9c7d1d2ee6dfd768253ede243eed41735c",
       "executable": false
     },
     "tests/portability-cli.mjs": {
