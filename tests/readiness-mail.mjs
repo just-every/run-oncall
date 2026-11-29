@@ -144,6 +144,7 @@ async function exerciseOwnerPaging({worker,request,owner},cookie) {
  await tick(start+30_000);
  const [page]=await calls();
  assert.deepEqual(page.to,[{email:owner}]);
+ assert.equal(page.subject,'Oncall page: Checkout timeout rule-only','the subject names what is down, never an id');
  assert.match(page.text,/Checkout timeout rule-only/);
  assert.match(page.text,/Service: Checkout API/);
  assert.match(page.text,/Urgency: high/);
