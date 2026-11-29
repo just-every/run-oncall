@@ -6,7 +6,7 @@ import {failureMessage} from '../app/FailureLine';
 import type {NotificationRules} from '../family/response-operations/on-call-notifications/rules';
 
 type View=NotificationRules & {revision:number};
-/** Person-owned contact methods and rules. With an SMS sender, a page goes to the person's first SMS (else phone) contact; the rest are records. */
+/** Person-owned contact methods and notification rules. */
 export function PersonNotifications({member,editable}:{member:string;editable:boolean}) {
  const [value,setValue]=useState<View|null>(null),[open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const {sms}=useSmsPaging();
@@ -17,7 +17,9 @@ export function PersonNotifications({member,editable}:{member:string;editable:bo
   <PagerNotice sms={sms}/>
   {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
   {value&&<form onSubmit={async event=>{event.preventDefault();setBusy(true);setError('');setNotice('');try{setValue(await request(path,{revision:value.revision,contacts:value.contacts,rules:value.rules}));setNotice('Contact methods and notification rules saved');}catch(cause){setError(failureMessage(cause));}finally{setBusy(false);}}}>
-   <h4>Contact methods</h4><p>{sms?.configured?'When Oncall pages you on a rota with paging on, it texts your first SMS method, or your first phone method if you have no SMS one. Email methods and the rules below are for your records.':'These are for your records. Nothing is sent to them.'}</p>{!value.contacts.length&&<p>No contact methods recorded.</p>}
+   <h4>Contact methods</h4>
+   {sms?.configured&&<p>On a rota with text-message paging on, Oncall texts your first SMS method, or your first phone method if you have no SMS method.</p>}
+   {!value.contacts.length&&<p>No contact methods recorded.</p>}
    {value.contacts.map((contact,index)=><fieldset key={contact.id} disabled={!editable||busy}><legend>Contact {index+1}</legend>
     <label className="field">Label<input required maxLength={100} value={contact.label} onChange={event=>change({...value,contacts:value.contacts.map(c=>c.id===contact.id?{...c,label:event.target.value}:c)})}/></label>
     <label className="field">Method<select aria-label="Method" value={contact.type} onChange={event=>{const type=event.target.value as 'email'|'sms'|'phone';change({...value,contacts:value.contacts.map(c=>c.id===contact.id?{...c,type,countryCode:type==='email'?null:c.countryCode??1}:c)});}}><option value="email">Email</option><option value="sms">SMS</option><option value="phone">Phone</option></select></label>
@@ -26,7 +28,9 @@ export function PersonNotifications({member,editable}:{member:string;editable:bo
     {editable&&<button type="button" onClick={()=>change({...value,contacts:value.contacts.filter(c=>c.id!==contact.id),rules:value.rules.filter(r=>r.contact!==contact.id)})}>Remove contact {index+1}</button>}
    </fieldset>)}
    {editable&&<button type="button" disabled={busy||value.contacts.length>=20} onClick={()=>change({...value,contacts:[...value.contacts,{id:crypto.randomUUID(),type:'email',label:'Work email',address:'',countryCode:null}]})}>Add contact method</button>}
-   <h4>Notification rules</h4>{!value.rules.length&&<p>No notification rules recorded.</p>}
+   <h4>Notification rules</h4>
+   <p>An email paging rule specifies an email contact, the alert urgency and how many minutes to wait after the escalation step begins. {sms?.email==='owner'&&'Only the installation owner’s own email address can receive email pages on this installation.'}</p>
+   {!value.rules.length&&<p>No notification rules recorded.</p>}
    {value.rules.map((rule,index)=><fieldset key={rule.id} disabled={!editable||busy}><legend>Rule {index+1}</legend>
     <label className="field">Contact<select aria-label="Contact" value={rule.contact} onChange={event=>change({...value,rules:value.rules.map(r=>r.id===rule.id?{...r,contact:event.target.value}:r)})}>{value.contacts.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
     <label className="field">Urgency<select aria-label="Urgency" value={rule.urgency} onChange={event=>change({...value,rules:value.rules.map(r=>r.id===rule.id?{...r,urgency:event.target.value as 'high'|'low'}:r)})}><option value="high">High</option><option value="low">Low</option></select></label>

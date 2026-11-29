@@ -41,7 +41,7 @@
         },
         {
           "slug": "paging",
-          "title": "Paging by text message",
+          "title": "Paging",
           "source": "docs/paging.md",
           "summary": "Off by default. Optional text-message paging through your own Twilio account: how to turn it on and check it."
         },

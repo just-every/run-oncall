@@ -10,7 +10,7 @@ export function installSmsPaging(api: any, body: (c: any) => Promise<any>) {
   const member = (c: any) => {if (c.get('actor').role === 'stakeholder') fail('Stakeholders may only access internal status and approved updates', 403);};
   api.get('/api/paging/sms', async (c: any) => {
     member(c);
-    return c.json(await smsPaging(c.env.DB, c.env as PagingEnv));
+    return c.json(await smsPaging(c.env.DB, c.env));
   });
   api.post('/api/paging/sms/schedules', async (c: any) => {
     admin(c);
@@ -26,8 +26,8 @@ export function installSmsPaging(api: any, body: (c: any) => Promise<any>) {
     member(c);
     const alert = c.req.query('alert');
     const rows = alert === undefined
-      ? await c.env.DB.prepare(`SELECT ${deliveryColumns} FROM oc_page_deliveries ORDER BY created_at DESC,id LIMIT 50`).all()
-      : await c.env.DB.prepare(`SELECT ${deliveryColumns} FROM oc_page_deliveries WHERE alert=? ORDER BY created_at DESC,id LIMIT 50`).bind(alert).all();
+      ? await c.env.DB.prepare(`SELECT ${deliveryColumns} FROM oc_page_deliveries WHERE id NOT LIKE 'email:%' ORDER BY created_at DESC,id LIMIT 50`).all()
+      : await c.env.DB.prepare(`SELECT ${deliveryColumns} FROM oc_page_deliveries WHERE alert=? AND id NOT LIKE 'email:%' ORDER BY created_at DESC,id LIMIT 50`).bind(alert).all();
     return c.json({deliveries: rows.results as Delivery[]});
   });
   // The documented first check: one real text to the administrator's own number, through the configured sender.

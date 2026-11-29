@@ -1,6 +1,16 @@
-# Paging by text message
+# Paging
 
-**Paging is OFF by default.** Out of the box Oncall texts nobody and your existing pager stays in charge. Text-message paging is an optional, small sender that works beside it. It needs two things, and does nothing until both are true:
+## Email paging
+
+Oncall uses the installation's configured mail sender. In **Settings → Team**, add the on-call person's email contact, then save a notification rule for that contact with the alert urgency and delay you want. A critical alert is high urgency by default. Assign the responder through the service's rota or routing. No text-message sender or switch is needed for email.
+
+With `MAIL_RECIPIENTS=owner`, confirm an emailed sign-in link or use a verified managed owner claim, then use that owner's installation email in the rule. If the selected responder is someone else, **Who this alert goes to** displays the owner-only refusal. With unrestricted mail, the rule uses the saved contact's address.
+
+The scheduled job sends due rules once. A saved escalation policy controls when the next step begins and whether it pages the primary again or the backup. Rules whose delay falls outside their step are skipped. When there is no saved policy, the assigned person's matching email rules run as one step. Acknowledgment, resolution or source recovery stops later pages. The email contains the alert title, service, urgency and a link to the alert. The alert's delivery log shows the provider outcome, including refusal or failure.
+
+## Text-message paging
+
+Text-message paging is off by default and works beside your existing pager. It needs two things, and does nothing until both are true:
 
 1. The installation has a sender: Twilio credentials, declared at deploy time (below).
 2. An administrator has switched paging on for a rota.

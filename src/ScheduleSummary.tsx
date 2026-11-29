@@ -55,18 +55,20 @@ export function ScheduleNowNext({schedule,state,coverageUntil,request}:ReadProps
 const escalationFields = ['primaryWaitSeconds','backupWaitSeconds','retrySeconds','maxAttempts'] as const;
 const escalationLabels = {primaryWaitSeconds:'Primary wait (seconds)',backupWaitSeconds:'Backup wait (seconds)',retrySeconds:'Retry (seconds)',maxAttempts:'Maximum attempts'};
 function EscalationSummary({schedule,policies,admin,request,onSaveStart,showCalendar=true}:{showCalendar?:boolean;schedule:Schedule;policies:import("./family/response-operations/escalation").EscalationPolicy[];admin:boolean;request:(path:string,data?:unknown)=>Promise<any>;onSaveStart?:()=>void;onSaved?:()=>void}) {
+ const policy=policies.find(p=>p.service===schedule.service);
  const snapshot=(policies:import("./family/response-operations/escalation").EscalationPolicy[])=>{
-  const policy=policies.find(p=>p.service===schedule.service)??{service:schedule.service,scheduleId:schedule.id,revision:0,primaryWaitSeconds:180,backupWaitSeconds:300,retrySeconds:10,maxAttempts:3};
-  return {values:{scheduleId:policy.scheduleId,primaryWaitSeconds:String(policy.primaryWaitSeconds),backupWaitSeconds:String(policy.backupWaitSeconds),retrySeconds:String(policy.retrySeconds),maxAttempts:String(policy.maxAttempts)},revision:policy.revision};
+  const policy=policies.find(p=>p.service===schedule.service)??{scheduleId:schedule.id,revision:0,secondStep:'backup',primaryWaitSeconds:180,backupWaitSeconds:300,retrySeconds:10,maxAttempts:3};
+  return {values:{scheduleId:policy.scheduleId,secondStep:policy.secondStep??'backup',primaryWaitSeconds:String(policy.primaryWaitSeconds),backupWaitSeconds:String(policy.backupWaitSeconds),retrySeconds:String(policy.retrySeconds),maxAttempts:String(policy.maxAttempts)},revision:policy.revision};
  };
  const save=useAutosave({storageKey:'escalation:'+schedule.service,snapshot:snapshot(policies),read:async()=>snapshot((await request('/api/paging/state')).policies),write:async({values,revision},{keepalive})=>{
   onSaveStart?.();
-  const result=await autosaveRequest('/api/paging/policies',{service:schedule.service,scheduleId:values.scheduleId,revision,...Object.fromEntries(escalationFields.map(field=>[field,Number(values[field])]))});
+  const result=await autosaveRequest('/api/paging/policies',{service:schedule.service,scheduleId:values.scheduleId,secondStep:values.secondStep,revision,...Object.fromEntries(escalationFields.map(field=>[field,Number(values[field])]))});
   return snapshot([result]);
  }});
  return <section className="scheduling-panel scheduling-summary">
  {showCalendar&&<><p className="scheduling-feed"><a href={`/api/schedules/${encodeURIComponent(schedule.id)}/calendar.ics`}>Open private ICS feed (next 7 days)</a></p><p>The feed uses your session. Download it into a calendar; no bearer URL or public feed is created.</p></>}
- <h2>Who to contact, in order</h2><p>{policies.find(p=>p.service===schedule.service)?.secondStep==='none'?'One primary step; no repeat.':policies.find(p=>p.service===schedule.service)?.secondStep==='primary'?'Two primary steps.':'Primary then backup.'} Your pager handles delivery. These settings keep your contact order and waits on record.</p>
+ <h2>Who to contact, in order</h2>
+ <p>{!policy?'Save the waits to set an escalation policy. Until then, matching email rules page the assigned responder in one step.':policy.secondStep==='none'?'One primary step.':policy.secondStep==='primary'?'Two primary steps.':'Primary, then backup.'} Oncall attempts each due email rule once per step.</p>
  <div className="scheduling-escalation autosave-form"><fieldset disabled={!admin}>{escalationFields.map(field=><div key={field}><label className="scheduling-field"><span>{escalationLabels[field]} <SavedState state={save.states[field]}/></span><input aria-label={escalationLabels[field]} type="number" required min="1" value={save.values[field]} onChange={e=>save.change(field,e.target.value,'text')} onBlur={()=>save.blur(field)}/></label><SaveFeedback state={save.states[field]} retry={()=>save.retry(field)} useMine={()=>save.useMine(field)}/></div>)}</fieldset></div>
  </section>;
 }

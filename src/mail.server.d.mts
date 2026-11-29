@@ -4,3 +4,5 @@ export function operatorMail(env: Bindings): MailSender | undefined
 export function hostedSignInMailSender(env: Bindings): Promise<{sender: string; digest: string} | undefined>
 export function mailRecipients(env: Bindings): 'any' | 'owner' | undefined
 export function ownerAddress(env: Bindings): string | undefined
+export function pagingMailMode(env: Bindings): 'any' | 'owner' | null
+export function pagingMail(env: Bindings): {mode: 'any' | 'owner'; sender: MailSender} | null

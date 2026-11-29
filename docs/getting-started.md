@@ -26,7 +26,7 @@ If you used the installer, restart with `cd run-oncall && "$HOME/.local/bin/rer"
 
 For Assisted, Managed and the walkthrough for your own Cloudflare account, see [Put Oncall online](https://run-oncall.com/docs/hosting).
 
-On an alert page, **Who this alert goes to** shows its assigned responder, the backup on the rota now and the recorded notification rules in due-time order, including each step's wait and whether the alert is waiting, due, answered or closed. The backup shown now may differ from a past recipient; the recorded rules and contacts remain the ones held for that run even if you edit today's settings. These steps are records only: Oncall does not send them; your existing pager remains responsible. If no rule matched, **Add one** opens **Settings → Team**. — Run Edit Run fleet (sd), 17 November 2026.
+On an alert page, **Who this alert goes to** shows its assigned responder, the backup on the rota now and the recorded notification rules in due-time order, including each step's wait and whether the alert is waiting, due, answered or closed. The backup shown now may differ from a past recipient; the recorded rules and contacts remain the ones held for that run even if you edit today's settings. With a mail sender, due email rules can page the assigned responder. The delivery log shows what Oncall sent or refused. If no rule matched, **Add one** opens **Settings → Team**. — Run Edit Run fleet (sd), 17 November 2026.
 
 ## Sign in with a local passkey
 
@@ -112,7 +112,7 @@ The update applies Oncall's additive migrations. Your data, owner and password a
 
 Compare the shared [hosting options](https://run-oncall.com/docs/hosting), or follow the Oncall-specific deployment details below.
 
-Release 1 supports hosted incident coordination alongside your team's existing pager. Paging stays OFF; coordination does not need an independent standby. Optional text-message paging exists and is off by default (see [Paging by text message](paging.md)); independent standby and delivery guarantees are not built. Keep the pager's routes and notification settings in place.
+Release 1 supports hosted incident coordination alongside your team's existing pager. Coordination does not need an independent standby. Email paging uses your mail sender, and optional text-message paging is off by default. See [Paging](paging.md). Keep the pager's routes and notification settings in place.
 
 **Hosting is in `v0.3.0` and later.** Start with email off using your Cloudflare account. First prepare the owner in a separate checkout. Install `rer` first if you have not used the installer above. It provides its own Node and pnpm.
 
@@ -177,7 +177,7 @@ Mail is optional. Choose one option in your deploy file:
 
 1. **With email off**, keep `MAIL_PROVIDER=none` and leave the sender and all mail credentials unset. After deploying, use [owner access without email](#owner-access-without-email).
 2. **With email links**, set `MAIL_PROVIDER=sendgrid` and add `SENDGRID_API_KEY` and a verified `MAIL_FROM`. Use a real owner mailbox you can open. See [SendGrid setup](#get-a-sendgrid-key-and-verified-sender-for-email-links).
-3. **With sign-in links for the owner only**, set the email-link inputs above and add `MAIL_RECIPIENTS=owner`. See [Mail the owner only](#mail-the-owner-only).
+3. **With sign-in links and pages for the owner only**, set the email-link inputs above and add `MAIL_RECIPIENTS=owner`. See [Mail the owner only](#mail-the-owner-only).
 
 ### 3. Deploy and test sign-in
 
@@ -216,7 +216,9 @@ For Business agent setup, pass only the printed URL as `sign_in` in `session.rep
 
 ### Mail the owner only
 
-Set `MAIL_RECIPIENTS=owner` with a mail provider, sender and key, and the installation sends one kind of mail: a sign-in link to the owner address it was set up with (`OWNER_EMAIL`). On the sign-in page, the owner enters that address and presses **Email a sign-in link**; the link works once and expires in 15 minutes. Any other address, including a team member's, gets the same answer and no mail, and no link is created for it. Every other message stays unsent: invitations answer that mail is unavailable, as with email off, and a message to anyone else is refused before the provider is called. The default, `any`, keeps ordinary email links. Any other value turns mail off. If the link does not arrive, [owner access without email](#owner-access-without-email) still works.
+For email pages, save a matching email rule for the owner’s verified installation address. See [Paging](paging.md#email-paging).
+
+Set `MAIL_RECIPIENTS=owner` to limit sign-in links and email pages to the installation owner (`OWNER_EMAIL`). On the sign-in page, enter the owner address and press **Email a sign-in link**. The link works once and expires in 15 minutes. Requests with other addresses receive the same response, with no link created. Invitations remain unavailable in this mode. The default, `any`, keeps ordinary mail. Any other value turns mail off. If the link does not arrive, [owner access without email](#owner-access-without-email) still works.
 
 To switch an installation you already deployed, put the four settings in the private file, one per line, with your own sender and key:
 

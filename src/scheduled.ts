@@ -19,7 +19,7 @@ export async function scheduled(env: Bindings) {
     return oncallAgentDoor(deadlineEnv).invoke('oncall.incidents.update',{...args,change:'expire-deadline',idempotency_key:`deadline-${args.deadline}`},who);
   });
   const notifications=auditedDatabase(env.DB,{feature:'on-call',kind:'on-call.record',actor:{kind:'service',id:'on-call'},source:{kind:'door',id:'scheduled'},commits:0,storageFailed:false});
-  await sweepOnCall(notifications.db);
+  await sweepOnCall(notifications.db,env);
   const paging=auditedDatabase(env.DB,{feature:'paging',kind:'paging.send',actor:{kind:'service',id:'paging'},source:{kind:'door',id:'scheduled'},commits:0,storageFailed:false});
   await sweepPages(paging.db,env,env.AUTH_ORIGIN);
   for(let n=0;n<10;n++) {

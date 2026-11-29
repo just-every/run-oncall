@@ -1,3 +1,5 @@
+import type {PagingSender} from '../sms-paging/words';
+
 export type SignalState = 'ok' | 'degraded' | 'failing' | 'unavailable';
 export type Signal = {
  id: string; name: string; state: SignalState; observedAt: string;
@@ -32,5 +34,5 @@ export type Readiness = {
  observedAt: string; complete: boolean;
  release: {package: string; version: string; deployment: {sourceSha: string | null; fingerprint: string | null; versionId: string | null}};
  matrix: MatrixRow[]; signals: Signal[]; installation: InstallationChecklist;
- pagerCoverage: {state: 'unproven'; paging: 'on' | 'off'; sender: 'sms' | 'none'; reason: string};
+ pagerCoverage: {state: 'unproven'; paging: 'on' | 'off'; sender: PagingSender; reason: string};
 };

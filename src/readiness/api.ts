@@ -8,17 +8,19 @@ import {observeSignInMail} from './sign-in-mail';
 import {hostingChecks} from './hosting';
 import type {MatrixRow, Readiness} from './types';
 import {smsPaging} from '../sms-paging/state';
-import {coverageReason, pagingStatus, rotasOn, type SmsPaging} from '../sms-paging/words';
+import {coverageReason, pagingChannels, pagingEnabled, pagingSender, pagingStatus, type SmsPaging} from '../sms-paging/words';
 import type {Bindings} from '../auth.server';
 
 declare const __ONCALL_RELEASE__: Pick<Readiness['release'],'package'|'version'>;
 
-// The matrix's paging row says what this installation's SMS sender does; with no sender it keeps the release's row.
+// Channel configuration can show paging is on. Live delivery still needs field proof.
 function pagingRow(row:MatrixRow,sms:SmsPaging):MatrixRow {
- const status=pagingStatus(sms);
- if(status==='on')return {...row,state:'unproven-live',evidence:{kind:'maintained-journey',reference:'tests/paging-sender.mjs'},limitation:`On: Oncall texts the on-call person by SMS for ${rotasOn(sms)===1?'1 rota':rotasOn(sms)+' rotas'}. No phone call, push or incident email sender; a delivered text is not a drill. Keep your existing pager.`};
- if(status==='off')return {...row,limitation:'An SMS sender is configured, but no rota has paging switched on. No phone call, push or incident email sender. Keep your existing pager.'};
- return row;
+ if(pagingSender(sms)==='none')return row;
+ const active=pagingEnabled(sms);
+ const evidence=pagingStatus(sms)==='on'
+  ? {kind:'maintained-journey' as const,reference:'tests/paging-sender.mjs'}
+  : active ? {kind:'none' as const,reference:null} : row.evidence;
+ return {...row,state:active?'unproven-live':'off',evidence,limitation:`${pagingChannels(sms)} Keep your existing pager.`};
 }
 
 /** Native readiness projection; each door retains its own current authority and read audit. */
@@ -29,7 +31,7 @@ export async function assembleReadiness(env:Bindings,now=Date.now(),ownerSignedI
   return {observedAt:new Date(now).toISOString(),complete,
    release:{...__ONCALL_RELEASE__,deployment:deploymentHealth(env).deployment},matrix,signals,
    installation:installationChecklist(matrix,mail,hostingChecks(env,signals,ownerSignedIn)),
-   pagerCoverage:{state:'unproven',paging:pagingStatus(sms)==='on'?'on':'off',sender:sms.configured?'sms':'none',reason:coverageReason(sms)}};
+   pagerCoverage:{state:'unproven',paging:pagingEnabled(sms)?'on':'off',sender:pagingSender(sms),reason:coverageReason(sms)}};
 }
 
 export function installReadiness(api:any) {

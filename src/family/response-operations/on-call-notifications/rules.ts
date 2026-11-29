@@ -1,7 +1,7 @@
 import {fail,type State} from '../domain.ts';
 import type {ScheduleRecord} from '../../../schedule-coordination/model.ts';
 
-/** Recorded destinations only: never verified, never handed to a provider. Paging stays OFF. */
+/** Saved notification destinations and their rule delays. */
 export type Contact = {id:string;type:'email'|'phone'|'sms';label:string;address:string;countryCode:number|null};
 export type NotificationRule = {id:string;contact:string;delayMinutes:number;urgency:'high'|'low'};
 export type NotificationRules = {contacts:Contact[];rules:NotificationRule[]};
@@ -49,7 +49,7 @@ export function memberNotificationRules(state:State,member:string):NotificationR
 export function notificationRulesView(state:State,member:string) {
   const row = notificationRulesRecord(state,member);
   return {member,revision:row?.revision??0,at:row?.at??null,active:row?.active??false,...structuredClone(row?.data??{contacts:[],rules:[]}),
-    verified:false,paging:'OFF',label:'Recorded destinations only: never verified and never used for delivery'};
+    verified:false};
 }
 /** Person/admin-authored replacement of one member's complete set, bound to its revision. */
 export function writeNotificationRules(state:State,actor:{id:string;role:string;machine?:true},memberId:string,input:any,at:string) {
@@ -66,6 +66,6 @@ export function writeNotificationRules(state:State,actor:{id:string;role:string;
     if(records.length>=10000)fail('Schedule coordination history capacity reached',429);
     records.push({id:'notification-rules:'+member.id,kind:notificationRulesKind,member:member.id,active:true,revision:1,at,data});
   }
-  state.audit.push({id:crypto.randomUUID(),at,actor:actor.id,kind:notificationRulesKind,text:`Notification rules for member ${member.id}: ${data.contacts.length} contacts, ${data.rules.length} rules; recorded destinations only, never verified or used for delivery; paging OFF`});
+  state.audit.push({id:crypto.randomUUID(),at,actor:actor.id,kind:notificationRulesKind,text:`Notification rules for member ${member.id}: ${data.contacts.length} contacts, ${data.rules.length} rules`});
   return notificationRulesView(state,member.id);
 }

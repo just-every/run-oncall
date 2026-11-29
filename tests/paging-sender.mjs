@@ -67,7 +67,7 @@ try {
   assert.deepEqual(ok(await req('/api/paging/sms/schedules', {schedule: schedule.id, enabled: true})), {schedule: schedule.id, enabled: true});
   ready = await coverage(w, cookie);
   assert.deepEqual([ready.paging, ready.sender, ready.row.state], ['on', 'sms', 'unproven-live']);
-  assert.match(ready.reason, /^Paging is on by SMS for 1 rota/); assert.match(ready.row.limitation, /^On: Oncall texts the on-call person by SMS/);
+  assert.match(ready.reason, /^Paging is on by SMS for 1 rota/);
   await trigger('first'); await trigger('first');
   await Promise.all([tick(start + 61_000), tick(start + 61_000)]); await tick(start + 62_000);
   let sent = await calls();

@@ -76,7 +76,7 @@ receipt or an unbound deployment identity cannot complete a prerequisite.
 | Applicable regulated-data agreements and validated controls | OC-044 | Unproven live; no field-proof row recorded | Establish applicable agreements and validated controls before any regulated-data claim. Use redacted descriptions and separately authorized references. |
 | 911 boundary | OC-044 | Guidance working here; no field-proof row applies | Oncall is not a 911 dispatch service. For a US emergency call 911 directly; do not wait for Oncall. |
 
-Paging stays **OFF** and your existing pager stays authoritative. This checklist
+Readiness shows email and text-message paging separately for the installation. Keep your existing pager authoritative. This checklist
 closes no real usage, budget-warning, alternate-route, measured-availability or
 live cutover obligation. R-1 and R-2 remain dated prior evidence, while not-run
 rows remain unproved. See [limitations](limits.md) and [installation](install.md)

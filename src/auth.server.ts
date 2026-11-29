@@ -39,7 +39,7 @@ export interface Bindings {
  SESSION_SECRET: string
  SETUP_TOKEN?: string
  MAIL_PROVIDER?: 'none' | 'development' | 'rer' | 'resend' | 'sendgrid' | 'cloudflare'
- /** 'owner': mail only the owner's own sign-in link to OWNER_EMAIL; every other message stays unsent. */
+ /** 'owner': allow sign-in mail and pages only for the installation owner's address. */
  MAIL_RECIPIENTS?: string
  MAIL_RELAY_URL?: string
  MAIL_FROM?: string
@@ -47,7 +47,7 @@ export interface Bindings {
  MAIL_ACCOUNT_ID?: string
  SENDGRID_API_KEY?: string
  RESEND_API_KEY?: string
- /** Optional SMS paging sender (Twilio); with none of these set, paging cannot send. */
+ /** Optional text-message sender settings. */
  TWILIO_ACCOUNT_SID?: string
  TWILIO_AUTH_TOKEN?: string
  TWILIO_API_KEY_SID?: string

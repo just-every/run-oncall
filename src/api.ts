@@ -55,6 +55,7 @@ import { deploymentHealth } from "./base/deployment-health";
 import { installPaging } from "./paging-api";
 import { installSmsPaging } from "./sms-paging/api";
 import { senderConfigured } from "./sms-paging/twilio";
+import { pagingMailMode } from "./mail.server.mjs";
 import { recoverySnapshot, prepareCheckpointReplacement, prepareCoordinationRestore } from "./paging-store";
 import { createRecoveryCheckpoint } from "./family/response-operations/recovery";
 import { createRecoveryCheckpointV2, validateAnyRecoveryCheckpoint } from "./family/response-operations/recovery-v2";
@@ -125,7 +126,7 @@ installHeldKeys(api);
 api.get("/health", async (c) => {
   const identity = deploymentHealth(c.env);
   // The same source GET /api/paging/sms reads: whether this Worker has an SMS sender. Never a credential or number.
-  const scope = { paging: senderConfigured(c.env) ? "configured" : "not-configured", target: "coordination" };
+  const scope = { paging: (senderConfigured(c.env) || pagingMailMode(c.env)) ? "configured" : "not-configured", target: "coordination" };
   try {
     await c.env.DB.prepare("SELECT revision FROM workspace_control WHERE id=1").first();
     return c.json({ ...identity, ...scope, status: "ok", storage: "available" });

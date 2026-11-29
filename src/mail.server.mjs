@@ -15,11 +15,14 @@ export function ownerAddress(env) {
 }
 // The last guard before the provider: a message to any other address, or to the
 // owner with anyone copied, is refused and the provider is never called.
-function ownerOnly(env, sender) {
+function toOwner(env, message) {
  const owner = ownerAddress(env)
+ const recipients = [...(message.to ?? []), ...(message.cc ?? []), ...(message.bcc ?? [])].map(String)
+ return owner && recipients.length === 1 && recipients[0].trim().toLowerCase() === owner
+}
+function ownerOnly(env, sender) {
  return { ...sender, async send(message) {
-  const recipients = [...(message.to ?? []), ...(message.cc ?? []), ...(message.bcc ?? [])].map(String)
-  if (!owner || recipients.length !== 1 || recipients[0].trim().toLowerCase() !== owner) throw Error('recipient_not_owner')
+  if (!toOwner(env, message)) throw Error('recipient_not_owner')
   return sender.send(message)
  } }
 }
@@ -40,32 +43,49 @@ export async function hostedSignInMailSender(env) {
  return { sender: env.MAIL_FROM.trim(), digest: await senderDigest(env, options) }
 }
 
-export function operatorMail(env) {
+export function pagingMailMode(env) {
+ if (env.RER_DEMO === '1' || demoEffectsEnabled()) return null
  const recipients = mailRecipients(env)
- if (!recipients) return undefined
- const ownerRelay = env.MAIL_PROVIDER === 'rer' && recipients === 'owner'
- const sender = providerMail(env, ownerRelay)
- return sender && recipients === 'owner' ? ownerOnly(env, sender) : sender
+ const options = productionMailOptions(env)
+ if (!recipients || !options || !env.MAIL_FROM.trim() || (recipients === 'owner' && !ownerAddress(env))) return null
+ try { createMailSender(options) } catch { return null }
+ return recipients
 }
 
-function providerMail(env, ownerRelay) {
- if (env.MAIL_PROVIDER === 'none') return undefined
- if (demoEffectsEnabled()) return { send: message => demoEffect(
-  () => { throw Error('Mail provider is not configured') },
-  () => ({ deliveryId: message.deliveryId, status: 'accepted' }),
- ) }
+export function pagingMail(env) {
+ const mode = pagingMailMode(env)
+ if (!mode) return null
+ const sender = configuredMail(env, productionMailOptions(env), mode)
+ return { mode, sender: mode === 'owner' ? ownerOnly(env, sender) : sender }
+}
+
+function configuredMail(env, options, recipients) {
+ const sender = options.provider === 'rer' && recipients === 'owner'
+  ? createOwnerRelaySender({ ownerEmail: env.OWNER_EMAIL, relayUrl: env.MAIL_RELAY_URL, apiKey: env.MAIL_API_KEY })
+  : createMailSender(options)
+ return sender
+}
+
+export function operatorMail(env) {
+ const recipients = mailRecipients(env)
+ if (!recipients || env.MAIL_PROVIDER === 'none') return undefined
+ if (demoEffectsEnabled()) {
+  const sender = { send: message => demoEffect(
+   () => { throw Error('Mail provider is not configured') },
+   () => ({ deliveryId: message.deliveryId, status: 'accepted' }),
+  ) }
+  return recipients === 'owner' ? ownerOnly(env, sender) : sender
+ }
  if (env.AUTH_LOCAL === 'true' && env.MAIL_PROVIDER === 'development') return undefined
  const options = productionMailOptions(env)
  if (!options) return undefined
- const sender = ownerRelay
-  ? createOwnerRelaySender({ ownerEmail: env.OWNER_EMAIL, relayUrl: env.MAIL_RELAY_URL, apiKey: env.MAIL_API_KEY })
-  : createMailSender(options)
- if (env.AUTH_LOCAL === 'true') return sender
- return {async send(message) {
-  // The auth module uses the token ID as the mail delivery ID. Stamp it
-  // before sending so a pending link keeps the settings that actually sent it.
+ const sender = configuredMail(env, options, recipients)
+ const signIn = env.AUTH_LOCAL === 'true' ? sender : {async send(message) {
+  // Auth uses the token ID as the delivery ID. Stamp it before sending so a
+  // pending link keeps the settings that actually sent it.
   await env.DB.prepare("UPDATE oa_tokens SET mail_sender_digest=? WHERE id=? AND kind='magic'")
    .bind(await senderDigest(env, options), message.deliveryId).run()
   return sender.send(message)
  }}
+ return recipients === 'owner' ? ownerOnly(env, signIn) : signIn
 }

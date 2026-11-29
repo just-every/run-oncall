@@ -1,6 +1,7 @@
-/** What GET /api/paging/sms returns: whether this Worker has an SMS sender, and each rota's paging switch. */
-export type SmsPaging = {configured: boolean; schedules: Record<string, boolean>};
-/** on: texts by SMS; off: a sender is configured but paging is not switched on; not-configured: no sender. */
+/** GET /api/paging/sms retains its SMS fields and includes the installation's email scope. */
+export type SmsPaging = {configured: boolean; schedules: Record<string, boolean>; email: 'owner' | 'any' | null};
+export type PagingSender = 'none' | 'email' | 'sms' | 'email-and-sms';
+/** SMS status. Off means an SMS sender is configured but the switch is off. */
 export type PagingStatus = 'on' | 'off' | 'not-configured';
 
 /** One rota's status when a rota is named, otherwise the installation's: on when any rota has paging on. */
@@ -8,25 +9,48 @@ export function pagingStatus(sms: SmsPaging, rota?: string): PagingStatus {
   if (!sms.configured) return 'not-configured';
   return (rota === undefined ? Object.values(sms.schedules).some(Boolean) : !!sms.schedules[rota]) ? 'on' : 'off';
 }
-export const rotasOn = (sms: SmsPaging) => sms.configured ? Object.values(sms.schedules).filter(Boolean).length : 0;
+export function pagingSender(state: SmsPaging): PagingSender {
+  if (state.email) return state.configured ? 'email-and-sms' : 'email';
+  return state.configured ? 'sms' : 'none';
+}
+
+export function pagingEnabled(state: SmsPaging, rota?: string): boolean {
+  return Boolean(state.email) || pagingStatus(state, rota) === 'on';
+}
+
+const rotasOn = (sms: SmsPaging) => Object.values(sms.schedules).filter(Boolean).length;
 const rotas = (count: number) => count === 1 ? '1 rota' : `${count} rotas`;
+
+function emailPagingLine(email: SmsPaging['email']) {
+  if (email === 'owner') return 'Email paging is on for the installation owner only. It follows matching email notification rules.';
+  if (email === 'any') return 'Email paging is on for on-call recipients with matching email notification rules.';
+  return 'Email paging is off.';
+}
+
+function textPagingLine(sms: SmsPaging, rota?: string) {
+  const status = pagingStatus(sms, rota);
+  if (status === 'on') return `Paging is on by SMS for ${rota === undefined ? rotas(rotasOn(sms)) : 'this rota'}.`;
+  if (status === 'off') return rota === undefined
+    ? 'Text-message paging is off. An SMS sender is configured, but no rota has paging switched on.'
+    : 'Text-message paging is off for this rota.';
+  return 'This installation has no text-message sender.';
+}
+
+export function pagingChannels(sms: SmsPaging) {
+  return `${textPagingLine(sms)} ${emailPagingLine(sms.email)}`;
+}
 
 /** The lead line on the On call, rota and contact screens. */
 export function pagingLead(sms: SmsPaging, rota?: string) {
-  const status = pagingStatus(sms, rota);
-  if (status === 'on') return rota === undefined
-    ? `Paging is on by SMS for ${rotas(rotasOn(sms))}: Oncall texts the on-call person when a high-urgency alert arrives, then the backup if nobody acknowledges. It doesn't call or push, so keep your pager for those.`
-    : 'Paging is on by SMS for this rota: Oncall texts the on-call person when a high-urgency alert arrives, then the backup if nobody acknowledges. It doesn\'t call or push, so keep your pager for those.';
-  if (status === 'off') return rota === undefined
-    ? 'Paging is off: Oncall can text by SMS, but no rota has paging switched on. Keep your pager (PagerDuty, Opsgenie, your phone) to wake people.'
-    : 'Paging is off for this rota: Oncall can text by SMS, but paging is not switched on here. Keep your pager (PagerDuty, Opsgenie, your phone) to wake people.';
-  return 'Oncall doesn\'t text, call or page anyone: this installation has no text-message sender. Keep your pager (PagerDuty, Opsgenie, your phone) to wake people; Oncall keeps your rota, alerts and incident notes beside it.';
+  const text = textPagingLine(sms, rota);
+  const smsBehavior = pagingStatus(sms, rota) === 'on'
+    ? ' Oncall texts the on-call person for high-urgency alerts and follows the escalation policy if nobody acknowledges.'
+    : '';
+  const pagerUse = pagingEnabled(sms, rota) ? 'for phone calls and push alerts' : 'to wake people';
+  return `${text}${smsBehavior} ${emailPagingLine(sms.email)} Keep your existing pager ${pagerUse}.`;
 }
 
-/** The readiness page's pager-coverage reason. Coverage stays unproven either way: health cannot prove a text arrives. */
+/** Configuration does not establish end-to-end pager coverage. */
 export function coverageReason(sms: SmsPaging) {
-  const status = pagingStatus(sms);
-  if (status === 'on') return `Paging is on by SMS for ${rotas(rotasOn(sms))}. Oncall texts the on-call person for high-urgency alerts; it does not call or push. Web and storage health cannot prove a text arrives, and there is no independent standby. Keep your existing pager until drills pass.`;
-  if (status === 'off') return 'Paging is off: an SMS sender is configured, but no rota has paging switched on. Web and storage health cannot prove pager coverage. Keep your existing pager.';
-  return 'Paging is OFF: this installation has no text-message sender. Web and storage health cannot prove pager coverage. No localhost test, demo or provider sandbox substitutes for live acceptance. Keep your existing pager.';
+  return `${pagingChannels(sms)} Web and storage health cannot prove delivery. There is no independent standby. Keep your existing pager until live drills pass.`;
 }

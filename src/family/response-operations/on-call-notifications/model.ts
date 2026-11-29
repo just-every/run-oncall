@@ -3,11 +3,7 @@ import {servicePolicy,validatePolicy,type EscalationPolicy} from '../escalation.
 import {fail,updateAdmissionDecision,type Alert,type Entry,type Event,type Incident,type State} from '../domain.ts';
 import {memberNotificationRules,validateNotificationRules,type Contact,type NotificationRule} from './rules.ts';
 
-/**
- * an accepted alert on a service with an escalation policy is assigned to the rota's
- * current on-call person and expands into per-person notification RECORDS. Nothing is sent: every record
- * says "no sender", paging stays OFF and deliver() is never called.
- */
+/** The alert retains the recipients, rules and times held for each step of its notification run. */
 export const onCallActor = 'system:on-call';
 export type OnCallRecord = {
   id:string; step:1|2; member:string|null; contact:Contact|null; rule:NotificationRule|null;
@@ -20,7 +16,6 @@ export type OnCallRun = {
   startedAt:string; secondStepAt:string; endsAt:string; step:1|2; endedAt:string|null; outcome:string; records:OnCallRecord[];
 };
 const iso = (ms:number) => new Date(ms).toISOString();
-const noSender = 'recorded only; no sender, paging OFF';
 
 // Admission is synchronous and workspace-only; the intake write that commits it reads the paging archive.
 const pendingStarts = new WeakMap<State,Set<string>>();
@@ -42,23 +37,33 @@ export async function beginOnCall(db:D1Database,state:State) {
 
 function stepRecords(state:State,run:OnCallRun,step:1|2,member:string|null,from:number,at:number):OnCallRecord[] {
   const base = {step,member,contact:null,rule:null,dueAt:iso(from),recordedAt:iso(at),state:'recorded' as const,sender:'none' as const};
-  if(member===null)return [{id:`${run.id}:${step}:no-one-on-call`,...base,outcome:`No one on call at step ${step}; operator action required; ${noSender}`}];
-  const {contacts,rules} = memberNotificationRules(state,member), matching = rules.filter(rule=>rule.urgency===run.urgency);
-  if(!matching.length)return [{id:`${run.id}:${step}:${member}:no-rule`,...base,outcome:`No ${run.urgency}-urgency notification rule for this person; ${noSender}`}];
+  if(member===null)return [{id:`${run.id}:${step}:no-one-on-call`,...base,outcome:`No one on call at step ${step}; operator action required`}];
+  const {contacts,rules} = memberNotificationRules(state,member);
+  const matching = rules.filter(rule=>rule.urgency===run.urgency&&(run.policy.revision!==0||contacts.some(contact=>contact.id===rule.contact&&contact.type==='email')));
+  if(!matching.length)return [{id:`${run.id}:${step}:${member}:no-rule`,...base,outcome:`No ${run.urgency}-urgency notification rule for this person`}];
   return matching.map(rule=>({id:`${run.id}:${step}:${rule.id}`,step,member,contact:structuredClone(contacts.find(c=>c.id===rule.contact)!),rule:structuredClone(rule),
-    dueAt:iso(from+rule.delayMinutes*60000),recordedAt:null,state:'pending',sender:'none',outcome:`Awaiting due time; ${noSender}`}));
+    dueAt:iso(from+rule.delayMinutes*60000),recordedAt:null,state:'pending',sender:'none',outcome:'Awaiting due time'}));
 }
-function recordDue(run:OnCallRun,at:number,limit=Infinity) {
-  for(const r of run.records)if(r.state==='pending'&&Date.parse(r.dueAt)<=Math.min(at,limit)){r.state='recorded';r.recordedAt=iso(at);r.outcome=`Notification recorded; ${noSender}`;}
+export type DueEmail = {alert: Alert; run: OnCallRun; record: OnCallRecord};
+function recordDue(alert:Alert,run:OnCallRun,at:number,limit:number,email?:DueEmail[]) {
+  for(const record of run.records) {
+    if(record.state!=='pending'||Date.parse(record.dueAt)>Math.min(at,limit))continue;
+    if(record.contact?.type==='email') {
+      // Admission leaves email pending so the due index wakes the scheduled sender.
+      if(!email)continue;
+      email.push({alert,run,record});
+    }
+    record.state='recorded';record.recordedAt=iso(at);record.outcome='Notification recorded';
+  }
 }
 function end(run:OnCallRun,state:'stopped'|'completed',at:number,outcome:string) {
   for(const r of run.records)if(r.state==='pending'){r.state='stopped';r.outcome=outcome;}
   run.state=state;run.endedAt=iso(at);run.outcome=outcome;
 }
 const linkedIncidents = (state:State,alert:Alert) => state.incidents.filter(i=>i.alerts.includes(alert.id));
-const assignedText = (run:OnCallRun,name:string|null) => name
-  ? `Assigned the selected responder for escalation policy ${run.policy.service} revision ${run.policy.revision} (rota ${run.policy.scheduleId}) at ${run.startedAt}; notifications ${noSender}.`
-  : `No one on call for escalation policy ${run.policy.service} revision ${run.policy.revision} (rota ${run.policy.scheduleId}) at ${run.startedAt}; left unassigned, operator action required; paging OFF.`;
+const assignedText = (run:OnCallRun,name:string|null,legacy=false) => name
+  ? `Assigned the selected responder for escalation policy ${run.policy.service} revision ${run.policy.revision} (rota ${run.policy.scheduleId}) at ${run.startedAt}; notifications recorded${legacy?' only; no sender, paging OFF':''}.`
+  : `No one on call for escalation policy ${run.policy.service} revision ${run.policy.revision} (rota ${run.policy.scheduleId}) at ${run.startedAt}; left unassigned, operator action required${legacy?'; paging OFF':''}.`;
 
 function assignRotaPrimary(state:State,alert:Alert,first:Event,schedules:Schedule[]) {
   if(alert.owner!==null||alert.coordination||first.decision.policy!==null||first.decision.action!=='unmatched')return;
@@ -83,25 +88,39 @@ function assignRotaPrimary(state:State,alert:Alert,first:Event,schedules:Schedul
   }
 }
 
+// Revision zero has no saved escalation policy. Only the assigned person's
+// email rules apply; the last rule has a minute in its step before completion.
+function emailRulePolicy(state:State,service:string,member:string|null,urgency:OnCallRun['urgency']):OnCallRun['policy']|undefined {
+  if(!member)return;
+  const {contacts,rules} = memberNotificationRules(state,member);
+  const delays = rules.filter(rule=>rule.urgency===urgency&&contacts.some(contact=>contact.id===rule.contact&&contact.type==='email')).map(rule=>rule.delayMinutes);
+  if(!delays.length)return;
+  return {service,scheduleId:'',revision:0,secondStep:'none',primaryWaitSeconds:(Math.max(...delays)+1)*60,backupWaitSeconds:1,retrySeconds:1,maxAttempts:1};
+}
+
 export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Schedule[],now:number) {
   const ids = pendingStarts.get(state);
   pendingStarts.delete(state);
   for(const id of ids??[]) {
     const alert = state.alerts.find(a=>a.id===id);
     if(!alert||alert.onCall||alert.state!=='active'||alert.suppressed||alert.service===null)continue;
-    const policy = servicePolicy(policies,alert.service), first = state.events.find(e=>e.id===alert.events[0]);
+    const saved = servicePolicy(policies,alert.service), first = state.events.find(e=>e.id===alert.events[0]);
     if(!first)continue;
-    if(!policy){assignRotaPrimary(state,alert,first,schedules);continue;}
-    const t0 = Date.parse(first.acceptedAt), schedule = schedules.find(s=>s.id===policy.scheduleId);
+    const t0 = Date.parse(first.acceptedAt), urgency = alert.urgency??'high';
+    if(!saved)assignRotaPrimary(state,alert,first,schedules);
+    const schedule = saved ? schedules.find(s=>s.id===saved.scheduleId) : undefined;
     const target = alert.coordination?.assignee ?? alert.owner ?? (schedule ? coverage(schedule,state.members,t0).primary : null);
+    const policy = saved ? {...saved,secondStep:saved.secondStep??'backup'} : emailRulePolicy(state,alert.service,target,urgency);
+    if(!policy)continue;
+    const {revision,scheduleId,secondStep,primaryWaitSeconds,backupWaitSeconds,retrySeconds,maxAttempts} = policy;
     const incident = linkedIncidents(state,alert).find(i=>!i.mergedInto) ?? null;
     const run:OnCallRun = {id:'on-call:'+alert.id,paging:'off',automatic:false,label:'no sender',state:'running',
-      policy:{retrySeconds:policy.retrySeconds,maxAttempts:policy.maxAttempts,service:policy.service,revision:policy.revision,scheduleId:policy.scheduleId,secondStep:policy.secondStep??'backup',primaryWaitSeconds:policy.primaryWaitSeconds,backupWaitSeconds:policy.backupWaitSeconds},
-      urgency:alert.urgency??'high',incident:incident?.id??null,assignee:target,startedAt:iso(t0),
-      secondStepAt:iso(t0+policy.primaryWaitSeconds*1000),endsAt:iso(t0+(policy.primaryWaitSeconds+(policy.secondStep==='none'?0:policy.backupWaitSeconds))*1000),
-      step:1,endedAt:null,outcome:`Step 1 recorded; ${noSender}`,records:[]};
+      policy:{service:alert.service,revision,scheduleId,secondStep,primaryWaitSeconds,backupWaitSeconds,retrySeconds,maxAttempts},
+      urgency,incident:incident?.id??null,assignee:target,startedAt:iso(t0),
+      secondStepAt:iso(t0+primaryWaitSeconds*1000),endsAt:iso(t0+(primaryWaitSeconds+(secondStep==='none'?0:backupWaitSeconds))*1000),
+      step:1,endedAt:null,outcome:'Step 1 recorded',records:[]};
     run.records = stepRecords(state,run,1,target,t0,now);
-    recordDue(run,now);
+    recordDue(alert,run,now,Date.parse(run.secondStepAt)-1);
     alert.onCall = run;
     if(target){alert.owner??=target;if(alert.obligation)alert.obligation.target={kind:'user',id:target};}
     if(incident&&incident.state==='declared'&&!incident.assignee&&!incident.commander) {
@@ -128,34 +147,36 @@ export function stopOnCall(state:State,now:number) {
     end(run,'stopped',now,reason);
   }
 }
-/** The minute cron: record due notifications, enter step 2 once, and end after step 2 with no repeat. */
+/** Record the due rules and hand their first email attempts to the scheduled sender. */
 export function advanceOnCall(state:State,schedules:Schedule[],now:number) {
   stopOnCall(state,now);
+  const email:DueEmail[] = [];
   for(const alert of state.alerts) {
     const run = alert.onCall;if(run?.state!=='running')continue;
     const second = Date.parse(run.secondStepAt), ends = Date.parse(run.endsAt);
-    if(run.policy.secondStep==='none'&&now>=ends){recordDue(run,now,ends-1);end(run,'completed',now,'Escalation ended after step 1; no repeat');continue;}
+    if(run.policy.secondStep==='none'&&now>=ends){recordDue(alert,run,now,ends-1,email);end(run,'completed',now,'Escalation ended after step 1; no repeat');continue;}
     if(run.step===1&&now>=second&&run.policy.secondStep!=='none') {
-      recordDue(run,now,second-1);
-      for(const r of run.records)if(r.state==='pending'){r.state='stopped';r.outcome='Step 1 wait ended; no sender';}
+      recordDue(alert,run,now,second-1,email);
+      for(const r of run.records)if(r.state==='pending'){r.state='stopped';r.outcome='Step 1 wait ended';}
       const schedule = schedules.find(s=>s.id===run.policy.scheduleId), held = schedule ? coverage(schedule,state.members,second) : null;
       run.records.push(...stepRecords(state,run,2,held?.[run.policy.secondStep]??null,second,now));
-      run.step = 2;run.outcome = `Step 2 (${run.policy.secondStep} on call) recorded; ${noSender}`;
+      run.step = 2;run.outcome = `Step 2 (${run.policy.secondStep} on call) recorded`;
     }
-    recordDue(run,now,ends-1);
+    recordDue(alert,run,now,ends-1,email);
     if(now>=ends)end(run,'completed',now,'Escalation ended after step 2; no repeat');
   }
+  return email;
 }
 export function holdOnCall(state:State) {
   for(const alert of state.alerts)if(alert.onCall?.state==='running')end(alert.onCall,'stopped',Date.now(),'Restored inactive; will not resume');
 }
 export function eraseOnCallMember(alert:Alert,id:string) {
-  for(const r of alert.onCall?.records??[])if(r.member===id){r.contact=null;r.rule=null;if(r.state==='pending'){r.state='stopped';r.outcome='Recipient erased; no sender';}}
+  for(const r of alert.onCall?.records??[])if(r.member===id){r.contact=null;r.rule=null;if(r.state==='pending'){r.state='stopped';r.outcome='Recipient erased';}}
 }
 export function validOnCallEntry(state:State,incident:Incident,entry:Entry) {
   if(entry.actor!==onCallActor||entry.kind!=='on-call-assigned'||!entry.id.startsWith('on-call-assigned:'))return false;
   const run = state.alerts.find(a=>a.onCall?.id===entry.id.slice(17))?.onCall;
-  return !!run&&run.incident===incident.id&&(entry.text===assignedText(run,null)||run.assignee!==null&&entry.text===assignedText(run,run.assignee));
+  return !!run&&run.incident===incident.id&&(entry.text===assignedText(run,null)||run.assignee!==null&&entry.text===assignedText(run,run.assignee)||entry.text===assignedText(run,null,true)||run.assignee!==null&&entry.text===assignedText(run,run.assignee,true));
 }
 
 const date = (v:any) => typeof v==='string'&&Number.isFinite(Date.parse(v));
@@ -166,13 +187,18 @@ export function validateOnCall(state:State,alert:Alert) {
   if(!shape(run,['id','paging','automatic','label','state','policy','urgency','incident','assignee','startedAt','secondStepAt','endsAt','step','endedAt','outcome','records'])||run.id!=='on-call:'+alert.id||
     run.paging!=='off'||run.automatic!==false||run.label!=='no sender'||!['running','stopped','completed'].includes(run.state)||
     !shape(run.policy,['service','revision','scheduleId','secondStep','primaryWaitSeconds','backupWaitSeconds','retrySeconds','maxAttempts'])||run.policy.service!==alert.service||typeof run.policy.scheduleId!=='string'||
-    !['backup','primary','none'].includes(run.policy.secondStep)||[run.policy.revision,run.policy.primaryWaitSeconds,run.policy.backupWaitSeconds,run.policy.retrySeconds,run.policy.maxAttempts].some(n=>!Number.isSafeInteger(n)||n<1)||
+    !['backup','primary','none'].includes(run.policy.secondStep)||[run.policy.primaryWaitSeconds,run.policy.backupWaitSeconds,run.policy.retrySeconds,run.policy.maxAttempts].some(n=>!Number.isSafeInteger(n)||n<1)||
     !['high','low'].includes(run.urgency)||run.incident!==null&&!state.incidents.some(i=>i.id===run.incident)||!member(run.assignee)||
     ![run.startedAt,run.secondStepAt,run.endsAt].every(date)||Date.parse(run.secondStepAt)!==Date.parse(run.startedAt)+run.policy.primaryWaitSeconds*1000||
     Date.parse(run.endsAt)!==Date.parse(run.secondStepAt)+(run.policy.secondStep==='none'?0:run.policy.backupWaitSeconds)*1000||![1,2].includes(run.step)||
     (run.state==='running'?run.endedAt!==null:!date(run.endedAt))||typeof run.outcome!=='string'||run.outcome.length>1000||
     !Array.isArray(run.records)||run.records.length>200||new Set(run.records.map((r:any)=>r?.id)).size!==run.records.length)fail('Invalid on-call notification run');
-  validatePolicy(run.policy);
+  if(run.policy.revision===0) {
+    if(run.policy.secondStep!=='none'||run.policy.primaryWaitSeconds>86_460||run.policy.scheduleId!==''||
+      run.policy.backupWaitSeconds!==1||run.policy.retrySeconds!==1||run.policy.maxAttempts!==1||
+      run.records.some((record:any)=>record?.contact?.type!=='email'&&!state.members.some(m=>m.id===record?.member&&m.erased)))
+      fail('Invalid email notification run without an escalation policy');
+  } else validatePolicy(run.policy);
   const first=state.events.find(e=>e.id===alert.events[0]);
   if(!first||run.startedAt!==first.acceptedAt||run.incident!==null&&!state.incidents.some(i=>i.id===run.incident&&i.service===alert.service)||run.state==='completed'&&(run.step!==(run.policy.secondStep==='none'?1:2)||Date.parse(run.endedAt)<Date.parse(run.endsAt)))fail('Invalid on-call run provenance');
   for(const r of run.records) {

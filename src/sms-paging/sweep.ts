@@ -23,7 +23,7 @@ export async function sweepPages(db: D1Database, env: PagingEnv, origin: string)
   const at = Date.now();
   const [enabled, open] = await db.batch<any>([
     db.prepare('SELECT schedule,changed_at AS changedAt FROM oc_paging_schedules WHERE enabled=1'),
-    db.prepare("SELECT id,alert,status,attempts,next_attempt AS nextAttempt,updated_at AS updatedAt FROM oc_page_deliveries WHERE status IN ('sending','retry')"),
+    db.prepare("SELECT id,alert,status,attempts,next_attempt AS nextAttempt,updated_at AS updatedAt FROM oc_page_deliveries WHERE status IN ('sending','retry') AND id NOT LIKE 'email:%'"),
   ]);
   const on = new Map<string, number>(enabled.results.map((row: any) => [row.schedule, row.changedAt])), unsettled = open.results as OpenRow[];
   if (!on.size && !unsettled.length) return;
@@ -32,7 +32,7 @@ export async function sweepPages(db: D1Database, env: PagingEnv, origin: string)
     const rows = await db.prepare("SELECT a.id AS alert,json_extract(a.data,'$.service') AS service,json_extract(a.data,'$.events[0]') AS event,json_extract(a.data,'$.onCall') AS run FROM oc_on_call_due d JOIN oc_alerts a ON a.id=d.alert").all<any>();
     for (const row of rows.results) {
       const run = JSON.parse(row.run);
-      if (run.state === 'running' && run.urgency === 'high' && Date.parse(run.startedAt) >= (on.get(run.policy.scheduleId) ?? Infinity)) running.set(row.alert, {alert: row.alert, service: row.service, event: row.event, run});
+      if (run.state === 'running' && run.policy.revision !== 0 && run.urgency === 'high' && Date.parse(run.startedAt) >= (on.get(run.policy.scheduleId) ?? Infinity)) running.set(row.alert, {alert: row.alert, service: row.service, event: row.event, run});
     }
   }
   const known = new Map<string, OpenRow>();

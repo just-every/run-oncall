@@ -11,7 +11,7 @@ const journey = (reference: string) => ({kind: 'maintained-journey' as const, re
 // evidence exists for these adapters; configuration never promotes their state.
 export const matrixDefinitions: Definition[] = [
  {id:'coordination',area:'Coordination',state:'working-here',evidence:journey('tests/runtime.mjs / tests/coordination-health.mjs'),limitation:'Coordination beside your existing pager; local storage and authority proof only.'},
- {id:'paging',area:'Native paging',state:'off',evidence:journey('tests/runtime.mjs — paging refusal'),limitation:'No phone, SMS, push or incident email sender. Keep your existing pager.'},
+ {id:'paging',area:'Native paging',state:'off',evidence:journey('tests/runtime.mjs — paging refusal'),limitation:'Email paging is off. This installation has no text-message sender. Keep your existing pager.'},
  {id:'hosted-mail',area:'Hosted sign-in mail',state:'unproven-live',evidence:none,limitation:'See Remote mail for hosted sign-in in the installation checklist for this installation’s confirmation status.'},
  {id:'bridges',area:'Zoom and Microsoft Teams bridges',state:'not-built',evidence:none,limitation:'No working conference bridge adapter or real inbound-call acceptance.'},
  {id:'regulated-data',area:'Regulated-data agreements and controls',state:'unproven-live',evidence:none,limitation:'Applicable agreements and validated controls have not been established; use redacted descriptions.'},
