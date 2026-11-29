@@ -7188,7 +7188,7 @@
       "executable": false
     },
     "tests/readiness-mail.mjs": {
-      "sha256": "c5ba001b27473d955663eec4fa2b472d96708e6e894d8dc0ca70b061544620d5",
+      "sha256": "3f9306e3122e2bc4dcc7f7a4b36b96da050806f07cc819ed1333515a522eeccd",
       "executable": false
     },
     "tests/readiness.mjs": {
