@@ -6,6 +6,7 @@ import {workspaceWrite} from '../../../workspace-store';
 import {claimEmailPages, closeInterruptedEmailPages, sendClaimedEmailPage} from './email';
 import {claimTextPages, closeInterruptedTextPages, dueTextRetries, retryTextPages, sendClaimedTextPage} from './text';
 import {advanceOnCall, type DuePage} from './model';
+import {expirePageBudgets} from './budget';
 
 /** The minute Cron advances saved rules and dispatches pages in due order for each alert. */
 export async function sweepOnCall(db: D1Database, env: Bindings) {
@@ -17,6 +18,7 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
     dueTextRetries(db, at),
   ]);
   if (!due && !retries.length) return;
+  await expirePageBudgets(db, at);
 
   const snapshot = await pagingSnapshot(db), state = snapshot.workspace;
   if (due) {

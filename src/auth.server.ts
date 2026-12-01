@@ -8,7 +8,8 @@ import { brandDocumentResponse } from './brand/document-response'
 import { createOperatorAuth, createAuthHandler, createSignInHandler, devGate, devNotFound, isLoopbackHost, normalizeEmail, safeReturnTo, type AuthConfig } from './modules/operator-auth/index.mjs'
 import { mailRecipients, operatorMail, ownerAddress } from './mail.server.mjs'
 import branding from './branding.json'
-import { sessionCookieLine } from './session-cookie'
+import { clearedSessionCookies } from './session-cookie'
+import { boundedRequest } from './request-body'
 import { importSettingsResponse, importSettingsRow, readImportSettings } from './move-in/door-settings'
 import type { OwnerClaimConfig } from './modules/owner-claim/index.mjs'
 import { rejectedResponse } from './base/rejected-response'
@@ -76,7 +77,7 @@ export function ownerClaimConfig(env:Bindings):OwnerClaimConfig|null {
 
 export function clearWorkspaceSession(response: Response, request: Request): Response {
  const headers = new Headers(response.headers)
- headers.append('set-cookie', sessionCookieLine(request, '', 0))
+ for (const line of clearedSessionCookies(request)) headers.append('set-cookie', line)
  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
@@ -162,6 +163,12 @@ export async function authResponse(request: Request, original: Bindings, documen
  }
  if (url.pathname === '/setup' || url.pathname === '/app' || url.pathname.startsWith('/app/')) {
   let installation: string | null = null
+  if (url.pathname === '/setup' && request.method === 'POST') {
+   // The first-run form is a few short fields; bound it before any parse or check.
+   const bounded = await boundedRequest(request, 16384)
+   if (bounded instanceof Response) return bounded
+   request = bounded
+  }
   if (url.pathname === '/setup' && request.method === 'POST' && request.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded')) {
    const form = await request.clone().formData()
    if (form.has('installationName')) {

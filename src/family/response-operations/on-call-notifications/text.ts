@@ -3,6 +3,7 @@ import {ownerAddress} from '../../../mail.server.mjs';
 import {relayText, type TextRelay} from '../../../paging/text-relay';
 import type {State} from '../domain';
 import type {DuePage} from './model';
+import {budgetRefusal, reservePage} from './budget';
 
 type TextAttempt = {page: DuePage; id: string; statement: D1PreparedStatement; attempt: 1 | 2; message: string | null};
 const textId = (page: DuePage) => 'sms:' + page.record.id;
@@ -56,9 +57,10 @@ async function stillCurrent(db: D1Database, env: Bindings, {page, attempt}: Text
 
 export async function sendClaimedTextPage(db: D1Database, env: Bindings, relay: TextRelay, claim: TextAttempt) {
   if (!claim.message) return;
-  const result = await stillCurrent(db, env, claim)
-    ? await relayText(relay, claim.message, claim.attempt)
-    : {status: 'failed' as const, detail: 'Stopped before sending: alert answered, escalation advanced or recipient changed'};
+  const result: {status: string; detail: string; lastFour?: string; ref?: string; retryAt?: number} = !await stillCurrent(db, env, claim)
+    ? {status: 'failed' as const, detail: 'Stopped before sending: alert answered, escalation advanced or recipient changed'}
+    : !await reservePage(db, 'sms', Date.now()) ? {status: 'skipped' as const, detail: budgetRefusal('sms')}
+    : await relayText(relay, claim.message, claim.attempt);
   const now = Date.now();
   await db.prepare(`UPDATE oc_page_deliveries SET status=?,to_hint=?,provider_ref=?,detail=?,next_attempt=?,updated_at=?
     WHERE id=? AND status='sending'`)

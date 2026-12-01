@@ -5,9 +5,13 @@ import type {MailMessage, MailSender} from '../../../modules/operator-auth/index
 import {escapeHtml} from '../../../modules/operator-auth/http.mjs';
 import type {State} from '../domain';
 import type {DuePage} from './model';
+import {memberNotificationRules} from './rules';
+import {budgetRefusal, reservePage} from './budget';
 
 type Mail = NonNullable<ReturnType<typeof pagingMail>>;
-type Attempt = {id: string; statement: D1PreparedStatement; message: MailMessage | null};
+type Attempt = {id: string; statement: D1PreparedStatement; message: MailMessage | null; page: DuePage};
+
+const mailable = (value: unknown) => { try { return normalizeEmail(value); } catch { return undefined; } };
 
 // Owner-only mail pages only the active owner at OWNER_EMAIL. The owner relay
 // verifies that mailbox itself; any other sender needs the owner's own click
@@ -33,14 +37,16 @@ export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail,
   const members = new Map(state.members.map(member => [member.id, member]));
   const services = new Map(state.services.map(service => [service.id, service.name]));
   const titles = new Map(state.events.map(event => [event.id, event.title]));
-  return due.map(({alert, run, record}) => {
+  return due.map(page => {
+    const {alert, run, record} = page;
     const id = 'email:' + record.id;
     const member = members.get(record.member!);
-    let address: string | undefined;
-    try { address = normalizeEmail(record.contact?.address); } catch { /* The contact cannot be mailed. */ }
+    const address = mailable(record.contact?.address);
     const refusal = mail.mode === 'owner' && owner?.member !== member?.id
       ? 'owner-only mail'
       : !member?.active || member.erased ? 'Recipient is no longer active'
+      : member.role === 'stakeholder' ? 'Recipient is no longer a responder'
+      : !currentRule(state, page, address) ? 'Notification rule or address changed since this page was queued'
       : mail.mode === 'owner' && (!owner?.verified || owner.address !== address) ? "Email rule must use the owner's verified address"
       : !address ? 'Email rule has an invalid address' : null;
     const message = refusal ? null : pageMessage(env, id, address!, titles.get(alert.events[0])!, services.get(run.policy.service) ?? run.policy.service, run.urgency, alert.id);
@@ -51,8 +57,33 @@ export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail,
       SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?)`)
       .bind(id, alert.id, record.step, run.policy.scheduleId || null, record.member, message ? 'sending' : 'skipped',
         message ? 1 : 0, at, refusal, at, at, token);
-    return {id, statement, message};
+    return {id, statement, message, page};
   });
+}
+
+// The page's rule and its email contact are still saved, unchanged, for this member.
+function currentRule(state: State, {record}: DuePage, address: string | undefined) {
+  if (!record.member || !record.rule || !record.contact) return false;
+  const {contacts, rules} = memberNotificationRules(state, record.member);
+  const rule = rules.find(rule => rule.id === record.rule!.id);
+  const contact = contacts.find(contact => contact.id === record.contact!.id);
+  return !!rule && !!contact && rule.contact === contact.id && rule.urgency === record.rule.urgency
+    && contact.type === 'email' && mailable(contact.address) === address;
+}
+
+// Immediately before provider handoff: the recipient is still an active
+// responder whose saved rule still mails this exact address.
+async function stillEligible(db: D1Database, {page: {record}, message}: Attempt) {
+  const row = await db.prepare(`SELECT json_extract(c.value,'$.address') AS address
+    FROM oc_members m JOIN oc_schedule_records n ON n.id='notification-rules:'||m.id,
+      json_each(n.data,'$.data.rules') r, json_each(n.data,'$.data.contacts') c
+    WHERE m.id=? AND json_extract(m.data,'$.active')=1 AND COALESCE(json_extract(m.data,'$.erased'),0)=0
+    AND json_extract(m.data,'$.role')<>'stakeholder' AND json_extract(n.data,'$.active')=1
+    AND json_extract(r.value,'$.id')=? AND json_extract(r.value,'$.urgency')=? AND json_extract(r.value,'$.contact')=?
+    AND json_extract(c.value,'$.id')=? AND json_extract(c.value,'$.type')='email'`)
+    .bind(record.member, record.rule?.id ?? '', record.rule?.urgency ?? '', record.contact?.id ?? '', record.contact?.id ?? '')
+    .first<{address: string}>();
+  return !!row && mailable(row.address) === message?.to[0];
 }
 
 function pageMessage(env: Bindings, id: string, to: string, title: string, service: string, urgency: string, alert: string): MailMessage {
@@ -67,8 +98,16 @@ function pageMessage(env: Bindings, id: string, to: string, title: string, servi
   };
 }
 
-export async function sendClaimedEmailPage(db: D1Database, sender: MailSender, {id, message}: Attempt) {
+export async function sendClaimedEmailPage(db: D1Database, sender: MailSender, attempt: Attempt) {
+  const {id, message} = attempt;
   if (!message) return;
+  const stopped = !await stillEligible(db, attempt) ? 'Stopped before sending: recipient, rule or address changed'
+    : !await reservePage(db, 'email', Date.now()) ? budgetRefusal('email') : null;
+  if (stopped) {
+    await db.prepare("UPDATE oc_page_deliveries SET status='skipped',detail=?,updated_at=? WHERE id=? AND status='sending'")
+      .bind(stopped, Date.now(), id).run();
+    return;
+  }
   let accepted = false, providerRef: string | null = null, detail = 'Mail provider could not accept this page';
   try {
     const result = await sender.send(message);

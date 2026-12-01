@@ -2,7 +2,8 @@ import { discardDeniedBody, type createApi } from './api-boundary';
 import { auditInput } from './audit-request';
 import { fail, type Member, type State } from './family/response-operations/domain';
 import { readCurrentMember } from './workspace-read';
-import { loadWorkspace } from './workspace-store';
+import { decodeWorkspace, erasureFenceRead, loadWorkspace, workspaceRecords } from './workspace-store';
+import { readTracked } from './read-cache';
 import type { WriteGuard } from './workspace-write';
 
 export function sessionGuard(c: any): WriteGuard {
@@ -37,6 +38,20 @@ export async function authorizedState(c: any, admin = false, statusOnly = false)
   if (member.role === "stakeholder" && !statusOnly) fail("Stakeholders may only access internal status and approved updates", 403);
   if (admin && member.role !== "admin") fail("Current admin required", 403);
   return state;
+}
+
+/** The caller's workspace, member and session, all read from one snapshot. */
+export async function sessionState(c: any): Promise<{ state: State; member: Member }> {
+  const actor = c.get("actor");
+  const read = await readTracked(c.env.DB, [
+    c.env.DB.prepare(erasureFenceRead),
+    c.env.DB.prepare("SELECT 1 AS live FROM oc_current_sessions WHERE token=? AND member=? AND expires>?").bind(c.get("sessionDigest"), actor.id, Date.now()),
+  ]);
+  const state = decodeWorkspace(workspaceRecords(read, read.extras[0]));
+  const member = state.members.find((m) => m.id === actor.id && m.active);
+  if (!member || !read.extras[1].results.length) fail("Access revoked", 401);
+  if (member.role === "stakeholder") fail("Stakeholders may only access internal status and approved updates", 403);
+  return { state, member };
 }
 
 export function installMemberGuard(api: ReturnType<typeof createApi>) {

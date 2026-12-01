@@ -152,13 +152,15 @@ export function installVersionedApi(api:any,deps:Deps) {
  const allowed=(client:Client,service:string)=>{if(!client.services.includes(service))fail('Record not found in this client scope',404);};
  const projectService=(s:any,c:Client)=>({...s,dependencies:(s.dependencies??[]).filter((id:string)=>c.services.includes(id))});
  async function records(c:any,family:string,state:State,client:Client) {
-  const services=state.services.filter(s=>client.services.includes(s.id)),incidents=state.incidents.filter(i=>!i.mergedInto&&incidentWithinServices(state,i,client.services));
+  // Every projection uses the lineage-authorized incidents the scoped tool classified.
+  const visible=state.incidents.filter(i=>incidentWithinServices(state,i,client.services));
+  const services=state.services.filter(s=>client.services.includes(s.id)),incidents=visible.filter(i=>!i.mergedInto);
   if(family==='responders')return state.members.filter(member=>member.active&&['admin','responder'].includes(member.role)).map(({id,name})=>({id,name}));
   if(family==='services')return services.map(s=>projectService(s,client));
   if(family==='incidents')return incidents;
-  if(family==='actions')return state.incidents.filter(i=>client.services.includes(i.service)).flatMap(i=>i.actions.map(a=>({...a,incident:i.id,service:i.service,revision:i.revision})));
+  if(family==='actions')return visible.flatMap(i=>i.actions.map(a=>({...a,incident:i.id,service:i.service,revision:i.revision})));
   if(family==='schedules')return (await pagingSnapshot(c.env.DB)).archive.schedules.filter(s=>client.services.includes(s.service));
-  if(family==='analytics')return services.map(s=>({id:s.id,service:s.id,incidents:incidents.filter(i=>i.service===s.id).length,open:incidents.filter(i=>i.service===s.id&&i.state!=='resolved').length,followups:state.incidents.filter(i=>client.services.includes(i.service)&&i.service===s.id).flatMap(i=>i.actions).filter(a=>!a.done).length}));
+  if(family==='analytics')return services.map(s=>({id:s.id,service:s.id,incidents:incidents.filter(i=>i.service===s.id).length,open:incidents.filter(i=>i.service===s.id&&i.state!=='resolved').length,followups:visible.filter(i=>i.service===s.id).flatMap(i=>i.actions).filter(a=>!a.done).length}));
   if(family==='integrations') {
    const native=(await c.env.DB.prepare('SELECT id,scopes FROM sources').all()).results;
    return [...(state.intakeSources??[]).filter(s=>client.services.includes(s.service)).map(s=>({id:'intake:'+s.id,active:s.active,service:s.service,provider:s.provider})),

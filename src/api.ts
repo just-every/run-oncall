@@ -1,4 +1,4 @@
-import { authorizedState, body, installMemberGuard, session, sessionGuard } from './api-member';
+import { authorizedState, body, installMemberGuard, session, sessionGuard, sessionState } from './api-member';
 import { installCommand } from './command-api';
 import { installHeldKeys } from './api-keys';
 import { saveWorkspace as save } from './workspace-write';
@@ -47,7 +47,7 @@ import { linkRestoredOwner, restoredAdministrators } from './identity-link';
 import { checkWorkspaceSize, loadWorkspace, workspaceWrite, workspaceRows } from './workspace-store';
 import {installKeyReveal} from './integrations/key-reveal';
 import { installNativeSources } from './native-sources';
-import { runtimeBindings, type Bindings } from './auth.server';
+import { operatorAuth, runtimeBindings, type Bindings } from './auth.server';
 import { installSchedules } from './schedule-api';
 import { installWorkspaceReads } from './workspace-read-api';
 import { installMoveIn } from './move-in/api';
@@ -62,7 +62,7 @@ import { prepareHandoffReplacement } from "./handoff-store";
 import { installHandoffs } from "./handoff-api";
 import { preparePagingImport } from "./family/response-operations/paging-archive";
 import { handoff } from "./family/response-operations/integrations";
-import { readSessionCookie, sessionCookieLine } from "./session-cookie";
+import { clearedSessionCookies, readSessionCookie, retiredLegacyCookies, sessionCookieLine } from "./session-cookie";
 import {
   empty,
   route,
@@ -147,14 +147,24 @@ async function issue(c: any, member: Member, credentials: { salt: string; digest
   const token = crypto.randomUUID() + crypto.randomUUID();
   // Password verification may yield while access is revoked or restored. The
   // captured membership revision and exact credential must still be current.
-  const inserted = await c.env.DB.prepare("INSERT INTO sessions(token,member,expires) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM credentials WHERE member=? AND salt=? AND digest=?)")
-    .bind(await hash(token), member.id, Date.now() + 43200000, revision, member.id, credentials.salt, credentials.digest)
+  // A member linked to an operator account signs in only through that native
+  // session; a workspace password must never stand in for it.
+  const inserted = await c.env.DB.prepare("INSERT INTO sessions(token,member,expires) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM credentials WHERE member=? AND salt=? AND digest=?) AND NOT EXISTS(SELECT 1 FROM operator_members WHERE member_id=?)")
+    .bind(await hash(token), member.id, Date.now() + 43200000, revision, member.id, credentials.salt, credentials.digest, member.id)
     .run();
   if (inserted.meta.changes !== 1) fail("Sign-in state changed; sign in again", 401);
+  // One browser holds one identity: a new workspace-password session retires
+  // any operator session this browser still carries.
+  const env = c.env as Bindings;
+  if (env.SESSION_SECRET && env.OWNER_EMAIL) {
+    const auth = operatorAuth(runtimeBindings(env));
+    if (await auth.getSession(c.req.raw)) c.header("Set-Cookie", (await auth.signOut(c.req.raw)).cookie, { append: true });
+  }
   return sessionResponse(c, token, member);
 }
 function sessionResponse(c: any, token: string, member: Member, details: Record<string, unknown> = {}) {
-  c.header("Set-Cookie", sessionCookieLine(c.req.raw, token, 43200));
+  for (const line of retiredLegacyCookies(c.req.raw)) c.header("Set-Cookie", line, { append: true });
+  c.header("Set-Cookie", sessionCookieLine(c.req.raw, token, 43200), { append: true });
   return c.json({ ...details, member });
 }
 api.post("/api/setup", async (c) => {
@@ -190,6 +200,10 @@ api.post("/api/setup", async (c) => {
   }
   return issue(c, member, { salt, digest }, state.revision);
 });
+// Public password sign-in: the caller's source, then the whole installation,
+// has a per-minute budget charged before any credential lookup or derivation.
+// A refused source charges neither the installation nor the submitted name.
+const loginBudgets = { source: 60, installation: 300 };
 api.post("/api/login", async (c) => {
   const input = await body(c);
   const loginName =
@@ -197,27 +211,43 @@ api.post("/api/login", async (c) => {
   // Active account counters keep their exact existing key and window. Only a
   // name revoked by committed erasure uses a content-free key for later refusals.
   const erasedLogin=await subjectErasureIdentity('login',loginName.toLowerCase());
-  const throttle = await c.env.DB.prepare(
-    "INSERT INTO login_attempts(name,attempts,reset) SELECT CASE WHEN EXISTS(SELECT 1 FROM oc_erasure_fences WHERE id=?) AND NOT EXISTS(SELECT 1 FROM oc_members WHERE json_extract(data,'$.name')=? AND json_extract(data,'$.active')=1) THEN ? ELSE ? END,1,? WHERE 1 ON CONFLICT(name) DO UPDATE SET attempts=CASE WHEN reset<? THEN 1 ELSE attempts+1 END,reset=CASE WHEN reset<? THEN excluded.reset ELSE reset END RETURNING attempts",
-  )
-    .bind(erasedLogin, loginName, "erased:"+erasedLogin, loginName, Date.now() + 60000, Date.now(), Date.now())
-    .first<{ attempts: number }>();
+  const now = Date.now(), source = "source:" + await hash(c.req.header("CF-Connecting-IP") ?? "");
+  const counter = "attempts=CASE WHEN reset<? THEN 1 ELSE attempts+1 END,reset=CASE WHEN reset<? THEN excluded.reset ELSE reset END RETURNING attempts";
+  const within = (key: string, max: number) => `(SELECT attempts FROM oc_login_budget WHERE key='${key}' AND reset>=${now})<=${max}`;
+  const sourceWithin = `(SELECT attempts FROM oc_login_budget WHERE key=? AND reset>=?)<=${loginBudgets.source}`;
+  const [, charged, installation, throttled] = await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM oc_login_budget WHERE reset<?").bind(now),
+    c.env.DB.prepare(`INSERT INTO oc_login_budget(key,attempts,reset) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET ${counter}`)
+      .bind(source, now + 60000, now, now),
+    c.env.DB.prepare(`INSERT INTO oc_login_budget(key,attempts,reset) SELECT 'installation',1,? WHERE ${sourceWithin} ON CONFLICT(key) DO UPDATE SET ${counter}`)
+      .bind(now + 60000, source, now, now, now),
+    c.env.DB.prepare(
+      `INSERT INTO login_attempts(name,attempts,reset) SELECT CASE WHEN EXISTS(SELECT 1 FROM oc_erasure_fences WHERE id=?) AND NOT EXISTS(SELECT 1 FROM oc_members WHERE json_extract(data,'$.name')=? AND json_extract(data,'$.active')=1) THEN ? ELSE ? END,1,? WHERE ${sourceWithin} AND ${within("installation", loginBudgets.installation)} ON CONFLICT(name) DO UPDATE SET attempts=CASE WHEN reset<? THEN 1 ELSE attempts+1 END,reset=CASE WHEN reset<? THEN excluded.reset ELSE reset END RETURNING attempts`,
+    ).bind(erasedLogin, loginName, "erased:"+erasedLogin, loginName, now + 60000, source, now, now, now),
+  ]);
+  const attempts = (result: D1Result) => (result.results[0] as { attempts: number } | undefined)?.attempts ?? Infinity;
+  if (attempts(charged) > loginBudgets.source || attempts(installation) > loginBudgets.installation)
+    fail("Too many attempts; retry in one minute", 429);
+  const throttle = throttled.results[0] as { attempts: number } | undefined;
   if ((throttle?.attempts ?? 99) > 10)
     fail("Too many attempts; retry in one minute", 429);
-  const state = await load(c.env.DB);
-  const member = state.members.find((m) => m.name === input.name && m.active);
-  const record = member
-    ? await c.env.DB.prepare("SELECT * FROM credentials WHERE member=?")
-        .bind(member.id)
-        .first<{ salt: string; digest: string }>()
-    : null;
+  // One bounded read of the named active member, its credential and the
+  // workspace revision, independent of the workspace's size.
+  const [control, found] = await c.env.DB.batch([
+    c.env.DB.prepare("SELECT revision FROM workspace_control WHERE id=1"),
+    c.env.DB.prepare("SELECT m.data,c.salt,c.digest FROM oc_members m LEFT JOIN credentials c ON c.member=m.id WHERE json_extract(m.data,'$.name')=? AND json_extract(m.data,'$.active')=1 ORDER BY m.ordinal LIMIT 1")
+      .bind(typeof input.name === "string" ? input.name : ""),
+  ]);
+  const row = found.results[0] as { data: string; salt: string | null; digest: string | null } | undefined;
+  const member: Member | undefined = row ? JSON.parse(row.data) : undefined;
+  const record = row?.salt && row.digest ? { salt: row.salt, digest: row.digest } : null;
   const digest = await password(
     typeof input.password === "string" ? input.password.slice(0, 200) : "",
     record?.salt ?? "unknown-user",
   );
   if (!record || !member || !safeEqual(record.digest, digest))
     fail("Invalid sign-in", 401);
-  return issue(c, member, record, state.revision);
+  return issue(c, member, record, (control.results[0] as { revision: number }).revision);
 });
 api.post("/api/logout", async (c) => {
   await session(c);
@@ -226,7 +256,7 @@ api.post("/api/logout", async (c) => {
     await c.env.DB.prepare("DELETE FROM sessions WHERE token=?")
       .bind(await hash(token))
       .run();
-  c.header("Set-Cookie", sessionCookieLine(c.req.raw, "", 0));
+  for (const line of clearedSessionCookies(c.req.raw)) c.header("Set-Cookie", line, { append: true });
   return c.json({ ok: true });
 });
 installNativeIngress(api, { load, save });
@@ -270,7 +300,11 @@ api.post('/api/installation', async c => {
   ]);
   return c.json({name});
 });
-api.get("/api/state", async (c) => c.json(memberWorkspace(await authorizedState(c), c.get("actor"))));
+api.get("/api/state", async (c) => {
+  // Project with the role held in the same snapshot as the returned records.
+  const { state, member } = await sessionState(c);
+  return c.json(memberWorkspace(state, member));
+});
 installCommand(api);
 api.post("/api/replay", async (c) => {
   const input = await body(c);
@@ -334,6 +368,11 @@ api.post("/api/password", async (c) => {
   if (!actor) fail("Current admin required", 403);
   const member = state.members.find((m) => m.id === input.member && m.active);
   if (!member) fail("Unknown active member");
+  // An operator-linked member (the claimed owner or a mapped operator) signs in
+  // by email link; a workspace password would stand in for that identity.
+  const linked = "NOT EXISTS(SELECT 1 FROM operator_members WHERE member_id=?)";
+  if (!await c.env.DB.prepare(`SELECT 1 WHERE ${linked}`).bind(member.id).first())
+    fail("This person signs in by email link; a workspace password cannot be set", 409);
   const pass = text(input.password, "password", 200);
   if (pass.length < 12) fail("Use at least 12 password characters");
   const salt = crypto.randomUUID();
@@ -341,8 +380,8 @@ api.post("/api/password", async (c) => {
   const guard = "EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM oc_current_sessions WHERE token=? AND member=? AND expires>?)";
   const authority = [state.revision, c.get("sessionDigest"), actor.id, Date.now()];
   const r = await c.env.DB.batch([
-    c.env.DB.prepare(`INSERT INTO credentials SELECT ?,?,? WHERE ${guard} ON CONFLICT(member) DO UPDATE SET salt=excluded.salt,digest=excluded.digest`)
-      .bind(member.id, salt, digest, ...authority),
+    c.env.DB.prepare(`INSERT INTO credentials SELECT ?,?,? WHERE ${guard} AND ${linked} ON CONFLICT(member) DO UPDATE SET salt=excluded.salt,digest=excluded.digest`)
+      .bind(member.id, salt, digest, ...authority, member.id),
     c.env.DB.prepare("DELETE FROM sessions WHERE member=? AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM credentials WHERE member=? AND salt=? AND digest=?)")
       .bind(member.id, state.revision, member.id, salt, digest),
   ]);

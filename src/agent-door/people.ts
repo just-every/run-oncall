@@ -110,6 +110,10 @@ export function oncallPeople(env: Bindings): PeopleAdapter {
         if (session.operator_session) {
           const native = await nativeMember(env, request)
           if (!native || native.digest !== `native:${session.operator_session}` || native.member.id !== session.member) return null
+        } else if (await env.DB.prepare('SELECT 1 FROM operator_members WHERE member_id=?').bind(session.member).first()) {
+          // An operator-linked member, including the claimed owner, holds agent
+          // authority only through the matching native operator session.
+          return null
         }
         return person(session.member)
       }

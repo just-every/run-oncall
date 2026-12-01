@@ -5,10 +5,12 @@ import { dispatchOutbox } from './automation/dispatch'
 import { storeReadSnapshot } from './read-snapshot'
 import { auditedDatabase } from './audit-database'
 import { expireReplayCalls } from './modules/agent-door/erasure.ts'
-import type { Bindings } from './auth.server';
+import { operatorAuth, runtimeBindings, type Bindings } from './auth.server';
 
 export async function scheduled(env: Bindings) {
   await expireReplayCalls({ options: { db: env.DB }, now: Date.now });
+  // Sign-in rate counters from a finished window hold storage only.
+  if (env.SESSION_SECRET) await operatorAuth(runtimeBindings(env)).expireLimits();
   const moveIn=auditedDatabase(env.DB,{feature:'move-in',kind:'move-in.consent.cleanup',actor:{kind:'service',id:'move-in-consent'},source:{kind:'provider',id:'pagerduty'},commits:0,storageFailed:false});
   if((await sweepMoveInConsent({...env,DB:moveIn.db})).failed)await moveIn.record('failed');
   const deadlines=auditedDatabase(env.DB,{feature:'incident-deadlines',kind:'deadline.sweep',actor:{kind:'service',id:'incident-deadlines'},source:{kind:'door',id:'scheduled'},commits:0,storageFailed:false});
