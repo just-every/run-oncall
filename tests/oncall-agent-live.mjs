@@ -180,7 +180,8 @@ export async function manualPageClassification(runtime) {
  const authorityPassword='synthetic-oncall-manual-authority-password';
  const authorityResponse=await http('/api/members',{name:'Synthetic manual authority administrator',role:'admin',password:authorityPassword});
  assert.equal(authorityResponse.status,201);const authority=await authorityResponse.json();
- const login=await http('/api/login',{name:authority.name,password:authorityPassword});assert.equal(login.status,200);
+ // A separate browser: signing in by password retires any operator session the browser holds.
+ const login=await runtime.request(runtime.origin+'/api/login',{method:'POST',headers:{Origin:runtime.origin,'Content-Type':'application/json'},body:JSON.stringify({name:authority.name,password:authorityPassword})});assert.equal(login.status,200);
  const authorityCookie=login.headers.getSetCookie().map(value=>value.split(';',1)[0]).join('; ');await login.body?.cancel();
  assert.equal((await http('/api/command',{type:'member',id:owner.id,role:'viewer',active:true})).status,200);
  const demotedBefore=await snapshot(),demoted=await tool(name,manualPageFixture(responder.id));

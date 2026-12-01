@@ -10,6 +10,7 @@ import {fileURLToPath} from 'node:url'
 import {spawn,execFileSync} from 'node:child_process'
 import {createServer} from 'node:net'
 import {readDevKey,signInAs} from '../src/modules/operator-auth/dev/sign-in-as.mjs'
+import {hashToken} from '../src/modules/operator-auth/crypto.mjs'
 import {fixtureDatabase} from './fixture-database.mjs'
 import assert from 'node:assert/strict'
 import {ownerDoor,localWorker} from './worker.mjs'
@@ -55,11 +56,14 @@ export function transferDoor(m) {
    ok(await m.request('/api/rer/agent-policy',{policy},cookie))
   },
   async personSession(cookie) {
-   const member=ok(await m.request('/api/session',undefined,cookie)).member,password='synthetic-oncall-528-password'
-   ok(await m.request('/api/password',{member:member.id,password},cookie))
-   const login=await m.request('/api/login',{name:member.name,password})
-   assert.equal(ok(login).member.id,member.id,'the emitted Worker uses a real native person session, never a dev credential')
-   return login.cookie
+   // The owner is operator-linked, so it holds no workspace password. The local
+   // CLI door proves this checkout's SESSION_SECRET and issues a native owner session.
+   const member=ok(await m.request('/api/session',undefined,cookie)).member
+   const secret=(await readFile('.dev.vars','utf8')).match(/^SESSION_SECRET=["']?([^"'\n]+)/m)[1]
+   const signin=await m.request('/auth/local/cli-session',{},undefined,{'x-rer-local-cli':await hashToken(secret,'local-cli','sign-in')})
+   assert.equal(signin.status,303,JSON.stringify(signin.value))
+   assert.equal(ok(await m.request('/api/session',undefined,signin.cookie)).member.id,member.id,'the emitted Worker uses a real native person session, never a dev credential')
+   return signin.cookie
   },
   async prepareAgents(cookie,key,sql) {
    agentKey=key

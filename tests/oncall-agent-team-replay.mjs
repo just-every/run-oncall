@@ -64,7 +64,8 @@ export async function teamReplay(runtime) {
  // A later native edit cannot borrow the older committed effect's review.
  assert.equal((await http('/api/teams',{...first.result.structuredContent,name:'Later native team revision'})).status,200);
  assert.equal(code(await tool('oncall.teams.update',args)),'revision_conflict');
- const login=await http('/api/login',{name:other.name,password});assert.equal(login.status,200);
+ // A separate browser: a password sign-in retires the operator session a browser holds.
+ const login=await runtime.request(runtime.origin+'/api/login',{method:'POST',headers:{Origin:runtime.origin,'Content-Type':'application/json'},body:JSON.stringify({name:other.name,password})});assert.equal(login.status,200);
  const cookie=login.headers.getSetCookie().map(value=>value.split(';',1)[0]).join('; ');await login.body?.cancel();
  assert.equal((await http('/api/command',{type:'member',id:owner.id,role:'viewer',active:true})).status,200);
  const demoted=await tool('oncall.teams.update',args);assert.equal(demoted.status,401);assert.equal(demoted.result?.structuredContent,undefined);

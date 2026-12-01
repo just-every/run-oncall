@@ -12,7 +12,8 @@ export async function eraseReplay(runtime) {
  assert.equal((await adopt()).status,200);
  const password=randomBytes(32).toString('hex');
  const other=await (await http('/api/members',{name:'Erasure authority administrator',role:'admin',password})).json();
- const login=await http('/api/login',{name:other.name,password});
+ // A separate browser: a password sign-in retires the operator session a browser holds.
+ const login=await runtime.request(runtime.origin+'/api/login',{method:'POST',headers:{Origin:runtime.origin,'Content-Type':'application/json'},body:JSON.stringify({name:other.name,password})});
  assert.equal(login.status,200);
  const cookie=login.headers.getSetCookie().map(value=>value.split(';',1)[0]).join('; ');await login.body?.cancel();
  const created=await tool('oncall.incidents.declare',{service:'agent-service',title:'Erasure receipt privacy check',summary:'Content must disappear with its native subject',severity:'warning',idempotency_key:randomUUID()});

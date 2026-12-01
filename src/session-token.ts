@@ -10,7 +10,8 @@ export async function sessionCookieDigest(db: D1Database, request: Request): Pro
   if (!cookie) return undefined;
   const digest = await changeHash(cookie.token);
   if (!cookie.legacy) return digest;
-  const held = await db.prepare(`SELECT 1 FROM sessions WHERE token=? AND operator_session IS NULL
-    AND expires<=(SELECT legacy_until FROM oc_session_cookie_cutover WHERE id=1)`).bind(digest).first();
+  // Live as well: an expired pre-upgrade token must fall through to the native session, not block it.
+  const held = await db.prepare(`SELECT 1 FROM sessions WHERE token=? AND operator_session IS NULL AND expires>?
+    AND expires<=(SELECT legacy_until FROM oc_session_cookie_cutover WHERE id=1)`).bind(digest, Date.now()).first();
   return held ? digest : undefined;
 }

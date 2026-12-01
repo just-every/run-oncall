@@ -1,6 +1,5 @@
 import {operatorAuth, runtimeBindings, type Bindings} from '../auth.server';
 import {AuthError} from '../modules/operator-auth/index.mjs';
-import {changeHash} from '../changes/credentials';
 import {sessionCookieDigest} from '../session-token';
 import type {Member} from '../family/response-operations/domain';
 import type {Session} from '../modules/operator-auth/index.mjs';

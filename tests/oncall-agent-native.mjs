@@ -118,7 +118,8 @@ export default async function journey({ request, origin, cookie, fixtures, tool 
   // session can demote that administrator without losing its own authority.
   const password = randomBytes(32).toString('hex');
   const sponsor = (await http('/api/members', { name: `Agent client sponsor ${randomUUID()}`, role: 'admin', password }, 201)).body;
-  const sponsorSession = await http('/api/login', { name: sponsor.name, password });
+  // A separate browser: signing in by password retires any operator session the browser holds.
+  const sponsorSession = await http('/api/login', { name: sponsor.name, password }, 200, '');
   const localKey = randomBytes(32).toString('hex');
   const local = (await http('/api/automation/clients', { name: 'Agent scoped client', key: localKey,
     services: ['agent-service'], permissions: ['services:read', 'incidents:read'] }, 201, sponsorSession.cookie)).body;

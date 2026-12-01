@@ -6064,7 +6064,7 @@
       "executable": false
     },
     "src/readiness/authority.ts": {
-      "sha256": "c13cf51a6f199421cc64112d8c480307f5dc8b8270296f058d46416cf75e8f8f",
+      "sha256": "cc625c31f8cddfb7890de6ff6da3218fe998b8b214f421555648e961964c26de",
       "executable": false
     },
     "src/readiness/hosting.ts": {
@@ -6620,7 +6620,7 @@
       "executable": false
     },
     "src/session-token.ts": {
-      "sha256": "9736ca305ba8acda885c3face53190674a837ac19039833b6234092de0a58b88",
+      "sha256": "2f4dd5bb43a8d868abe8e19443ed971a4f4d2fc0da9c5df77cbecc1ebdd2a7d7",
       "executable": false
     },
     "src/site/pages.tsx": {
@@ -7080,7 +7080,7 @@
       "executable": false
     },
     "tests/oncall-agent-erase-replay.mjs": {
-      "sha256": "32b9e5b1c657a289effe3fb9380a507b2fff11418bbe5429a3d6194ea451b949",
+      "sha256": "c1e8afa309625cbe18ae01cfb0c41f31140fd18a3f769f64a8c30000ebe744ac",
       "executable": false
     },
     "tests/oncall-agent-erase-roster.mjs": {
@@ -7108,11 +7108,11 @@
       "executable": false
     },
     "tests/oncall-agent-live.mjs": {
-      "sha256": "11d356494695e25d975da7a8e15f3b11f1ab9490335925257c6f0b1c01c440b0",
+      "sha256": "b1229a466ce57e0418b4f74d977fd72d57d02a7da0213db946619b99dd0c77d2",
       "executable": false
     },
     "tests/oncall-agent-native.mjs": {
-      "sha256": "68320af34751ab66b027f42a5574d693b0045e34d65e1a6ad6f5b8cb4fcc0139",
+      "sha256": "bcab560b19d2937ce014cf69f0c846fdb7b6ac72410d744f88d02d94f3a5b748",
       "executable": false
     },
     "tests/oncall-agent-resource-parity.mjs": {
@@ -7140,7 +7140,7 @@
       "executable": false
     },
     "tests/oncall-agent-schedule-replay.mjs": {
-      "sha256": "1fc50bb373cc32fe2db9d7e93d2ea1aae568cc9612bda320aedc72fdc538cc21",
+      "sha256": "811389c4dee9926a9ec1d00d51bbb99f34f9585288d84094d89de1362c3d085b",
       "executable": false
     },
     "tests/oncall-agent-service-replay.mjs": {
@@ -7148,7 +7148,7 @@
       "executable": false
     },
     "tests/oncall-agent-team-replay.mjs": {
-      "sha256": "63b3da5e943350b4439ea7d2fb2a00178fca0e7f7444dbe36e3c30a4180e2fe0",
+      "sha256": "24ac48eb7692a248924dc42e8325d063ed4c38e92d9373e0e30fdcb93b0141b5",
       "executable": false
     },
     "tests/oncall-agent-transition-replay.mjs": {
@@ -7228,7 +7228,7 @@
       "executable": false
     },
     "tests/transfer.mjs": {
-      "sha256": "542b0d8eaf1977d6fe244f0ee26d24a4e0c14f21a8cc09fa68e4f233f6896f80",
+      "sha256": "b751bf0eb062e70e665b70fbaa7701bbe15a9b4d501760e80d7c17cb8d5f58f8",
       "executable": false
     },
     "tests/triage-time-fixture.mjs": {

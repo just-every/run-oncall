@@ -50,7 +50,8 @@ export async function scheduleReplay(runtime) {
  const other=await (await http('/api/members',{name:'Receipt authority administrator',role:'admin',password})).json();
  const changedWorkspace=await tool(last.name,last.args);
  assert.equal(code(changedWorkspace),'revision_conflict');assert.equal(changedWorkspace.result.structuredContent,undefined);
- const login=await http('/api/login',{name:other.name,password});
+ // A separate browser: a password sign-in retires the operator session a browser holds.
+ const login=await runtime.request(runtime.origin+'/api/login',{method:'POST',headers:{Origin:runtime.origin,'Content-Type':'application/json'},body:JSON.stringify({name:other.name,password})});
  assert.equal(login.status,200);
  const cookie=login.headers.getSetCookie().map(value=>value.split(';',1)[0]).join('; ');await login.body?.cancel();
  assert.equal((await http('/api/command',{type:'member',id:owner.id,role:'viewer',active:true})).status,200);
