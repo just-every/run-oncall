@@ -1,7 +1,7 @@
 import type { Bindings } from '../auth.server.ts'
 import type { Member } from '../family/response-operations/domain.ts'
 import { nativeMember } from '../native-member.ts'
-import { readSessionCookie } from '../session-cookie.ts'
+import { sessionCookieDigest } from '../session-token.ts'
 import type { PeopleAdapter, Person } from '../modules/agent-door/types.ts'
 
 export interface ClaimedOncallOwner {
@@ -100,10 +100,8 @@ export function oncallPeople(env: Bindings): PeopleAdapter {
       return current && unique?.n === 1 ? current : null
     },
     async session(request) {
-      const token = readSessionCookie(request)
-      if (token) {
-        const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))))
-          .map(byte => byte.toString(16).padStart(2, '0')).join('')
+      const digest = await sessionCookieDigest(env.DB, request)
+      if (digest) {
         const session = await env.DB.prepare('SELECT member,operator_session FROM oc_current_sessions WHERE token=? AND expires>?')
           .bind(digest, Date.now()).first<{ member: string; operator_session: string | null }>()
         if (!session) return null

@@ -204,6 +204,14 @@ api.post("/api/setup", async (c) => {
 // has a per-minute budget charged before any credential lookup or derivation.
 // A refused source charges neither the installation nor the submitted name.
 const loginBudgets = { source: 60, installation: 300 };
+// One IPv6 host holds a whole /64, so it counts as one source.
+function loginSource(ip: string) {
+  if (!ip.includes(":")) return ip;
+  const [head, tail = ""] = ip.toLowerCase().split("::");
+  const left = head ? head.split(":") : [], right = tail ? tail.split(":") : [];
+  const groups = ip.includes("::") ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right] : left;
+  return groups.slice(0, 4).map(group => group.replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
 api.post("/api/login", async (c) => {
   const input = await body(c);
   const loginName =
@@ -211,12 +219,13 @@ api.post("/api/login", async (c) => {
   // Active account counters keep their exact existing key and window. Only a
   // name revoked by committed erasure uses a content-free key for later refusals.
   const erasedLogin=await subjectErasureIdentity('login',loginName.toLowerCase());
-  const now = Date.now(), source = "source:" + await hash(c.req.header("CF-Connecting-IP") ?? "");
+  const now = Date.now(), source = "source:" + await hash(loginSource(c.req.header("CF-Connecting-IP") ?? ""));
   const counter = "attempts=CASE WHEN reset<? THEN 1 ELSE attempts+1 END,reset=CASE WHEN reset<? THEN excluded.reset ELSE reset END RETURNING attempts";
   const within = (key: string, max: number) => `(SELECT attempts FROM oc_login_budget WHERE key='${key}' AND reset>=${now})<=${max}`;
   const sourceWithin = `(SELECT attempts FROM oc_login_budget WHERE key=? AND reset>=?)<=${loginBudgets.source}`;
-  const [, charged, installation, throttled] = await c.env.DB.batch([
+  const [, , charged, installation, throttled] = await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM oc_login_budget WHERE reset<?").bind(now),
+    c.env.DB.prepare("DELETE FROM login_attempts WHERE reset<?").bind(now),
     c.env.DB.prepare(`INSERT INTO oc_login_budget(key,attempts,reset) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET ${counter}`)
       .bind(source, now + 60000, now, now),
     c.env.DB.prepare(`INSERT INTO oc_login_budget(key,attempts,reset) SELECT 'installation',1,? WHERE ${sourceWithin} ON CONFLICT(key) DO UPDATE SET ${counter}`)

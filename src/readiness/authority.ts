@@ -1,7 +1,7 @@
 import {operatorAuth, runtimeBindings, type Bindings} from '../auth.server';
 import {AuthError} from '../modules/operator-auth/index.mjs';
 import {changeHash} from '../changes/credentials';
-import {readSessionCookie} from '../session-cookie';
+import {sessionCookieDigest} from '../session-token';
 import type {Member} from '../family/response-operations/domain';
 import type {Session} from '../modules/operator-auth/index.mjs';
 
@@ -17,11 +17,11 @@ export async function readinessMember(env: Bindings, request: Request) {
   try { return await operatorAuth(runtimeBindings(env)).getSession(request); }
   catch (error) { if (error instanceof AuthError) return null; throw error; }
  };
- const token = readSessionCookie(request);
- if (token) {
+ const digest = await sessionCookieDigest(env.DB, request);
+ if (digest) {
   const row = await env.DB.prepare(`SELECT m.data,s.operator_session FROM oc_current_sessions s JOIN oc_members m ON m.id=s.member
    WHERE s.token=? AND s.expires>? AND json_extract(m.data,'$.active')=1`)
-   .bind(await changeHash(token), Date.now()).first<{data:string;operator_session:string|null}>();
+   .bind(digest, Date.now()).first<{data:string;operator_session:string|null}>();
   if (!row) return null;
   const member:Member = JSON.parse(row.data);
   if (row.operator_session) {

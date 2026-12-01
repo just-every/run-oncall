@@ -1,7 +1,7 @@
 import { AuthError } from './modules/operator-auth/index.mjs'
 import { operatorAuth, runtimeBindings, type Bindings } from './auth.server'
 import { changeHash, equalSignature } from './changes/credentials'
-import { readSessionCookie } from './session-cookie'
+import { sessionCookieDigest } from './session-token'
 import type { AuditIdentity } from './audit-store'
 import type { NativeSource } from './native-sources'
 
@@ -33,15 +33,15 @@ export async function auditPrincipal(request: Request, env: Bindings): Promise<{
       return { actor: identity, source: identity }
     }
   }
-  const token = readSessionCookie(request)
+  const digest = await sessionCookieDigest(env.DB, request)
   const native = async () => {
     if (!env.OWNER_EMAIL || !env.SESSION_SECRET) return null
     try { return await operatorAuth(runtimeBindings(env)).getSession(request) }
     catch (error) { if (error instanceof AuthError) return null; throw error }
   }
-  if (token) {
+  if (digest) {
     const session = await env.DB.prepare(`SELECT s.member,s.operator_session FROM oc_current_sessions s JOIN oc_members m ON m.id=s.member
-      WHERE s.token=? AND s.expires>? AND json_extract(m.data,'$.active')=1`).bind(await changeHash(token), Date.now()).first<{ member: string; operator_session: string | null }>()
+      WHERE s.token=? AND s.expires>? AND json_extract(m.data,'$.active')=1`).bind(digest, Date.now()).first<{ member: string; operator_session: string | null }>()
     if (!session) return {}
     if (session.operator_session) {
       const authenticated = await native()

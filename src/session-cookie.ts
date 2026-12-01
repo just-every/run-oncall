@@ -12,19 +12,23 @@ export function sessionCookieName(request: Request) {
 }
 
 const values = (request: Request, name: string) =>
- (request.headers.get('cookie') ?? '').split(';').map(v => v.trim()).filter(v => v.startsWith(`${name}=`)).map(v => v.slice(name.length + 1))
+ (request.headers.get('cookie') ?? '').split(';').map(v => v.trim()).filter(v => v.startsWith(`${name}=`)).map(v => v.slice(name.length + 1)).filter(Boolean)
 
 // A duplicated name is ambiguous (another host's cookie can share it), so it
-// selects no session. Hosted sessions issued before the __Host- name keep working
-// under their old name until they expire, unless a __Host- cookie is present.
-export function readSessionCookie(request: Request) {
+// selects no session. On a hosted install the pre-__Host- name is read only when
+// no __Host- cookie is present, and is marked legacy: session-token.ts accepts it
+// only for a password session issued before the upgrade (see 0174).
+export function readSession(request: Request): {token: string; legacy: boolean} | undefined {
  const url = new URL(request.url)
  const current = values(request, sessionCookieName(request))
- if (current.length) return current.length === 1 ? current[0] : undefined
+ if (current.length) return current.length === 1 ? {token: current[0], legacy: false} : undefined
  if (!hosted(url)) return undefined
  const legacy = values(request, legacyName(url))
- return legacy.length === 1 ? legacy[0] : undefined
+ return legacy.length === 1 ? {token: legacy[0], legacy: true} : undefined
 }
+
+/** The presented token, for signing out and credential hints only; authority uses session-token.ts. */
+export const readSessionCookie = (request: Request) => readSession(request)?.token
 
 export const sessionCookieLine = (request: Request, token: string, maxAge: number) =>
  `${sessionCookieName(request)}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${new URL(request.url).protocol === 'https:' ? '; Secure' : ''}`

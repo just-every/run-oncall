@@ -75,7 +75,7 @@ function currentRule(state: State, {record}: DuePage, address: string | undefine
 // responder whose saved rule still mails this exact address.
 async function stillEligible(db: D1Database, {page: {record}, message}: Attempt) {
   const row = await db.prepare(`SELECT json_extract(c.value,'$.address') AS address
-    FROM oc_members m JOIN oc_schedule_records n ON n.id='notification-rules:'||m.id,
+    FROM oc_members m JOIN oc_schedule_records n ON json_extract(n.data,'$.kind')='notification-rules' AND json_extract(n.data,'$.member')=m.id,
       json_each(n.data,'$.data.rules') r, json_each(n.data,'$.data.contacts') c
     WHERE m.id=? AND json_extract(m.data,'$.active')=1 AND COALESCE(json_extract(m.data,'$.erased'),0)=0
     AND json_extract(m.data,'$.role')<>'stakeholder' AND json_extract(n.data,'$.active')=1

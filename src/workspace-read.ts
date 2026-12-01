@@ -8,7 +8,7 @@ import {pagerdutyConnect} from './move-in/pagerduty-oauth';
 import {nativeMember, type NativeLinkRead} from './native-member';
 import {memberOnCall} from './on-call/api';
 import type {OnCall} from './on-call/read';
-import {readSessionCookie} from './session-cookie';
+import {sessionCookieDigest} from './session-token';
 import {memberWorkspace} from './workspace-visibility';
 import {workspaceCoverageHeader, workspaceRefreshHeader, workspaceStateHeader, type WorkspaceRefresh} from './workspace-refresh';
 import {decodeWorkspace, erasureFenceRead, workspaceRecords, workspaceRevisionColumns, type WorkspaceReadRevisions} from './workspace-store';
@@ -24,11 +24,10 @@ function memberSession(db: D1Database, digest: string, columns = '') {
 }
 
 export async function readCurrentMember(env: Bindings, request: Request, coverage?: boolean, readNativeLink?: NativeLinkRead): Promise<Access | null> {
-  const token = readSessionCookie(request);
+  const digest = await sessionCookieDigest(env.DB, request);
   const scope = coverage === undefined ? undefined : {coverage};
-  if (!token) return nativeMember(env, request, scope && {...scope, readLink: readNativeLink});
+  if (!digest) return nativeMember(env, request, scope && {...scope, readLink: readNativeLink});
 
-  const digest = await changeHash(token);
   const columns = scope ? ', ' + workspaceRevisionColumns(scope.coverage) : '';
   const row = await memberSession(env.DB, digest, columns).first<MemberSessionRow & WorkspaceReadRevisions>();
   if (!row) return null;

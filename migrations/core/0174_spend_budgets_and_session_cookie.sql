@@ -17,3 +17,14 @@ CREATE TABLE IF NOT EXISTS oc_page_budget (
   used INTEGER NOT NULL,
   PRIMARY KEY (channel, hour)
 );
+
+-- Hosted workspace sessions move to the __Host-oncall_session cookie. A cookie
+-- under the old oncall_session_443 name still signs in a password session that
+-- existed before this migration (sessions last 12 hours); after that the old
+-- name selects no one, so a parent-domain cookie cannot substitute a session.
+CREATE TABLE IF NOT EXISTS oc_session_cookie_cutover (
+  id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+  legacy_until INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO oc_session_cookie_cutover(id, legacy_until)
+  VALUES (1, CAST(strftime('%s', 'now') AS INTEGER) * 1000 + 43200000);
