@@ -1,3 +1,18 @@
+# 0.5.48 · 2026-12-01
+
+- Security fixes from the 1 December access-control review. A workspace administrator can no longer set a workspace password for the installation owner or any member linked to an operator account, and owner-only agent controls now need the owner's own email-link session.
+- A sign-in link issued while an operator changes their email address can no longer reach the former mailbox. Signing in with a workspace password signs that browser out of any operator session it held.
+- Hosted workspace sessions move to a `__Host-oncall_session` cookie. A password session from before the upgrade keeps working until it expires (at most 12 hours). After that, a cookie under the old name is ignored, so a sibling host on a shared parent domain cannot substitute a session.
+- A queued email page is re-checked against the recipient's current role, rule and address, both when it is claimed and just before it is handed to the provider. A changed destination or a demoted stakeholder is not paged, and the delivery log says why.
+- Service-account reads (MCP and REST) no longer show a merged incident's other-service details, follow-ups or counts outside the account's services. The `/api/state` response uses the role from the same read as the records it returns.
+- Spend limits: password sign-in has per-source (60 a minute) and installation (300 a minute) budgets, checked before any password work. Refused sign-in link requests no longer create rate-limit rows, and old rows expire. Public intake bodies are capped at 8 MiB and the setup form at 16 KiB. Each billable page reserves an hourly installation budget (500 email, 100 text), and a page the budget refuses is recorded as skipped.
+- This release adds D1 migration `0174_spend_budgets_and_session_cookie.sql` (new tables only) and keeps the existing `OncallWorkspace` class.
+- **Hosted rollback.** Redeploy 0.5.47 from the original deployment checkout with the same environment and private settings. The tables added by 0174 are unused by 0.5.47 and can stay.
+
+### Upgrade from 0.5.47
+
+Back up first: stop local development and preview, then run `rer export --output exports/before-0.5.48.rer`. For a hosted installation, export the hosted D1 database with the original deployment checkout and credentials. Fetch and check out the published `v0.5.48` tag. Apply migration 0174 before the new Worker serves: `rer dev --host localhost` applies it locally, and `rer deploy --environment ENVIRONMENT --env-file PRIVATE_FILE` applies it on a hosted install. No setting changes. Hosted password sessions issued before the upgrade keep working until they expire; after that, members sign in again once. For rollback, redeploy 0.5.47 from the original checkout with the same environment and private settings. The tables added by 0174 can stay; there is no Durable Object class change.
+
 # 0.5.47 · 2026-11-29
 
 - Uptime now sends Oncall a readable handoff title in the form `Down: <monitor name> (<host>) · seen from <networks>`. Oncall uses that title in the email subject so the owner can see what is down before opening the page.
