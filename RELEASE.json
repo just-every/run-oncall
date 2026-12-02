@@ -1,16 +1,11 @@
 {
-  "version": "0.5.48",
-  "date": "2026-12-01",
-  "publicReleaseNotes": "- Security fixes from the 1 December access-control review. A workspace administrator can no longer set a workspace password for the installation owner or any member linked to an operator account, and owner-only agent controls now need the owner's own email-link session.\n- A sign-in link issued while an operator changes their email address can no longer reach the former mailbox. Signing in with a workspace password signs that browser out of any operator session it held.\n- Hosted workspace sessions move to a `__Host-oncall_session` cookie. A password session from before the upgrade keeps working until it expires (at most 12 hours). After that, a cookie under the old name is ignored, so a sibling host on a shared parent domain cannot substitute a session.\n- A queued email page is re-checked against the recipient's current role, rule and address, both when it is claimed and just before it is handed to the provider. A changed destination or a demoted stakeholder is not paged, and the delivery log says why.\n- Service-account reads (MCP and REST) no longer show a merged incident's other-service details, follow-ups or counts outside the account's services. The `/api/state` response uses the role from the same read as the records it returns.\n- Spend limits: password sign-in has per-source (60 a minute) and installation (300 a minute) budgets, checked before any password work. Refused sign-in link requests no longer create rate-limit rows, and old rows expire. Public intake bodies are capped at 8 MiB and the setup form at 16 KiB. Each billable page reserves an hourly installation budget (500 email, 100 text), and a page the budget refuses is recorded as skipped.\n- This release adds D1 migration `0174_spend_budgets_and_session_cookie.sql` (new tables only) and keeps the existing `OncallWorkspace` class.\n- **Hosted rollback.** Redeploy 0.5.47 from the original deployment checkout with the same environment and private settings. The tables added by 0174 are unused by 0.5.47 and can stay.",
+  "version": "0.5.49",
+  "date": "2026-12-02",
+  "publicReleaseNotes": "- Pins rer 0.2.175 so an authorized Business agent can use `rer signin --as` for first-run sign-in.\n- Refreshes Oncall’s agent door. Signed agent calls require the first Business policy binding before they can proceed.\n- This release adds no database migrations. For hosted rollback, redeploy 0.5.48 from its original deployment checkout with the same environment and private settings.",
   "contractChanges": {},
   "extensionPointChanges": [],
-  "migrations": [
-    {
-      "id": "0174_spend_budgets_and_session_cookie.sql",
-      "buyerSteps": "Apply in filename order after a verified backup, before the new Worker serves. Keep every applied migration byte unchanged and do not reset a populated installation."
-    }
-  ],
+  "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Back up first: stop local development and preview, then run `rer export --output exports/before-0.5.48.rer`. For a hosted installation, export the hosted D1 database with the original deployment checkout and credentials. Fetch and check out the published `v0.5.48` tag. Apply migration 0174 before the new Worker serves: `rer dev --host localhost` applies it locally, and `rer deploy --environment ENVIRONMENT --env-file PRIVATE_FILE` applies it on a hosted install. No setting changes. Hosted password sessions issued before the upgrade keep working until they expire; after that, members sign in again once. For rollback, redeploy 0.5.47 from the original checkout with the same environment and private settings. The tables added by 0174 can stay; there is no Durable Object class change.",
-  "previousVersion": "0.5.47"
+  "agentUpdateInstructions": "Fetch and check out the published `v0.5.49` tag. Restart local development with `rer dev --host localhost`, or redeploy using `rer deploy --environment ENVIRONMENT --env-file PRIVATE_FILE`. For rollback, redeploy 0.5.48 from the original deployment checkout with the same environment and private settings.",
+  "previousVersion": "0.5.48"
 }
