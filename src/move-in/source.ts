@@ -39,13 +39,21 @@ function entries(vendor:Vendor,kind:string,body:any,pointer:string):Entry[] {
  else if(vendor==='pagerduty'&&kind==='automation_actions'&&Array.isArray(body.actions))at=`${pointer}/actions`,items=body.actions
  else if(vendor==='pagerduty'&&Array.isArray(body[kind]))at=`${pointer}/${escape(kind)}`,items=body[kind]
  else if(vendor==='pagerduty'&&detail[kind]&&body[detail[kind]]&&typeof body[detail[kind]]==='object')at=`${pointer}/${detail[kind]}`,items=body[detail[kind]]
- else return [{payload:body,pointer}]
+ else items=body
  // A list of overrides does not name its schedule; the saved file carries it beside the response.
  const parent=body.scheduleId??body.schedule_id
  const join=(payload:any)=>{
   if(!payload||typeof payload!=='object')return payload
+  if(vendor==='opsgenie'&&kind==='overrides') {
+   const ids=[body.scheduleId,body.schedule_id,body._parent?.id,payload.scheduleId,payload.schedule_id,payload._parent?.id].filter(id=>id!==undefined)
+   if(ids.some(id=>typeof id!=='string'||!id.trim())||new Set(ids).size>1)
+    fail(`Opsgenie override at ${pointer} has invalid or contradictory schedule ids. Nothing was imported.`)
+   if(ids.length&&payload.scheduleId===undefined&&payload.schedule_id===undefined&&payload._parent?.id===undefined)
+    return {...payload,scheduleId:ids[0]}
+   return payload
+  }
   if(kind==='overrides'&&parent!==undefined&&payload.scheduleId===undefined&&payload.schedule_id===undefined)
-   return {...payload,[vendor==='opsgenie'||vendor==='jsm'?'scheduleId':'schedule_id']:parent}
+   return {...payload,[vendor==='jsm'?'scheduleId':'schedule_id']:parent}
   if(vendor==='opsgenie'&&['alert_attachments','incident_notes','incident_logs'].includes(kind)&&body._parent!==undefined) {
    if(payload._parent!==undefined&&payload._parent?.id!==body._parent?.id)
     fail(`Opsgenie ${kind} at ${pointer} has contradictory parent ids. Nothing was imported.`)
@@ -85,6 +93,7 @@ export async function fileSource(vendor:Vendor,raw:string,filename?:unknown) {
 export function savedExportRecords(vendor:Vendor,value:Json):ParsedRecord[] {
   if(!value||Array.isArray(value)||typeof value!=='object')throw Error('Export bundle must be an object')
   refuseCredentials(value,'')
+  if(vendor==='opsgenie')checkOpsgeniePages(value)
   if(vendor==='pagerduty') {
    const reserved=(value:any):void=>{if(Array.isArray(value))value.forEach(reserved);else if(value&&typeof value==='object')for(const [key,child] of Object.entries(value)){if(key.startsWith('_pd'))fail('Reserved PagerDuty parser metadata; save original endpoint responses instead');reserved(child)}}
    reserved(value)
@@ -97,7 +106,6 @@ export function savedExportRecords(vendor:Vendor,value:Json):ParsedRecord[] {
     records.push({kind,sourceId:vendor==='opsgenie'?opsgenieChildId(kind,payload,sourceId,pointer):sourceId,payload,pointer})
    }
   if(vendor==='opsgenie') {
-   checkOpsgeniePages(value)
    const memberships=records.filter(row=>row.kind==='teams').flatMap(row=>{
     const members=(row.payload as any)?.members
     if(members===undefined)return []

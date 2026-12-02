@@ -1,3 +1,4 @@
+import { canonicalJson } from '../modules/import-kit/src/provenance/identity'
 import { verifyImportGrant } from '../modules/import-kit/src/door/grants'
 import type { DoorRequest } from '../modules/import-kit/src/door/types'
 import { sourceRefusal, withdrawUpload } from './saved-file-refusals'
@@ -36,13 +37,18 @@ export function importSource(name: string): (ImportDoorSource & {format:'json'})
    return prepared.map(record)
   },
  }
- if (vendor === 'opsgenie') return {
-  format: 'raw', mapping: adapter,
-  readRaw({bytes, name}) {
-   const records = readOpsgenieRecords(new TextDecoder('utf-8', {fatal:true}).decode(bytes), name)
-   parsed.push(...records)
-   return records
-  },
+ if (vendor === 'opsgenie') {
+  // The mapped responder or coverage can change when only a related row changes.
+  adapter.catchupContent = (payload,record) => [payload,canonicalJson(adapter.map(record))]
+  return {
+   format: 'raw', mapping: adapter,
+   readRaw({bytes, name}) {
+    const records = readOpsgenieRecords(new TextDecoder('utf-8', {fatal:true}).decode(bytes), name)
+    parsed.splice(0,parsed.length,...records)
+    prepared=undefined
+    return records
+   },
+  }
  }
  return {
   format: 'json',

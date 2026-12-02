@@ -86,7 +86,7 @@ interface OperatorOptions {
    * Check the seed's normal CSRF policy here as well. Null denies access. */
   authorize(request: Request, action: DoorAccess['action']): Promise<D1Sql | null>;
   /** Product details from the reviewed plan, for the owner screen. */
-  reconciliationDetails?(plan: ImportPlan): Json;
+  reconciliationDetails?(plan: ImportPlan, records: readonly DoorRecord[]): Json;
 }
 export type ImportOperatorOptions = ImportDoorRuntimeOptions & OperatorOptions;
 export type ImportRawOperatorOptions = ImportDoorRawRuntimeOptions & OperatorOptions;

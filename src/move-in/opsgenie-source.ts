@@ -31,9 +31,13 @@ const isPage = (value: unknown): value is ResponsePage =>
  !!value && typeof value === 'object' && Array.isArray((value as ResponsePage).data)
 
 export function checkOpsgeniePages(bundle: Record<string, Json>) {
+ if (Object.hasOwn(bundle, 'data'))
+  fail('The saved Opsgenie response needs its resource name. Place the complete response under its bundle key (for example, users) and preview again. Nothing was imported.')
  for (const [kind, source] of Object.entries(bundle)) {
   const groups = new Map<string, ResponsePage[]>()
   for (const page of (Array.isArray(source) ? source : [source])) {
+   if (Array.isArray(page) || (isPage(page) && page.data.some(Array.isArray)))
+    fail(`Opsgenie ${kind} contains nested lists. Supply each complete response page directly under its resource name. Nothing was imported.`)
    if (!isPage(page)) {
     if (page && typeof page === 'object' && (Object.hasOwn(page, 'paging') || Object.hasOwn(page, 'totalCount')))
      fail(`Opsgenie ${kind} contains pagination without a data list. Nothing was imported.`)
@@ -47,25 +51,39 @@ export function checkOpsgeniePages(bundle: Record<string, Json>) {
   for (const pages of groups.values()) {
    if (!pages.some(page => page.paging !== undefined || page.totalCount !== undefined)) continue
    const refuse = (why: string): never => fail(`Incomplete Opsgenie ${kind} export. ${why} Save all response pages for the same query and preview again. Nothing was imported.`)
-   const records = pages.reduce((count, page) => count + page.data.length, 0)
-   const links = new Set<string>()
-   const link = (value: unknown) => typeof value === 'string' && value.trim() ? value : undefined
+   // A duplicate can explain a repeated input row, but it cannot stand in
+   // for a different object included in the provider's total.
+   const ids = new Set<string>()
+   let unidentified = 0
+   for (const page of pages) for (const row of page.data) {
+    const item = row as Record<string,unknown> | null
+    const id = item?.id ?? item?.offset ?? item?.alias ?? item?.username
+    if (typeof id === 'number' || typeof id === 'string') ids.add(String(id))
+    else unidentified++
+   }
+   const count = ids.size + unidentified
+   // first/last/next/prev are independent observations of the URL at a
+   // position. Each position must have one URL, and each URL one position.
+   const addresses = new Map<number,string>(), positions = new Map<string,number>()
+   function bind(index: number, url: unknown) {
+    if (url == null) return
+    if (typeof url !== 'string' || !url.trim()) return refuse('A pagination link is invalid.')
+    if (index < 0 || index >= pages.length) refuse('A continuation lies outside the supplied pages.')
+    if ((addresses.has(index) && addresses.get(index) !== url) || (positions.has(url) && positions.get(url) !== index))
+     refuse('The pagination links disagree about the sequence of supplied pages.')
+    addresses.set(index,url)
+    positions.set(url,index)
+   }
    for (const [index, page] of pages.entries()) {
-    if (page.totalCount !== undefined && page.totalCount !== records) refuse(`The saved total is ${Number.isSafeInteger(page.totalCount) ? page.totalCount : 'invalid'} but the file contains ${records} rows.`)
+    if (page.totalCount !== undefined && page.totalCount !== count)
+     refuse(`The saved total is ${Number.isSafeInteger(page.totalCount) ? page.totalCount : 'invalid'} but the file accounts for ${count} distinct rows.`)
     const paging = page.paging
     if (paging !== undefined && (!paging || typeof paging !== 'object' || Array.isArray(paging))) refuse('The paging metadata is invalid.')
-    for (const value of [paging?.first, paging?.last, paging?.prev, paging?.next])
-     if (value != null && !link(value)) refuse('A pagination link is invalid.')
-    if (!index && paging?.prev) refuse('The first supplied page refers to a previous page.')
-    const next = link(paging?.next)
-    if (!!next !== (index < pages.length - 1))
-     refuse(next ? 'The last supplied page has a continuation.' : 'An intermediate page has no continuation.')
-    if (next !== undefined) {
-     if (links.has(next) || next === paging?.first) refuse('A continuation points back to a page already supplied.')
-     if (paging?.last && next === paging.last && index < pages.length - 2)
-      refuse('The continuation and the last-page link disagree.')
-     links.add(next)
-    }
+    bind(0,paging?.first)
+    bind(pages.length-1,paging?.last)
+    bind(index-1,paging?.prev)
+    bind(index+1,paging?.next)
+    if (index < pages.length-1 && !paging?.next) refuse('An intermediate page has no continuation.')
    }
   }
  }

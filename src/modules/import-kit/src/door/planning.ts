@@ -16,7 +16,7 @@ import { intakeState } from './intake-policy.ts';
 
 /** Optional adapter projection for catch-up comparisons. The kit still uses the
  * full payload and its hash for review fingerprints and durable provenance. */
-export type CatchupMapping = ImportMapping & { catchupContent?: (payload: Json) => Json };
+export type CatchupMapping = ImportMapping & { catchupContent?: (payload: Json, record: SourceRecord) => Json };
 
 export function preview(snapshot: DoorSnapshot, created: boolean) {
   const {plan,differences} = snapshot;
@@ -92,7 +92,7 @@ async function planUpload(request: DoorRequest, input: Record<string, unknown>, 
   if (previous) await screen(request,upload);
   const planId = randomUUID(), options = request.options, {kitNamespace,source,retainedFrom} = await readUpload(request,upload,planId);
   const {catchupContent} = options.mapping as CatchupMapping;
-  const contentHashes = catchupContent && new Map(source.records.map(record=>[recordKey(record),sha256(canonicalJson(catchupContent(record.payload)))]));
+  const contentHashes = catchupContent && new Map(source.records.map(record=>[recordKey(record),sha256(canonicalJson(catchupContent(record.payload,record)))]));
   const contentHash = (record: SourceRecord, key: string) => contentHashes?.get(key) ?? record.payloadHash;
   const prior = new Map((previous?.records ?? []).map(r=>[recordKey(r),r]));
   const revisions = new Map<string,{revision:string;matches:boolean}>();

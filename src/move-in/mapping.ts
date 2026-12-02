@@ -142,7 +142,7 @@ export function mapping(vendor:Vendor,source:{records:MappingRecord[]},now:numbe
    if(refs?.type&&!['user','user_reference'].includes(refs.type))throw Error(`override recipient ${refs.type} cannot map (teams and escalations are unsupported)`)
    // An Opsgenie override may name the rotations it covers; Oncall maps exactly one, so it must be that one.
    const named=(input.rotations??[]) as any[],own=rawRotation.get(id)
-   if(named.some(r=>r.id!==own?.id&&r.name!==own?.name))throw Error(`override covers rotation ${named.map(r=>r.name??r.id).join(', ')}, which is not the one rotation mapped`)
+   if(named.some(r=>r.id!=null?r.id!==own?.id:!r.name||r.name!==own?.name))throw Error(`override covers rotation ${named.map(r=>r.name??r.id).join(', ')}, which is not the one rotation mapped`)
    const member=refs?.username?mailbox(refs.username):emails.get(String(refs?.id))
    if(!member||!emails.has(member))throw Error(`override user ${refs?.username??refs?.id??'(none)'} is not among the exported users; Oncall never invents a responder`)
    const override={id:String(alias),role:'primary',start:new Date(input.startDate??input.start).toISOString(),end:new Date(input.endDate??input.end).toISOString(),member}

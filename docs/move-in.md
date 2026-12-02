@@ -247,9 +247,10 @@ The five-source shared file door is implemented within documented mapping limits
 Use the JSON responses saved from the Opsgenie APIs. Keep the response
 envelopes intact inside one JSON object keyed by the kinds below. For paginated
 endpoints, put the saved pages in request order, with the initial page first.
-A provided total or continuation must reconcile before Oncall writes any
-imported objects. A file with no pagination metadata can establish the count
-of supplied rows only. Keep one detail per source ID. Identical duplicate rows
+A standalone response needs its resource key. Oncall checks that the links
+across the saved pages agree and counts distinct identities against a supplied
+total. It refuses conflicting pages or override parents before creating a plan.
+A file with no pagination metadata can establish the count of supplied rows only. Keep one detail per source ID. Identical duplicate rows
 produce a diagnostic with the ID and pointer. Different rows with the same
 identity require a corrected export.
 
@@ -270,7 +271,9 @@ completed, then reconcile. Read the plan’s duplicate diagnostics alongside
 the reconciliation. Each distinct source ID has a current destination match
 or a reason, and each repeated input row has a diagnostic. On the owner’s
 screen, **Check imported data** in the saved import journal opens the receipt
-and original fields for rejected records. That evidence is administrator-only.
+and original fields for journal-only records, including unchanged records in a
+later import. A changed override updates its schedule when that import is
+approved. That evidence is administrator-only.
 
 A saved Opsgenie username and verification flag cannot authenticate an Oncall
 account. Imported profiles do not grant membership or send anything to the

@@ -6,11 +6,76 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {localWorker,ownerDoor} from './worker.mjs'
 
+async function opsgenieFileIntegrity({door,req,ok},saved) {
+ const vendor='opsgenie'
+ const preview=value=>door.preview(vendor,JSON.stringify(value))
+ const objects=async()=>ok(await req('/api/move-in/objects'))
+ const before=await objects()
+ const pages=structuredClone(saved.alerts)
+ const middle='https://api.opsgenie.com/v2/alerts?limit=51&offset=51'
+ const last='https://api.opsgenie.com/v2/alerts?limit=51&offset=102'
+ pages[0].paging={...pages[0].paging,next:middle,last}
+ pages[1].paging={...pages[1].paging,prev:middle,last}
+ const overlap=structuredClone(saved.users)
+ overlap[1].data[0]=overlap[0].data.at(-1)
+ const conflicting=structuredClone(saved.overrides[0])
+ conflicting.data[0].scheduleId=saved.schedules[1].data.id
+ for(const [label,value] of [
+  ['bare endpoint response',saved.users[0]],
+  ['missing middle alert page',{alerts:pages}],
+  ['overlapping users conceal a missing person',{users:overlap}],
+  ['nested unfinished pages',{alerts:[[saved.alerts[0]]]}],
+  ['contradictory override schedule',{overrides:[conflicting]}],
+  ['contradictory unwrapped override',{overrides:[{...conflicting.data[0],_parent:{id:conflicting.scheduleId}}]}],
+ ]) {
+  const response=await preview(value)
+  assert.equal(response.status,400,label)
+  assert.deepEqual(await objects(),before,label)
+ }
+
+ const bundle={users:{data:saved.users[0].data.slice(0,6)},schedules:[saved.schedules[0]],overrides:[structuredClone(saved.overrides[0])],services:{data:[saved.services.data[0]]}}
+ const override=bundle.overrides[0].data[0]
+ const rotation=override.rotations[0]
+ const originalId=rotation.id
+ rotation.id=saved.schedules[1].data.rotations[0].id
+ const unrelated=ok(await preview(bundle))
+ assert.deepEqual(unrelated.rejected.map(item=>item.kind).sort(),['overrides','schedules','services'])
+ ok(await door.undo(vendor,unrelated.planId))
+ rotation.id=originalId
+ const initial=ok(await preview(bundle))
+ ok(await door.apply(vendor,initial))
+ const getOverride=async()=>(await objects()).find(row=>row.value.sourceId===bundle.schedules[0].data.id).value.schedule.overrides[0]
+ const initialOverride=await getOverride()
+ assert.equal(initialOverride.member,override.user.username)
+ override.user=bundle.schedules[0].data.rotations[0].participants[0]
+ assert.notEqual(initialOverride.member,override.user.username)
+ const changed=ok(await preview(bundle))
+ ok(await door.apply(vendor,changed))
+ const receipt=ok(await door.call(vendor,'reconcile',{planId:changed.planId}))
+ assert.equal(receipt.ok,true)
+ assert.deepEqual(receipt.details.retained.find(row=>row.kind==='services')?.source,saved.services.data[0])
+ assert.equal((await getOverride()).member,override.user.username,'catch-up publishes the changed responder')
+ ok(await door.undo(vendor,changed.planId))
+ assert.deepEqual(await getOverride(),initialOverride)
+ ok(await door.undo(vendor,initial.planId))
+ assert.deepEqual(await objects(),before)
+
+}
+
 async function syntheticOpsgenieAccount({w,req,door,call,upload,ok}) {
  const fixture='tests/fixtures/opsgenie-synthetic/account.json',raw=await readFile(fixture),saved=JSON.parse(raw)
  const vendor='opsgenie',objects=async()=>ok(await req('/api/move-in/objects'))
- const before=await objects(),workspace=ok(await req('/api/state')),paging=ok(await req('/api/paging/state'))
+ // A deliberate local provider read proves that the recorder sees fetches
+ // from inside this Worker. The network edge records it and returns 502.
+ const recordFetches=async()=>ok(await w.request('/__provider_control',{mode:'record-fetches'}))
+ await recordFetches()
+ const priorRequests=await w.outboundRequests()
+ const probe=await req('/api/move-in/read',{source:vendor,region:'us',key:'synthetic-local-recorder-probe'})
+ assert.ok(probe.status>=400)
  const outbound=await w.outboundRequests()
+ assert.deepEqual(outbound.slice(priorRequests.length),[{method:'GET',origin:'https://api.opsgenie.com',path:'/v2/users'}])
+ const before=await objects(),workspace=ok(await req('/api/state')),paging=ok(await req('/api/paging/state'))
+ await opsgenieFileIntegrity({door,req,ok},saved)
  const missingPage=structuredClone(saved)
  missingPage.users.pop()
  const short=await call('plan',vendor,{uploadId:await upload(vendor,Buffer.from(JSON.stringify(missingPage)))})
@@ -78,14 +143,13 @@ async function syntheticOpsgenieAccount({w,req,door,call,upload,ok}) {
  const note=saved.incident_notes[0],retained=checked.details.retained
  assert.deepEqual(retained.find(row=>row.kind==='incident_notes'&&row.source.offset===note.data[0].offset).source,{...note.data[0],_parent:note._parent})
  const attachment=saved.alert_attachments[0],exactId='1793063040000000001'
- assert.ok(raw.includes(Buffer.from(exactId)))
  assert.deepEqual(retained.find(row=>row.kind==='alert_attachments'&&row.source.id===exactId).source,{id:exactId,name:attachment.data[0].name,_parent:attachment._parent})
- assert.equal(retained.filter(row=>row.kind==='alert_attachments').length,2,'both adjacent 64-bit attachment ids survive')
+ assert.deepEqual(retained.filter(row=>row.kind==='alert_attachments').map(row=>row.source.id).sort(),[exactId,'1793063040000000002'])
  const absent=saved.incident_logs[0]
  assert.ok(!saved.incidents.data.some(row=>row.id===absent._parent.id))
  assert.deepEqual(retained.find(row=>row.kind==='incident_logs').source,{...absent.data[0],_parent:absent._parent})
 
- await w.stop();await w.start()
+ await w.stop();await w.start();await recordFetches()
  assert.deepEqual(ok(await call('reconcile',vendor,{planId:plan.planId})).sourceIds,signed.sourceIds,'reconciliation survives restart')
  const secondPlan=ok(await call('plan',vendor,{uploadId:await upload(vendor,raw,'harbor-lantern-opsgenie.json')}))
  assert.equal(secondPlan.planId,plan.planId)
@@ -106,6 +170,8 @@ async function syntheticOpsgenieAccount({w,req,door,call,upload,ok}) {
  assert.ok(!JSON.stringify(ok(await w.request('/api/state',undefined,session.cookie))).includes('Réseau failover'))
  console.log('Opsgenie account rehearsal '+JSON.stringify({counts,previewSeconds,applySeconds,reconciledSeconds,replaySeconds,spotChecks:5,duplicateRows:1,outboundRequests:0}))
  ok(await door.undo(vendor,plan.planId));assert.deepEqual(await objects(),before)
+ assert.deepEqual(await w.outboundRequests(),outbound)
+ ok(await w.request('/__provider_control',{mode:'normal'}))
 }
 
 // Extended existing registration: actual emitted Worker/D1, both public doors,
@@ -409,6 +475,7 @@ const providerFetch=`const providerFixtures = __FIXTURES__;
 let providerMode='normal',providerCalls=[],pkceChallenge='',pkceValid=false,revoked=0;
 const actualFetch=globalThis.fetch;
 globalThis.fetch=async(input,options={})=>{
+ if(providerMode==='record-fetches')return actualFetch(input,options);
  const url=new URL(String(input)),host=url.hostname;
  const allowed=['api.pagerduty.com','api.eu.pagerduty.com','api.opsgenie.com','api.eu.opsgenie.com','identity.pagerduty.com','identity.eu.pagerduty.com'];
  if(!allowed.includes(host))throw Error('Test provider saw an undeclared recipient');

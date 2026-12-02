@@ -3,9 +3,9 @@ import { preview as previewResponse } from '../modules/import-kit/src/door/plann
 import { auditIdentity } from '../audit-store'
 import { createImportOperatorHandler } from '../modules/import-kit/src/door/operator'
 import { loadSnapshot, planRow } from '../modules/import-kit/src/door/store'
-import type { DoorRequest } from '../modules/import-kit/src/door/types'
+import type { DoorRecord, DoorRequest } from '../modules/import-kit/src/door/types'
 import type { D1Sql } from '../modules/import-kit/src/d1/types'
-import type { ImportPlan } from '../modules/import-kit/src/types'
+import type { ImportPlan, Json } from '../modules/import-kit/src/types'
 import { runtimeBindings } from '../auth.server'
 import { Fault, type Member } from '../family/response-operations/domain'
 import { DOOR_LIMITS, importSource } from './door'
@@ -54,14 +54,17 @@ async function body(request: Request): Promise<Record<string, unknown> | undefin
  try { const text = await request.clone().text(); return text.length <= 100_000 ? JSON.parse(text) : undefined } catch { return undefined }
 }
 
-function reconciliationDetails(vendor: Vendor, plan: ImportPlan) {
- const items = review(plan)
- return {coverageWarnings:reviewCoverageWarnings(items), ...(vendor === 'opsgenie' ? {
-  retained: plan.entries.filter(entry => !entry.erased && entry.rejection).map(entry => ({
-   kind: entry.source.kind, sourceId: entry.source.sourceId, reason: entry.rejection!,
-   source: entry.source.payload,
-  })),
- } : {})}
+function reconciliationDetails(vendor: Vendor, plan: ImportPlan, records: readonly DoorRecord[]): Json {
+ const coverageWarnings = reviewCoverageWarnings(review(plan))
+ if (vendor !== 'opsgenie') return {coverageWarnings}
+ const reasons = new Map(records.filter(row => !row.targets.length && row.explanation)
+  .map(row => [JSON.stringify([row.kind,row.sourceId]),row.explanation!]))
+ const retained = plan.entries.flatMap(entry => {
+  const {kind,sourceId,payload} = entry.source
+  const reason = entry.rejection ?? reasons.get(JSON.stringify([kind,sourceId]))
+  return !entry.erased && reason ? [{kind,sourceId,reason,source:payload}] : []
+ })
+ return {coverageWarnings,retained}
 }
 
 /** The saved file names of an earlier import, so a sentence can name it by provider and file. Null when its plan is gone or unreadable. */
@@ -140,7 +143,7 @@ export async function ownerImport(c: any): Promise<Response> {
   : null
  const door = createImportOperatorHandler({ database: db, targets, destination: 'oncall', limits: DOOR_LIMITS, ownerPrincipalId: checkOwner?.principal_id ?? actor.id,
   installationId: IMPORT_DOOR_KEY, appOrigin: runtimeBindings(c.env).AUTH_ORIGIN, ownerEmail: await approver(db, actor), namespace: vendor,
-  authorize: async () => session, reconciliationDetails:plan=>reconciliationDetails(vendor as Vendor,plan), explainNativeEdit, onReconciled:clearCheckedLineage, ...source })
+  authorize: async () => session, reconciliationDetails:(plan,records)=>reconciliationDetails(vendor as Vendor,plan,records), explainNativeEdit, onReconciled:clearCheckedLineage, ...source })
  const send = async (sent: Request) => {
   const response = (await door(sent)) ?? answer({ error: 'not_found' }, 404)
   await attempt?.finish(response.ok)

@@ -102,7 +102,7 @@ export async function reconcile(request: DoorRequest, input: Record<string,unkno
   await authorized(request);
   if (report.ok) await request.options.onReconciled?.(request,row.id);
   return {planId:row.id,fingerprint:row.fingerprint,bundleSha256:snapshot.bundleSha256,...report,
-    ...(request.reconciliationDetails ? {details:request.reconciliationDetails(snapshot.plan)} : {})};
+    ...(request.reconciliationDetails ? {details:request.reconciliationDetails(snapshot.plan,snapshot.records)} : {})};
 }
 /** RER's cleanup for a plan created only while checking an executor's report.
  * It can discard private plan custody, never a reviewed or published import. */
