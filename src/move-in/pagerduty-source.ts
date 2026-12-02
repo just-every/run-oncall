@@ -190,7 +190,8 @@ export function pagerdutyRecords(input:ParsedRecord[],savedBindings?:unknown,ori
    // Incident history may name an author who is no longer in the directory.
    // Only an author in a log entry is documentary; all routing references stay strict.
    const historicalAuthor=row.kind==='log_entries'&&pointer===`${row.pointer}/agent`&&type==='user'
-   if(kind&&value.id!==undefined&&!has(kind,value.id)&&!historicalAuthor)
+   const deletedUser=row.kind==='audit_records'&&(row.payload as any).action==='delete'&&pointer===`${row.pointer}/root_resource`&&type==='user'
+   if(kind&&value.id!==undefined&&!has(kind,value.id)&&!historicalAuthor&&!deletedUser)
     fail(`PagerDuty ${row.kind} ${(row.payload as any)?.name??row.sourceId} has a dangling ${kind} reference "${value.id}" at ${pointer}; include that object's saved detail or correct the reference and preview again. Nothing was imported.`)
    if(bound&&['phone_contact_method','sms_contact_method','email_contact_method','push_notification_contact_method'].includes(type)&&value.id!==undefined&&!has('contact_methods',value.id))fail(`PagerDuty ${row.kind} ${row.sourceId} is missing contact detail ${value.id}`)
    for(const [key,child] of Object.entries(value)) {

@@ -32,11 +32,13 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
     list.push(item)
     return item
   }
+  const users=of('users'),members=new Map<string,Member>()
   const deleted = new Set<string>()
   for(const r of of('audit_records')) if(r.data.action==='delete' && r.data.root_resource?.type==='user_reference') {
-    deleted.add(r.data.root_resource.id);carry(r,['id','action','root_resource'])
+    if(users.some(user=>user.id===r.data.root_resource.id)){
+      deleted.add(r.data.root_resource.id);carry(r,['id','action','root_resource'])
+    }else retain(r,'Deletion history for a former user. No REST profile remains to adopt.')
   }
-  const users=of('users'),members=new Map<string,Member>()
   if(!users.length) fail('Include full PagerDuty user details before adopting a workspace')
   const emails=new Set<string>()
   for(const r of users) {

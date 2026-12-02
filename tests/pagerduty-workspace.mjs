@@ -147,7 +147,7 @@ async function directoryAdoption() {
     const subscribers=users.slice(0,4).map(user=>({subscriber_id:user.id,subscriber_type:'user'}))
     const sample={users:{users},scim_users:{Resources:resources,totalResults:resources.length,startIndex:1,itemsPerPage:resources.length},
       teams:{teams:[team]},services:{services:[{id:service.id,name:service.name,type:'service'}]},
-      business_services:source.business_services,relationships:source.relationships,subscribers:{subscribers},
+      audit_records:source.audit_records,business_services:source.business_services,relationships:source.relationships,subscribers:{subscribers},
       _bindings:subscribers.map((_,i)=>({pointer:'/subscribers/subscribers/'+i,parentKind:'business_services',parentId:'PBS0001'}))}
     const plan=await door.preview('pagerduty',Buffer.from(JSON.stringify(sample)))
     assert.equal(plan.status,200,plan.value.error)
@@ -158,6 +158,7 @@ async function directoryAdoption() {
     const preview=await call('account-preview',base)
     const result=await call('account-adopt',{...base,workspaceFingerprint:preview.workspaceFingerprint})
     assert.equal(result.applied.users,5)
+    assert.ok(result.differences.some(d=>d.kind==='audit_records'&&d.reason.includes('former user')))
     const {members}= (await w.request('/api/state',undefined,owner.cookie)).value
     const {subscriptions}=(await w.request('/api/status',undefined,owner.cookie)).value.services[0]
     for(const [index,user] of users.entries()){
