@@ -114,6 +114,7 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
     try { schedule=adoptCoverage(r.data,overrides.map(o=>o.data),serviceIds,state) }
     catch(e){retain(r,(e as Error).message);continue}
     if(existing.some(s=>s.id===schedule.id || scheduleServices(s).some(id=>serviceIds.includes(id)))) fail('Existing native rota for '+r.id,409)
+    if(!r.data.final_schedule?.rendered_schedule_entries?.length) note(r,'final_schedule','No source coverage window supplied. Layer rules adopted without an incumbent comparison.')
     schedules.push(schedule);carry(r,['id','name','time_zone','schedule_layers','final_schedule'])
     for(const o of overrides) carry(o,['id','user','start','end','schedule_id'])
   }

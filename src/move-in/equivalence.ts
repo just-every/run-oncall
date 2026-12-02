@@ -1,5 +1,5 @@
 import {opsFamily} from './vendor-formats'
-import {preview,coverage,type Schedule} from '../family/response-operations/schedules'
+import {preview,coverage,type CoverageMember,type Schedule} from '../family/response-operations/schedules'
 import type {Vendor} from './source'
 
 /** True when the zone's UTC offset differs anywhere between the two instants. */
@@ -13,7 +13,7 @@ export function crossesOffsetChange(zone:string,from:string,to:string) {
 }
 
 /** Compare every source and model boundary, not a few sampled instants. */
-export function compare(schedule:Schedule,vendor:Vendor,input:any,emails:Map<string,string>) {
+export function compare(schedule:Schedule,vendor:Vendor,input:any,emails:Map<string,string>,roster?:CoverageMember[]) {
  const periods=opsFamily(vendor)?input?.finalTimeline?.rotations?.flatMap((r:any)=>r.periods??[]):input?.rendered_schedule_entries
  if(!Array.isArray(periods)||!periods.length)return {status:'not-supplied',differences:['No final timeline supplied; no incumbent equivalence is claimed.']}
  const validFrom=Date.parse(schedule.validFrom),validUntil=schedule.validUntil?Date.parse(schedule.validUntil):Infinity
@@ -22,7 +22,7 @@ export function compare(schedule:Schedule,vendor:Vendor,input:any,emails:Map<str
  if(all.some((p:any)=>!Number.isFinite(p.start)||!Number.isFinite(p.end)||p.end<=p.start||p.member===null)||all.some((p:any,i:number)=>i&&p.start<all[i-1].end))return {status:'differences',differences:['Invalid, overlapping, team/nested or unknown-recipient source timeline periods.']}
  const slots=all.filter((p:any)=>p.end>validFrom&&p.start<validUntil).map((p:any)=>({...p,start:Math.max(p.start,validFrom),end:Math.min(p.end,validUntil)}))
  if(!slots.length)return {status:'not-supplied',differences:['The supplied timeline lies outside the mapped layer; no incumbent equivalence is claimed.']}
- const from=slots[0].start,to=slots.at(-1)!.end,members=[...new Set(emails.values())].map(id=>({id,active:true,role:'responder'}))
+ const from=slots[0].start,to=slots.at(-1)!.end,members=roster??[...new Set(emails.values())].map(id=>({id,active:true,role:'responder'}))
  const model=preview(schedule,members,from,to),boundaries=[...new Set([from,to,...slots.flatMap((p:any)=>[p.start,p.end]),...model.map(v=>v.at)])].sort((a,b)=>a-b)
  const differences:string[]=[]
  for(const at of boundaries.filter(at=>at<to)) {

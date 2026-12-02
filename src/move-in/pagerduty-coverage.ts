@@ -34,7 +34,9 @@ export function adoptCoverage(input:any, overrides:any[], services:string[], sta
     if (!Array.isArray(layer.users) || !layer.users.length) fail('Missing ordered layer users')
     const periodDays = layer.rotation_turn_length_seconds / 86400
     if (!Number.isInteger(periodDays)) fail('Oncall rotation intervals must be whole days')
-    const rotation = {anchorLocal:wall(instant(layer.rotation_virtual_start),'UTC'),periodDays,
+    const anchor=instant(layer.rotation_virtual_start)
+    if(Date.parse(anchor)%60000!==0) fail('Native rotation anchors have minute precision. The source anchor falls between minutes.')
+    const rotation = {anchorLocal:wall(anchor,'UTC'),periodDays,
       members:layer.users.map((row:any)=>nativeId(row.user.id)),ambiguity:'reject'}
     const restrictions = layer.restrictions ?? []
     if (!Array.isArray(restrictions)) fail('Invalid layer restrictions')
@@ -55,8 +57,8 @@ export function adoptCoverage(input:any, overrides:any[], services:string[], sta
   if (needsOffsetEvidence && !input.final_schedule?.rendered_schedule_entries?.length)
     fail('This zone changes offset. Include final schedule entries covering a clock change before adopting.')
   if (input.final_schedule?.rendered_schedule_entries?.length) {
-    const ids = new Map(state.members.map(person=>[person.id.slice('pagerduty:'.length),person.id]))
-    const result = compare(schedule,'pagerduty',input.final_schedule,ids)
+    const ids = new Map(state.members.filter(person=>person.id.startsWith('pagerduty:')).map(person=>[person.id.slice('pagerduty:'.length),person.id]))
+    const result = compare(schedule,'pagerduty',input.final_schedule,ids,state.members)
     if(needsOffsetEvidence && (!result.from || !result.to || !crossesOffsetChange(input.time_zone,result.from,result.to)))
       fail('The saved comparison window does not span a UTC offset change')
     if (result.status!=='equivalent-in-window') fail('Saved final coverage differs from the proposed native rota')

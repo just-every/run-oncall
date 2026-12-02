@@ -16,6 +16,16 @@ export async function pagerDutyWorkspace() {
     const limited=await w.request('/api/login',{name:viewer.name,password:'synthetic-quay-read-pass'});ok(limited)
     const broken=structuredClone(source);broken.users[0].users[1].id=broken.users[0].users[0].id
     assert.ok((await door.preview('pagerduty',Buffer.from(JSON.stringify(broken)))).status>=400)
+    // The clock and roster used for adoption must match those the workspace actually serves.
+    const shifted=structuredClone(source)
+    shifted.schedules[3].schedule.schedule_layers[0].rotation_virtual_start='2026-11-01T00:00:30Z'
+    const responder=shifted.schedules[2].schedule.final_schedule.rendered_schedule_entries[0].user.id
+    shifted.users.flatMap(p=>p.users).find(u=>u.id===responder).invitation_sent=true
+    const unsafe=ok(await door.preview('pagerduty',Buffer.from(JSON.stringify(shifted))))
+    const gaps=ok(await call('account-preview',{planId:unsafe.planId,reviewedFingerprint:unsafe.fingerprint})).differences
+    assert.ok(gaps.some(g=>g.id==='PRT0002'&&g.reason.includes('final coverage differs')))
+    assert.ok(gaps.some(g=>g.id==='PRT0003'&&g.reason.includes('minute precision')))
+    ok(await call('discard',{planId:unsafe.planId}))
     const plan=ok(await door.preview('pagerduty',bytes)),base={planId:plan.planId,reviewedFingerprint:plan.fingerprint}
     assert.equal(ok(await call('account-preview',base)).source,plan.items.length)
     ok(await door.apply('pagerduty',plan))
