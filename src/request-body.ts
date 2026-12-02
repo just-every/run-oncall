@@ -10,17 +10,21 @@ const maximum=1000000+5*1024*1024+1024
 const intakeMaximum=8*1024*1024
 const tooLarge=()=>Response.json({error:'Request too large'},{status:413,headers:{'Cache-Control':'no-store'}})
 
-/** Read at most `limit` bytes of the body, stopping the stream at the ceiling. */
-export async function boundedRequest(request:Request,limit:number):Promise<Request|Response>{
+/** Retain at most `limit` bytes. An oversized upload within the transport
+ * ceiling can finish without buffering, so the client receives its 413. */
+export async function boundedRequest(request:Request,limit:number,transportLimit=limit):Promise<Request|Response>{
  if(!request.body)return request
- if(Number(request.headers.get('content-length')??0)>limit){await request.body.cancel();return tooLarge()}
+ const declared=Number(request.headers.get('content-length')??0)
+ if(declared>transportLimit){await request.body.cancel();return tooLarge()}
  const reader=request.body.getReader(),chunks:Uint8Array[]=[];let length=0
  try{
   for(;;){const {done,value}=await reader.read();if(done)break;length+=value.byteLength
-   if(length>limit){await reader.cancel();return tooLarge()}
-   chunks.push(value)
+   if(length>transportLimit){await reader.cancel();return tooLarge()}
+   if(declared>limit||length>limit)chunks.length=0
+   else chunks.push(value)
   }
  }finally{reader.releaseLock()}
+ if(declared>limit||length>limit)return tooLarge()
  const bytes=new Uint8Array(length);let offset=0
  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}
  return new Request(request,{body:bytes.buffer})
@@ -30,5 +34,5 @@ export async function receivedRequest(request:Request):Promise<Request|Response>
  const path=new URL(request.url).pathname
  if(compatiblePath(path)||monitoringPath(path)||path.startsWith('/api/ingress/'))return boundedRequest(request,intakeMaximum)
  if(!path.startsWith('/api/')&&path!=='/v2/change/enqueue')return request
- return boundedRequest(request,maximum)
+ return boundedRequest(request,maximum,intakeMaximum)
 }
