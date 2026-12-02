@@ -1,5 +1,5 @@
 import { PATHS } from '../../base/run-site'
-import { releaseInstall, releaseNodeStart } from '../../site/run'
+import { releaseInstall, releaseNodeStart } from '../../site/release-commands'
 
 // The marked Markdown block stays readable on GitHub. Site builds derive its
 // commands and requirements from the same release recipe as /run.

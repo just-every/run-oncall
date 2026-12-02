@@ -2404,7 +2404,7 @@
       "executable": false
     },
     "src/docs/build/run-recipe.ts": {
-      "sha256": "8b1dc93b8ae565b0bb00ab2947ec53b8b92f412ce5ad7f3b86f9e7dcd735f20c",
+      "sha256": "4b2a860aa0d4df7c42cd20b5423ccd2211d4d4b23a67164faffca6af4997d313",
       "executable": false
     },
     "src/docs/build/site.ts": {
@@ -6643,8 +6643,12 @@
       "sha256": "72b113a33cab2916017f96ca5b20b2361270e567d24779b4c87c6035e97e7748",
       "executable": false
     },
+    "src/site/release-commands.ts": {
+      "sha256": "6b2b3003503d74ea40737a53da9cbbc906b68804f7b6e4b0c0a03ec7273adad8",
+      "executable": false
+    },
     "src/site/run.ts": {
-      "sha256": "30f70b9e12d861154260b6c609f96dd5655466a9518cc34b24a930fe7ede27fa",
+      "sha256": "f540437015ecefe190baa5ff6df0fdfc81f539bcf54b4c5d92d2a5370e2be656",
       "executable": false
     },
     "src/site/shared-pages.css": {

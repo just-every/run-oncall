@@ -3,10 +3,12 @@ import { runPricing } from '../base/run-pricing'
 import { escape, PATHS, pipelines, runPageHtml, startLine, type HomepageHeader, type RunData } from '../base/run-site'
 import type { SeedContract } from '../base/seed-contract.mjs'
 import { identity } from '../identity'
+import { sourceUrl } from '../landing/links'
+import { cloneRelease, releaseInstall, releaseNodeStart } from './release-commands'
 
 export const run: RunData = {
   name: 'Oncall',
-  repository: 'https://github.com/just-every/run-oncall',
+  repository: sourceUrl,
   clone: 'npx -y @runeditrun/rer dev just-every/run-oncall',
   licence: 'MIT',
   docs: true,
@@ -14,11 +16,6 @@ export const run: RunData = {
   pricing: runPricing,
 }
 
-// Resolve GitHub's published release redirect without downloading the release page.
-const findRelease = String.raw`ONCALL_TAG=$(curl -fsS -o /dev/null -w '%{redirect_url}\n' ${run.repository}/releases/latest | sed -nE 's|^.*/releases/tag/(v[0-9]+\.[0-9]+\.[0-9]+)$|\1|p') && test -n "$ONCALL_TAG"`
-const cloneRelease = `${findRelease} && mkdir run-oncall && cd run-oncall && git init -q && git remote add origin ${run.repository} && git fetch --quiet --depth 1 origin tag "$ONCALL_TAG" && git checkout --quiet --detach "refs/tags/$ONCALL_TAG"`
-export const releaseInstall = `${cloneRelease} && curl -fsSL https://runeditrun.com/install.sh | sh -s -- dev --host localhost`
-export const releaseNodeStart = `${cloneRelease} && npx -y @runeditrun/rer dev --host localhost`
 const installedRer = '"$HOME/.local/bin/rer"'
 const restart = `${installedRer} dev --host localhost`
 
