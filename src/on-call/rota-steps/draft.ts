@@ -1,3 +1,5 @@
+import {localDate, nextBackup} from '../rotation.ts';
+export {localDate, nextBackup} from '../rotation.ts';
 import {resolveLocal, type Ambiguity, type Schedule} from '../../family/response-operations/schedules';
 
 const DAY = 86_400_000;
@@ -12,11 +14,6 @@ export type RotaDraft = {
   layers?: Schedule["layers"]; companyDates?: Schedule["companyDates"]; pto?: Schedule["pto"];
 };
 export const viewerZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-export function localDate(at: number, zone: string) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).formatToParts(at).map(part => [part.type, part.value]));
-  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
-}
-export function nextBackup(primary: string[]) {return primary.length > 1 ? [...primary.slice(1), primary[0]] : [];}
 export function newDraft(service: string, members: string[]): RotaDraft {
   const zone = viewerZone();
   return {id: 'rota-' + crypto.randomUUID().replaceAll('-', '').slice(0, 8), revision: 0, name: '', service, zone,

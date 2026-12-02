@@ -75,6 +75,31 @@ The answers object uses the exact field names in `rer-setup.json`. Other fields 
 
 Every command, flag and what it changes is in the [command reference](../RUN-LOCALLY.md). `rer describe` prints the same from the folder you are in.
 
+### First rota from company answers
+
+Give setup the owner's mailbox and the people who share on-call coverage in a private answers file.
+
+```json
+{
+  "OWNER_EMAIL": "cameron@example.com",
+  "company": {
+    "name": "Harbor Instruments",
+    "timeZone": "America/Denver",
+    "website": "https://harbor.example.com",
+    "people": [
+      {"name": "Morgan Cole", "email": "morgan@example.com"},
+      {"name": "Cameron Lee", "email": "cameron@example.com"}
+    ]
+  }
+}
+```
+
+Run `rer setup --answers .seed/company-answers.json --non-interactive` and then `rer dev`. The signed-out lobby shows the installation name. Confirm the owner and open **On call** to see the current primary, backup and next handover.
+
+On an empty installation, setup creates a service named for the company and a weekly rota starting in the company's local minute. The claimed owner goes first. A matching mailbox supplies the owner's name while it is still the unconfirmed default. The remaining people rotate in answer order, with the next person on backup. With no people supplied, the owner covers the rota alone. If the company name is omitted, the service is called Operations. The escalation waits three minutes for primary and five minutes for backup when present. The owner’s claimed mailbox and each supplied responder email become work-email contacts with an immediate high-urgency rule. An existing set of contact preferences takes precedence, including an explicitly empty set. People without a supplied email still rotate. Setup leaves sign-in, email verification, sender configuration and text paging to their existing controls.
+
+Setup preserves an existing service, roster, escalation or restored workspace. Later edits to the seeded rota survive another setup. Hours and offers have no effect on coverage.
+
 ## Update, host and remove
 
 ### Later local updates

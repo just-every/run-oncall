@@ -1,0 +1,6 @@
+{
+  "opens": "the private On call rota at /on-call",
+  "takes": {
+    "people": { "label": "listed responders", "default": [] }
+  }
+}

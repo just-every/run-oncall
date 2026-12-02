@@ -42,7 +42,7 @@ export async function installationDocument(response: Response, env: Bindings, pa
     .on('html', {element(element) {element.setAttribute('data-oncall-installation', name);}})
     .on('h1', {element(element) {if (pathname === '/signin') element.setInnerContent(`Sign in to ${name}`);}})
     .on('title', {element(element) {element.setInnerContent(title);}})
-    .on('[data-installation-name], .rer-brand [data-rer-name], .rer-themed .brand [data-rer-name]', {element(element) {element.setInnerContent(name);}})
+    .on('.door-card .lockup [data-rer-name], [data-installation-name], .rer-brand [data-rer-name], .rer-themed .brand [data-rer-name]', {element(element) {element.setInnerContent(name);}})
     .on('[data-installation-home]', {element(element) {element.setAttribute('aria-label', `${name} home`);}});
   if (workspace) appendWorkspace(rewrite, workspace);
   return rewrite.transform(new Response(response.body, {status: response.status, statusText: response.statusText, headers}));

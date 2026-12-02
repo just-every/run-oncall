@@ -19,11 +19,18 @@ import { businessSettings } from './agent-door/business'
 import { isAgentPath } from './agent-door/paths'
 import { nativeIngress } from './native-ingress'
 import { workspaceShell } from './app/shell/document'
+import type { InboundEmail } from './email/parse.mjs';
 type Env = Bindings;
 const render = async (request: Request) => (await import('@tanstack/react-start/server-entry')).default.fetch(request);
 const seed = async (env: Env, context: { ownerEmail: string; now: Date }) =>
   (await import('./demo')).seedDemo(env, context);
 export default withDemo({
+  async receiveMail(message: InboundEmail, env: Env) {
+    const { receiveEmail } = await import('./email/receive');
+    let rejection: string | null = null;
+    await receiveEmail({ ...message, setReject(reason) { rejection = reason; } }, runtimeBindings(env));
+    return rejection;
+  },
   async scheduled(_event: unknown, env: Env) {
     await (await import('./scheduled')).scheduled(env);
   },

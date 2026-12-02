@@ -7,7 +7,7 @@ import type { InboundEmail } from './email/parse.mjs';
 // Its private scheduled and mail RPCs are unreachable through HTTP routing.
 export class OncallWorkspace extends DurableObject<Bindings> {
   async fetch(request: Request) {
-    const { default: app } = await import('./application');
+    const { default: app } = await import('./first-run/application');
     return app.fetch(request, this.env);
   }
 
@@ -19,15 +19,12 @@ export class OncallWorkspace extends DurableObject<Bindings> {
   }
 
   private async executeScheduled() {
-    const { default: app } = await import('./application');
+    const { default: app } = await import('./first-run/application');
     await app.scheduled(undefined, this.env);
   }
 
   async receiveMail(message: InboundEmail): Promise<string | null> {
-    const { receiveEmail } = await import('./email/receive');
-    const { runtimeBindings } = await import('./auth.server');
-    let rejection: string | null = null;
-    await receiveEmail({ ...message, setReject(reason) { rejection = reason; } }, runtimeBindings(this.env));
-    return rejection;
+    const { default: app } = await import('./first-run/application');
+    return app.receiveMail(message, this.env);
   }
 }

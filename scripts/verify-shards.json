@@ -47,6 +47,7 @@
       "tests/changes.mjs"
     ],
     "activation": [
+      "tests/first-rota.mjs",
       "tests/activation.mjs",
       "tests/read-budget.mjs"
     ],
