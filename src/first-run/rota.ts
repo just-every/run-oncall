@@ -1,5 +1,5 @@
 import type { Bindings } from '../auth.server';
-import { type Member, type Service, text } from '../family/response-operations/domain.ts';
+import { type Member, type Service, memberDisplayName, text } from '../family/response-operations/domain.ts';
 import { validatePolicy } from '../family/response-operations/escalation.ts';
 import { validateSchedule } from '../family/response-operations/schedules.ts';
 import { notificationRulesKind, validateNotificationRules } from '../family/response-operations/on-call-notifications/rules.ts';
@@ -11,10 +11,13 @@ const ownerQuery = `SELECT o.id, o.email, o.display_name AS name, EXISTS(SELECT 
   WHERE b.singleton=1 AND o.status='active' AND o.role='owner'`;
 
 // Bootstrap can already have materialized the single native owner. An existing
-// member without that explicit mapping could be a credential-free restore.
+// member without that mapping could be a credential-free restore. Restore
+// receipts also protect archives that have no rota or responders.
 const untouched = `NOT EXISTS(SELECT 1 FROM oc_services) AND NOT EXISTS(SELECT 1 FROM credentials)
   AND NOT EXISTS(SELECT 1 FROM paging_schedules) AND NOT EXISTS(SELECT 1 FROM paging_policies)
   AND NOT EXISTS(SELECT 1 FROM oc_audit WHERE id='first-run-rota')
+  AND NOT EXISTS(SELECT 1 FROM oc_admin_audit WHERE outcome='accepted'
+    AND kind IN ('restore.installation','restore.restore','recovery.restore'))
   AND NOT EXISTS(SELECT 1 FROM oc_members m WHERE NOT EXISTS(
     SELECT 1 FROM operator_members l WHERE l.operator_id=?1 AND l.member_id=?1 AND m.id=l.member_id
       AND json_extract(m.data,'$.role')='admin' AND json_extract(m.data,'$.active')=1))
@@ -22,39 +25,45 @@ const untouched = `NOT EXISTS(SELECT 1 FROM oc_services) AND NOT EXISTS(SELECT 1
 
 function roster(owner: Owner, people: unknown) {
   if (!Array.isArray(people)) throw Error('First rota needs a list of company.people.');
-  const team = people.map(person => ({name: text(person?.name, 'rota member name', 100), email: person.email?.toLowerCase()}));
-  const own = team.find(person => person.email === owner.email.toLowerCase());
-  const name = owner.name === 'Owner' && !owner.confirmed && own ? own.name : owner.name;
-  const members: Member[] = [{id: owner.id, name: text(name, 'rota owner name', 100), active: true, role: 'admin'}];
+  const team: {name: string; email?: string}[] = people.map(person => ({
+    name: text(person?.name, 'rota member name', 160), email: person.email?.toLowerCase(),
+  }));
+  const ownerEmail = owner.email.toLowerCase();
+  const own = team.find(person => person.email === ownerEmail);
+  const displayName = owner.name === 'Owner' && !owner.confirmed && own ? memberDisplayName(own.name) : owner.name;
+  const members: Member[] = [{id: owner.id, name: memberDisplayName(displayName), active: true, role: 'admin'}];
   const mailboxes = new Map([[owner.id, owner.email]]);
-  const names = new Map<string, string | undefined>([[name.toLowerCase(), owner.email.toLowerCase()]]);
-  const emails = new Set([owner.email.toLowerCase()]);
+  const names = new Set([displayName.toLowerCase(), ...team.filter(person => person.email).map(person => person.name.toLowerCase())]);
+  const emails = new Set([ownerEmail]);
   for (const person of team) {
-    if (person.email === owner.email.toLowerCase() || (!person.email && person.name.toLowerCase() === name.toLowerCase())) continue;
-    const key = person.name.toLowerCase();
-    if (names.has(key) && names.get(key) === person.email) continue;
-    if (names.has(key) || (person.email && emails.has(person.email)))
-      throw Error('Use distinct names and mailboxes for each person on the first rota.');
-    names.set(key, person.email);
-    if (person.email) emails.add(person.email);
+    const name = person.name.toLowerCase();
+    if (person.email ? emails.has(person.email) : names.has(name)) continue;
     const id = crypto.randomUUID();
-    if (person.email) mailboxes.set(id, person.email);
-    members.push({id, name: person.name, role: 'responder', active: true});
+    if (person.email) {
+      emails.add(person.email);
+      mailboxes.set(id, person.email);
+    } else names.add(name);
+    members.push({id, name: memberDisplayName(person.name), role: 'responder', active: true});
   }
-  return {members, mailboxes};
+  return {displayName, members, mailboxes};
 }
 
 export async function applyFirstRota({DB: db}: Pick<Bindings, 'DB'>, content: Record<string, unknown>) {
   const owner = await db.prepare(ownerQuery).first<Owner>();
   if (!owner || !await db.prepare(`SELECT 1 WHERE ${untouched}`).bind(owner.id).first()) return;
 
-  const {members, mailboxes} = roster(owner, content.people);
+  const {displayName, members, mailboxes} = roster(owner, content.people);
   const now = new Date();
   const timezone = text(content.timeZone, 'company time zone', 100);
   const name = text(content.name ?? 'Operations', 'company name', 120);
   const service: Service = {id: crypto.randomUUID(), name, owner: owner.id, environment: 'production', pager: '', runbook: []};
   const ids = members.map(member => member.id);
-  const rotation = {anchorLocal: localDate(now.getTime(), timezone), periodDays: 7, ambiguity: 'earlier'};
+  // A weekly handoff at the current minute could hit a spring clock gap.
+  const localNow = localDate(now.getTime(), timezone);
+  const noon = localNow.slice(0, 10) + 'T12:00';
+  const anchorLocal = localNow >= noon ? noon
+    : new Date(Date.parse(noon + 'Z') - 86_400_000).toISOString().slice(0, 16);
+  const rotation = {anchorLocal, periodDays: 7, ambiguity: 'earlier'};
   const schedule = validateSchedule({id: crypto.randomUUID(), name: name + ' on-call', service: service.id, revision: 1,
     timezone, validFrom: now.toISOString(), validUntil: null, overrides: [],
     primary: {...rotation, members: ids}, backup: {...rotation, members: nextBackup(ids)}}, {services: [service], members});
@@ -80,7 +89,7 @@ export async function applyFirstRota({DB: db}: Pick<Bindings, 'DB'>, content: Re
       ON CONFLICT(id) DO UPDATE SET revision=revision+1,write_token=excluded.write_token`)
       .bind(owner.id, token, owner.email, owner.name, owner.confirmed),
     db.prepare(`UPDATE oa_operators SET display_name=? WHERE id=? AND display_name!=? AND ${gate}`)
-      .bind(members[0].name, owner.id, members[0].name, token),
+      .bind(displayName, owner.id, displayName, token),
     db.prepare(`INSERT INTO oc_members(id,ordinal,data) SELECT json_extract(value,'$.id'), CAST(key AS INTEGER), value
       FROM json_each(?) WHERE ${gate} ON CONFLICT(id) DO UPDATE SET data=json_set(oc_members.data,'$.name',json_extract(excluded.data,'$.name'))`)
       .bind(JSON.stringify(members), token),

@@ -1,7 +1,7 @@
 import { auditIdentity, auditKind } from './audit-store'
 import { operatorAuth, runtimeBindings, type Bindings } from './auth.server'
 import { loadWorkspace, workspaceRevisionColumns, workspaceRows, workspaceWrite, type WorkspaceReadRevisions } from './workspace-store'
-import type { Member } from './family/response-operations/domain'
+import { memberDisplayName, type Member } from './family/response-operations/domain'
 
 type NativeLink = {data: string; linked: number} & WorkspaceReadRevisions
 export type NativeLinkRead = (statement: D1PreparedStatement, digest: string) => Promise<NativeLink | null>
@@ -11,6 +11,7 @@ export async function nativeMember(env: Bindings, request: Request, workspaceRea
   if(!env.SESSION_SECRET || !env.OWNER_EMAIL) return null
   const native=await operatorAuth(runtimeBindings(env)).getSession(request)
   if(!native) return null
+  const name=memberDisplayName(native.operator.displayName)
   auditIdentity(env.DB,{actor:{kind:'member',id:native.operator.id}})
   const digest=`native:${native.id}`
   // Authentication needs the mapped current member, not every incident/event.
@@ -26,7 +27,7 @@ export async function nativeMember(env: Bindings, request: Request, workspaceRea
     const hasMember = await env.DB.prepare('SELECT 1 FROM oc_members LIMIT 1').first()
     const state = hasMember ? null : await loadWorkspace(env.DB)
     if (state && !state.members.length) {
-      const member:Member={id:native.operator.id,name:native.operator.displayName,role:'admin',active:true}
+      const member:Member={id:native.operator.id,name,role:'admin',active:true}
       state.members=[member]
       const token=crypto.randomUUID()
       await env.DB.batch([
@@ -39,10 +40,10 @@ export async function nativeMember(env: Bindings, request: Request, workspaceRea
   }
   if(!link) return null
   let member:Member=JSON.parse(link.data)
-  if(native.operator.role==='owner' && member.name!==native.operator.displayName) {
+  if(native.operator.role==='owner' && member.name!==name) {
     const state=await loadWorkspace(env.DB),mapped=state.members.find(row=>row.id===member.id)
     if(!mapped?.active)return null
-    mapped.name=native.operator.displayName
+    mapped.name=name
     auditIdentity(env.DB,{actor:{kind:'member',id:member.id},subject:{kind:'member',id:member.id}})
     auditKind(env.DB,'member.owner-name')
     await env.DB.batch(workspaceWrite(env.DB,state,state.revision,{

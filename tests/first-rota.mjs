@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { test } from 'node:test';
 import { applyFirstRota } from '../src/first-run/rota.ts';
 import { automationRuntime } from './worker.mjs';
 
@@ -122,3 +123,88 @@ try {
 } finally {
   await solo.close();
 }
+
+test('different responders may share a name and a mailbox identifies duplicates', async () => {
+  const runtime = await automationRuntime(undefined, {bindings: () => ({OWNER_EMAIL: email, SETUP_TOKEN: claim})});
+  try {
+    const cookie = await bootstrap(runtime, 'Owner');
+    await applyFirstRota({DB: runtime.db}, {...content, people: [
+      {name: 'Alex Reed', email: 'other@example.com'},
+      {name: 'Alex Reed', email},
+      {name: 'Alex R.', email: 'OTHER@example.com'},
+    ]});
+    const {value: {rotas: [rota]}} = await runtime.request('/api/on-call', undefined, cookie);
+    assert.equal(rota.now.primary.name, 'Alex Reed');
+    assert.equal(rota.now.backup.name, 'Alex Reed');
+    assert.notEqual(rota.now.primary.id, rota.now.backup.id);
+    const {value: {members}} = await runtime.request('/api/state', undefined, cookie);
+    assert.equal(members.length, 2);
+    const {value: contacts} = await runtime.request('/api/members/' + rota.now.backup.id + '/notification-rules', undefined, cookie);
+    assert.equal(contacts.contacts[0].address, 'other@example.com');
+  } finally {
+    await runtime.close();
+  }
+});
+
+test('company roster accepts long names while preserving the saved owner identity', async () => {
+  const runtime = await automationRuntime(undefined, {bindings: () => ({OWNER_EMAIL: email, SETUP_TOKEN: claim})});
+  try {
+    const ownerName = 'Owner ' + 'Long '.repeat(22).trim();
+    const responderName = 'Responder ' + 'Long '.repeat(29).trim();
+    const cookie = await bootstrap(runtime, ownerName);
+    await applyFirstRota({DB: runtime.db}, {...content, people: [{name: responderName, email: 'responder@example.com'}]});
+    const {value: {rotas: [rota]}} = await runtime.request('/api/on-call', undefined, cookie);
+    assert.equal(rota.now.primary.name, ownerName.slice(0, 99) + '…');
+    assert.equal(rota.now.backup.name, responderName.slice(0, 99) + '…');
+    const owner = await runtime.db.prepare('SELECT display_name FROM oa_operators').first();
+    assert.equal(owner.display_name, ownerName);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test('weekly handover retains coverage through the spring clock change', async t => {
+  const start = '2026-03-01T07:30:15Z';
+  const runtime = await automationRuntime(undefined, {bindings: () => ({OWNER_EMAIL: email, SETUP_TOKEN: claim})});
+  try {
+    const cookie = await bootstrap(runtime, 'Owner');
+    t.mock.timers.enable({apis: ['Date'], now: Date.parse(start)});
+    await applyFirstRota({DB: runtime.db}, {...content, timeZone: 'America/New_York'});
+    t.mock.timers.reset();
+    const read = async at => {
+      const response = await runtime.request('/api/on-call?at=' + encodeURIComponent(at), undefined, cookie);
+      assert.equal(response.status, 200, JSON.stringify(response.value));
+      return response.value.rotas[0];
+    };
+    const initial = await read(start);
+    assert.equal(initial.now.primary?.name, 'Lina Park', 'the owner has coverage at setup');
+    assert.equal(initial.next.primary?.name, 'Noor Bell');
+    const afterChange = await read('2026-03-08T16:00:00Z');
+    assert.equal(afterChange.now.primary?.name, 'Noor Bell', 'coverage continues after the missing Sunday 02:30');
+  } finally {
+    t.mock.timers.reset();
+    await runtime.close();
+  }
+});
+
+test('first setup preserves a restored owner-only workspace with no rota', async () => {
+  const runtime = await automationRuntime(undefined, {bindings: () => ({OWNER_EMAIL: email, SETUP_TOKEN: claim})});
+  try {
+    const cookie = await bootstrap(runtime, 'Owner');
+    const archive = await runtime.request('/api/archive', undefined, cookie);
+    assert.equal(archive.status, 200);
+    const restored = await runtime.request('/api/restore', {mode: 'replace', archive: archive.value}, cookie);
+    assert.equal(restored.status, 200, JSON.stringify(restored.value));
+    const read = () => runtime.request('/api/on-call', undefined, cookie);
+    const before = await read();
+    assert.equal(before.status, 200);
+    assert.deepEqual(before.value.rotas, []);
+    await applyFirstRota({DB: runtime.db}, content);
+    const after = await read();
+    assert.equal(after.status, 200);
+    assert.deepEqual(after.value.rotas, []);
+    assert.equal((await runtime.db.prepare("SELECT display_name FROM oa_operators").first()).display_name, 'Owner');
+  } finally {
+    await runtime.close();
+  }
+});

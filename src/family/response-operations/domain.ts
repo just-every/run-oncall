@@ -236,6 +236,9 @@ export function text(value: unknown, name: string, max = 1000): string {
     return fail(`${name} is required (maximum ${max} characters)`);
   return value.trim();
 }
+export function memberDisplayName(name: string): string {
+  return name.length <= 100 ? name : name.slice(0, 99).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + "…";
+}
 export function link(value: unknown): string {
   if (value === "" || value == null) return "";
   const v = text(value, "evidence", 2000);
