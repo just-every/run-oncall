@@ -17,7 +17,7 @@ export function savedReviewItems(plan:ImportPlan) {
   const value=entry.source.payload as any
   return {kind:entry.source.kind,id:entry.source.sourceId,location:entry.source.location,
    disposition:entry.rejection?'rejected':entry.unmapped.length?'mapped-with-differences':'mapped',
-   name:value?.fullName??value?.name??value?.title??value?.summary??value?.username??value?.email??entry.source.sourceId,
+   name:value?.fullName??value?.name??value?.title??value?.summary??value?.username??value?.email??(entry.source.kind==='overrides'?value?.alias:undefined)??entry.source.sourceId,
    rejection:entry.rejection,unmapped:entry.unmapped,effects:entry.effects}
  })
 }

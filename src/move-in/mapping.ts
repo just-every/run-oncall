@@ -168,7 +168,7 @@ export function mapping(vendor:Vendor,source:{records:MappingRecord[]},now:numbe
  }
  const effect=(kind:string,id:string,value:any):MappingResult=>({effects:[{targetKind:kind,targetId:id,value:{...value,paused:true,paging:false,login:false}}]})
  const adapter:ImportMapping={version:MOVE_IN_MAPPING_VERSION,map(record){
-  const value=payload(vendor,record.kind,record.payload),label=value?.fullName??value?.name??value?.summary??value?.username??value?.email??record.sourceId
+  const value=payload(vendor,record.kind,record.payload),label=value?.fullName??value?.name??value?.summary??value?.username??value?.email??(record.kind==='overrides'?value?.alias:undefined)??record.sourceId
   try {
    if(record.kind==='users') {
     const email=mailbox(value.email??value.username)
