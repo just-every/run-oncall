@@ -49,7 +49,7 @@ This table covers the fields in the fixture and the supported transformations. A
 
 ## Local rehearsal
 
-On 2 December 2026 a configured Oncall installation processed 260 synthetic records. Dev startup, first owner access, dry run, adoption, repeat and browser checks took 111 seconds. Adoption itself took 33.94 seconds and replay took 2.03 seconds. A fresh owner browser opened Team, Services, an imported incident, On call and internal Status. A separate subscriber signed in with a newly provisioned local password and saw their existing email subscription. The test suite checks all member identities and subscription states, the New York fall-back boundary, rollback and replay. [Rehearsal counts and spot checks](../evidence/pagerduty-aster-quay.json) · [Worker integration test](../tests/pagerduty-workspace.mjs)
+On 2 December 2026 a configured Oncall installation processed 260 synthetic records. Dev startup, first owner access, dry run, adoption, repeat and browser checks took 146 seconds with rer 0.2.175. Adoption itself took 33.09 seconds and replay took 2.28 seconds. A fresh owner browser opened Team, Services, an imported incident, On call and internal Status. A separate subscriber signed in with a newly provisioned local password and saw their existing email subscription. The test suite checks all member identities and subscription states, the New York fall-back boundary, rollback and replay. [Rehearsal counts and spot checks](../evidence/pagerduty-aster-quay.json) · [Worker integration test](../tests/pagerduty-workspace.mjs)
 
 Directory records use the [PagerDuty SCIM Users response format](https://github.com/PagerDuty/api-schema/blob/main/reference/scim/openapiv3.json).
 

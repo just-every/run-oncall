@@ -42,11 +42,11 @@
     "business_services": 1
   },
   "seconds": {
-    "localDevReady": 33,
-    "dryRun": 3.169,
-    "adopt": 33.936,
-    "repeat": 2.031,
-    "devStartThroughFreshBrowserChecks": 111
+    "localDevReady": 65,
+    "dryRun": 4.554,
+    "adopt": 33.093,
+    "repeat": 2.284,
+    "devStartThroughFreshBrowserChecks": 146
   },
   "people": {
     "active": 34,
@@ -74,5 +74,7 @@
     "Active and inactive individual status subscriptions on the same business service",
     "Five complete saved source records matched in the owner browser. A fresh local subscriber session opened Status with email already subscribed."
   ],
-  "scope": "Single local installation. CLI phase timings exclude browser startup and sign-in. The end-to-end time includes those steps. Dependencies, setup and the pre-move archive preceded the timed run. The local subscriber password was provisioned after adoption and replay in order to exercise a separate sign-in."
+  "scope": "Single local installation. CLI phase timings exclude browser startup and sign-in. The end-to-end time includes those steps. Dependencies, setup and the pre-move archive preceded the timed run. The local subscriber password was provisioned after adoption and replay in order to exercise a separate sign-in.",
+  "baseCommit": "f5f1a1aefd4969086109694cff9f413da5f78466",
+  "rerVersion": "0.2.175"
 }
