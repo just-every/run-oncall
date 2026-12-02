@@ -51,6 +51,8 @@ function fieldDecisions(record:MappingRecord,result:MappingResult,emails:Map<str
   else if(result.rejection){disposition='refused';reason='Whole object refused; see its rejection.'}
   else if(record.kind==='users'&&target) {
    if(['id','name','email'].includes(first!))mapped(`Paused user.${first==='id'?'sourceId':first}`)
+  } else if(record.kind==='scim_users'&&first==='active') {
+   mapped('Saved PagerDuty account activity', 'The explicit SCIM flag is preserved. Only a unique canonical address can link it to a REST profile.')
   } else if(record.kind==='contact_methods'&&parent) {
    const contact=pagerdutyContacts({contact_methods:[clean]}),number=contact.contacts[0]?.number
    if(number&&['country_code','address'].includes(first!)){disposition='lossy';receiving=`Paused user ${emails.get(parent.id)??parent.id}.contacts`;reason='Country code and national digits form unverified E.164; incumbent verification, enabled state and two-route coverage do not transfer.'}
@@ -161,10 +163,12 @@ export function mapping(vendor:Vendor,source:{records:MappingRecord[]},now:numbe
   try {
    if(record.kind==='users') {
     const email=mailbox(value.email??value.username)
-    const result=effect('user',email,{id:email,name:value.fullName??value.name??email,email,sourceId:record.sourceId,...(vendor==='pagerduty'?{contacts:pagerdutyContacts(value).contacts}:['splunk','jsm','betterstack'].includes(vendor)?{contacts:importedContacts(value)}:{})})
+    const savedActivity=vendor==='pagerduty'?(record.payload as any)._pdActivity:undefined
+    const result=effect('user',email,{id:email,name:value.fullName??value.name??email,email,sourceId:record.sourceId,...(savedActivity?{sourceActivity:savedActivity.state}:{}),...(vendor==='pagerduty'?{contacts:pagerdutyContacts(value).contacts}:['splunk','jsm','betterstack'].includes(vendor)?{contacts:importedContacts(value)}:{})})
     result.unmapped=Object.keys(value).filter(k=>!['id','email','username','name','fullName'].includes(k)).flatMap(field=>Array.isArray(value[field])?value[field].map((rule:any,i:number)=>({field:field+'.'+i,reason:`User ${label} rule ${rule.name??rule.id??i}: retained only; no delivery or access is activated`})): [{field,reason:`User ${label}: profile/contact/notification rule is retained only; no delivery or access is activated`}])
     if(['splunk','jsm','betterstack'].includes(vendor))for(const contact of importedContacts(value))result.unmapped!.push({field:'phone_numbers',reason:`Contact ${contact.number}: E.164 retained, unverified; number is unlisted for paging until a maintained country list and verification establish coverage; does not meet two-route coverage. No paging route is created.`})
     if(vendor==='pagerduty')result.unmapped!.push(...pagerdutyContacts(value).unmapped)
+    if(savedActivity?.state==='ambiguous')result.unmapped!.push({field:'activity',reason:'The saved REST and SCIM addresses do not identify a unique person. The activity state cannot be matched.'})
     return result
    }
    if(record.kind==='integrations') {

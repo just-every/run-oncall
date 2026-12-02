@@ -71,7 +71,7 @@ export function installMoveIn(api:any,body:(c:any,max?:number)=>Promise<any>) {
  api.post('/api/move-in/coverage',async(c:any)=>{
   const input=await body(c),ctx=context(c,input.vendor);const auth=ctx.authorization.predicate('read','oncall');const ok=await c.env.DB.prepare(`SELECT CASE WHEN (${auth.sql}) THEN 1 ELSE 0 END AS ok`).bind(...auth.params!).first();if(!ok?.ok)fail('Current admin required',403)
   const rows=await targets.list(c.env.DB,'oncall'),row=rows.find(r=>r.targetKind==='schedule'&&r.targetId===input.id);if(!row)fail('Unknown imported schedule',404)
-  const users=rows.filter(r=>r.targetKind==='user').map(r=>({id:r.targetId,name:(r.value as any).name,active:true,role:'responder'}))
+  const users=rows.filter(r=>r.targetKind==='user').map(r=>({id:r.targetId,name:(r.value as any).name,active:((r.value as any).sourceActivity??'active')==='active',role:'responder'}))
   return c.json({paused:true,paging:'OFF',coverage:coverage((row.value as any).schedule,users,Date.parse(input.at)),users})
  })
  installMoveInRead(api)

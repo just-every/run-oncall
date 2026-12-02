@@ -14,6 +14,9 @@ export async function pagerDutyWorkspace() {
     const bytes=await readFile('tests/fixtures/pagerduty-aster-quay.json'),source=JSON.parse(bytes)
     const viewer=ok(await w.request('/api/members',{name:'Reviewer',role:'viewer',password:'synthetic-quay-read-pass'},owner.cookie),201)
     const limited=await w.request('/api/login',{name:viewer.name,password:'synthetic-quay-read-pass'});ok(limited)
+    const truncated=await door.preview('pagerduty',Buffer.from(JSON.stringify({users:[source.users[0]]})))
+    assert.equal(truncated.status,400)
+    assert.match(truncated.value.error,/pagination/)
     const broken=structuredClone(source);broken.users[0].users[1].id=broken.users[0].users[0].id
     assert.ok((await door.preview('pagerduty',Buffer.from(JSON.stringify(broken)))).status>=400)
     // The clock and roster used for adoption must match those the workspace actually serves.
@@ -40,6 +43,7 @@ export async function pagerDutyWorkspace() {
     const before=await read('/api/state'),priorPaging=await read('/api/paging/state'),ledger=await w.outboundRequests()
     const preview=ok(await call('account-preview',base)),apply={...base,workspaceFingerprint:preview.workspaceFingerprint}
     assert.deepEqual(await read('/api/state'),before)
+    ok(await w.request('/api/operator/import/account-adopt',apply,owner.cookie,{'X-Import-Source':'pagerduty',Origin:'https://other.example.org'}),403)
     ok(await door.call('pagerduty','account-adopt',apply,null),401)
     ok(await door.call('pagerduty','account-adopt',apply,limited.cookie),403)
     const revoked=await w.request('/api/login',{name:'Quay owner',password:'synthetic-quay-owner-pass'});ok(revoked)
@@ -58,10 +62,11 @@ export async function pagerDutyWorkspace() {
     assert.deepEqual(receipt.applied,{users:36,audit_records:1,teams:4,members:36,contact_methods:72,notification_rules:34,services:4,
       schedules:4,overrides:4,escalation_policies:4,maintenance_windows:4,incidents:12,log_entries:32,business_services:1,subscribers:5,relationships:1})
     assert.ok(receipt.differences.some(d=>d.kind==='log_entries'&&d.field==='contexts'))
-    const inspected=ok(await call('account-records',{...base,kind:'users',id:'PUS0002'}))
+    const inspected=ok(await call('account',{}))
+    const personDetail=ok(await call('account',{planId:plan.planId,kind:'users',id:'PUS0002'})).detail
     assert.equal(inspected.records.length,plan.items.length)
-    assert.ok(inspected.fields.some(f=>f.field==='time_zone'&&f.value===source.users[0].users[2].time_zone))
-    ok(await door.call('pagerduty','account-records',base,limited.cookie),403)
+    assert.deepEqual(personDetail.source,source.users[0].users[2])
+    ok(await door.call('pagerduty','account',{},limited.cookie),403)
     w.sql("UPDATE sessions SET expires=0 WHERE member=(SELECT id FROM oc_members WHERE json_extract(data,'$.name')='Reviewer')")
     ok(await door.call('pagerduty','account-adopt',apply,limited.cookie),401)
     const state=await read('/api/state'),paging=await read('/api/paging/state'),status=(await read('/api/status')).services[0]
@@ -111,7 +116,56 @@ export async function pagerDutyWorkspace() {
     assert.ok(ok(await call('account-adopt',apply)).alreadyAdopted)
     assert.deepEqual(await read('/api/state'),state);assert.deepEqual(await read('/api/paging/state'),paging)
     ok(await call('undo',{planId:plan.planId}),409)
+    // Provision a separate local sign-in only after measuring adoption and replay.
+    // The subscriber can see their own existing subscription on first sign-in.
+    const subscriber=users[2],password='synthetic-local-member-password'
+    ok(await w.request('/api/login',{name:subscriber.name,password}),401)
+    ok(await w.request('/api/password',{member:id(subscriber.id),password},owner.cookie))
+    const signedIn=await w.request('/api/login',{name:subscriber.name,password});ok(signedIn)
+    const ownStatus=ok(await w.request('/api/status',undefined,signedIn.cookie)).services[0]
+    assert.equal(ownStatus.subscription.member,id(subscriber.id))
+    assert.equal(ownStatus.subscription.active,true)
+    ok(await w.request('/api/password',{member:id(users.at(-1).id),password},owner.cookie),400)
+    ok(await w.request('/api/status'),401)
     console.log('PagerDuty workspace adoption passed: native records, active and inactive subscriptions, transactional rollback, concurrency, replay, no outbound requests')
+  }finally{await w.close()}
+  await directoryAdoption()
+}
+// REST and SCIM identify people in different namespaces. Exercise the join
+// through the public file door, including an ambiguous address and a nonmember.
+async function directoryAdoption() {
+  const w=await localWorker({},{outboundLedger:true})
+  try {
+    const owner=await w.request('/api/setup',{name:'Directory owner',password:'synthetic-directory-owner-pass'})
+    assert.equal(owner.status,200)
+    const door=ownerDoor(w,owner.cookie)
+    const source=JSON.parse(await readFile('tests/fixtures/pagerduty-aster-quay.json'))
+    const users=source.users[0].users.slice(0,5).map(({id,name,email,role,type})=>({id,name,email,role,type,invitation_sent:false}))
+    const directory=(index,active,suffix='')=>({id:'dir-'+index+suffix,userName:users[index].email.toUpperCase(),active})
+    const resources=[directory(0,true),directory(1,false),directory(2,true),directory(2,false,'b'),directory(4,true)]
+    const service=source.services[0].services[0],team=source.teams[0].teams[0]
+    const subscribers=users.slice(0,4).map(user=>({subscriber_id:user.id,subscriber_type:'user'}))
+    const sample={users:{users},scim_users:{Resources:resources,totalResults:resources.length,startIndex:1,itemsPerPage:resources.length},
+      teams:{teams:[team]},services:{services:[{id:service.id,name:service.name,type:'service'}]},
+      business_services:source.business_services,relationships:source.relationships,subscribers:{subscribers},
+      _bindings:subscribers.map((_,i)=>({pointer:'/subscribers/subscribers/'+i,parentKind:'business_services',parentId:'PBS0001'}))}
+    const plan=await door.preview('pagerduty',Buffer.from(JSON.stringify(sample)))
+    assert.equal(plan.status,200,plan.value.error)
+    const base={planId:plan.value.planId,reviewedFingerprint:plan.value.fingerprint}
+    const call=async(action,input)=>{const r=await door.call('pagerduty',action,input);assert.equal(r.status,200,r.value.error);return r.value}
+    assert.equal((await door.apply('pagerduty',plan.value)).status,200)
+    assert.ok((await call('reconcile',{planId:base.planId})).ok)
+    const preview=await call('account-preview',base)
+    const result=await call('account-adopt',{...base,workspaceFingerprint:preview.workspaceFingerprint})
+    assert.equal(result.applied.users,5)
+    const {members}= (await w.request('/api/state',undefined,owner.cookie)).value
+    const {subscriptions}=(await w.request('/api/status',undefined,owner.cookie)).value.services[0]
+    for(const [index,user] of users.entries()){
+      const id='pagerduty:'+user.id,active=index===0||index===4
+      assert.equal(members.find(m=>m.id===id).active,active)
+      assert.equal(subscriptions.find(s=>s.member===id)?.active,index===4?undefined:active)
+    }
+    assert.equal((await w.outboundRequests()).length,0)
   }finally{await w.close()}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await pagerDutyWorkspace()

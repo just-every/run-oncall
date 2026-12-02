@@ -302,6 +302,102 @@ export async function standingCatchup({w,req,call,upload,ok,ownerId}) {
 // One public-door journey, with real D1 and only synthetic saved vendor exports.
 const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'})
 const kid='synthetic-business-key',issuer='https://business.example.test',installationId=randomUUID()
+async function meridianAccountFlow({w,req,door,ok}) {
+ const raw=await readFile('tests/fixtures/meridian-pagerduty.json'),source=JSON.parse(raw)
+ const account=(input={},as)=>door.call('pagerduty','account',input,as)
+ const path='/api/operator/import/account',headers={'X-Import-Source':'pagerduty'}
+ const objects=async()=>ok(await req('/api/move-in/objects'))
+ const before=await objects(),native=ok(await req('/api/state')),paging=ok(await req('/api/paging/state'))
+ const outbound=await w.outboundRequests()
+ assert.deepEqual(ok(await account()),{planId:null})
+ ok(await w.request(path,{},undefined,headers),401)
+ const filtered=structuredClone(source);filtered.scim_users.splice(1,1)
+ const malformed=ok(await door.preview('pagerduty',JSON.stringify(filtered)),400)
+ assert.match(malformed.error,/Incomplete PagerDuty SCIM pagination/)
+ const wrong=structuredClone(source);wrong.log_entries[0].log_entries[0].incident.id='PN00002'
+ assert.match(ok(await door.preview('pagerduty',JSON.stringify(wrong)),400).error,/contradicts its parent binding/)
+ const duplicated=structuredClone(source);duplicated.users[0].users[1].id=duplicated.users[0].users[0].id
+ assert.match(ok(await door.preview('pagerduty',JSON.stringify(duplicated)),400).error,/Duplicate PagerDuty users source id/)
+ const plan=ok(await door.preview('pagerduty',raw))
+ const wrappers={scim_users:'Resources',team_members:'members',schedules:'schedule',integrations:'integration',incident_subscribers:'subscribers'}
+ const counts=Object.fromEntries(Object.entries(source).filter(([kind])=>kind!=='_bindings').map(([kind,pages])=>[kind,pages.reduce((total,page)=>{
+  const value=page[wrappers[kind]??kind];return total+(Array.isArray(value)?value.length:1)
+ },0)]))
+ assert.deepEqual(plan.counts.byKind,counts)
+ assert.equal(plan.summary.sourceRecords,485)
+ assert.deepEqual(ok(await account()),{planId:null},'the completed account excludes a pending preview')
+ assert.deepEqual(await objects(),before)
+ const job=ok(await door.apply('pagerduty',plan)).job
+ assert.equal(job.state,'completed')
+ const receipt=ok(await door.call('pagerduty','reconcile',{planId:plan.planId}))
+ assert.equal(receipt.ok,true)
+ assert.equal(receipt.counts.present+receipt.counts.explained,485)
+ const response=await account(),summary=ok(response)
+ assert.equal(response.headers.get('cache-control'),'no-store')
+ assert.deepEqual(summary.counts,counts)
+ assert.equal(summary.records.length,485)
+ const detail=async(kind,id,planId=plan.planId)=>ok(await account({planId,kind,id})).detail
+ const person=await detail('users','PU00001')
+ assert.deepEqual(person.source,source.users[0].users[0])
+ assert.deepEqual(person.related.filter(row=>row.kind==='contact_methods').map(row=>row.source),source.contact_methods[0].contact_methods)
+ assert.deepEqual(person.related.filter(row=>row.kind==='notification_rules').map(row=>row.source),source.notification_rules[0].notification_rules)
+ assert.equal(person.activity.state,'active')
+ assert.equal(person.subscriptions.find(row=>row.id==='PN00001').state,'subscribed')
+ const inactive=await detail('users','PU00002')
+ assert.equal(inactive.activity.state,'inactive')
+ assert.equal(inactive.subscriptions.find(row=>row.id==='PN00001').state,'not listed')
+ assert.equal(inactive.subscriptions.find(row=>row.id==='PB00001').state,'subscribed','directory state and source subscriptions are independent facts')
+ assert.equal((await detail('users','PU00005')).activity.state,'ambiguous')
+ assert.equal((await detail('users','PU00053')).activity.state,'unknown')
+ assert.equal(summary.records.filter(row=>row.kind==='users'&&row.name==='Sam Rivera').length,2)
+ const incident=await detail('incidents','PN00001')
+ assert.deepEqual(incident.source,source.incidents[0].incidents[0])
+ assert.deepEqual(incident.related.filter(row=>row.kind==='log_entries').map(row=>row.source),source.log_entries[0].log_entries.toReversed())
+ const rota=await detail('schedules','PS00005')
+ assert.deepEqual(rota.source,source.schedules[4].schedule)
+ assert.deepEqual(rota.related[0].source,source.overrides[4].overrides[0])
+ const service=await detail('services','PV00006')
+ assert.deepEqual(service.source,source.services[0].services[5])
+ assert.deepEqual(service.related[0].source,source.integrations[5].integration)
+ const team=await detail('teams','PT00001')
+ assert.deepEqual(team.source,source.teams[0].teams[0])
+ assert.deepEqual(team.related.map(row=>row.source),source.team_members[0].members)
+ assert.deepEqual((await detail('maintenance_windows','PM00001')).source,source.maintenance_windows[0].maintenance_windows[0])
+ ok(await account({planId:plan.planId,kind:'users',id:'missing'}),404)
+ ok(await account({kind:'users',id:'PU00001'}),400)
+ const applied=await objects()
+ const previewedCoverage=ok(await req('/api/move-in/coverage',{vendor:'pagerduty',id:'pagerduty:PS00002',at:'2026-11-25T07:00:00Z'}))
+ assert.equal(previewedCoverage.users.find(user=>user.id===inactive.source.email).active,false)
+ assert.equal(previewedCoverage.users.find(user=>user.id===person.source.email).active,true)
+ const guarded=applied.find(row=>row.targetId==='pagerduty:PS00002')
+ assert.match(ok(await req('/api/move-in/adopt',{id:guarded.targetId,revision:guarded.revision,service:'unused',members:{},confirm:true}),409).error,/inactive or ambiguous/)
+ const again=ok(await door.preview('pagerduty',raw))
+ assert.equal(again.planId,plan.planId)
+ assert.equal(again.conflict,undefined,'repeating the same file does not conflict with its own completed job')
+ assert.equal(ok(await door.apply('pagerduty',again)).job.id,job.id)
+ assert.deepEqual(await objects(),applied)
+ const updated=structuredClone(source)
+ updated.scim_users[0].Resources[0].active=false
+ updated.incident_subscribers[0].subscribers.shift()
+ updated.incident_subscribers[0].total--
+ const catchup=ok(await door.preview('pagerduty',JSON.stringify(updated)))
+ assert.equal(ok(await door.apply('pagerduty',catchup)).job.state,'completed')
+ ok(await account({planId:plan.planId,kind:'users',id:'PU00001'}),409)
+ const moved=await detail('users','PU00001',catchup.planId)
+ assert.equal(moved.activity.state,'inactive')
+ assert.equal(moved.subscriptions.find(row=>row.id==='PN00001').state,'not listed')
+ assert.equal((await objects()).find(row=>row.targetId===person.source.email).value.sourceActivity,'inactive')
+ assert.equal(ok(await door.undo('pagerduty',catchup.planId)).job.state,'undone')
+ assert.equal((await detail('users','PU00001')).activity.state,'active')
+ assert.equal(ok(await door.undo('pagerduty',plan.planId)).job.state,'undone')
+ assert.deepEqual(ok(await account()),{planId:null})
+ assert.deepEqual(await objects(),before)
+ assert.deepEqual(ok(await req('/api/state')),native)
+ assert.deepEqual(ok(await req('/api/paging/state')),paging)
+ assert.deepEqual(await w.outboundRequests(),outbound)
+ console.log('Meridian PagerDuty account: 485 source records, exact readback, activity and subscriptions, repeat, catch-up, undo, zero outbound')
+}
+
 const providerFixtures=Object.fromEntries(await Promise.all(['pagerduty','opsgenie'].map(async vendor=>[vendor,JSON.parse(await readFile(`tests/fixtures/${vendor}.json`,'utf8'))])))
 const providerFetch=`const providerFixtures = __FIXTURES__;
 let providerMode='normal',providerCalls=[],pkceChallenge='',pkceValid=false,revoked=0;
@@ -349,7 +445,7 @@ globalThis.fetch=async(input,options={})=>{
  return Response.json(body);
 };
 `.replace('__FIXTURES__',JSON.stringify(providerFixtures))
-const w=await localWorker({RER_OWNER_CLAIM_PUBLIC_KEYS:JSON.stringify({[kid]:publicKey.export({format:'jwk'})}),RER_OWNER_CLAIM_ISSUER:issuer,RER_OWNER_CLAIM_INSTALLATION_ID:installationId,PAGERDUTY_OAUTH_CLIENT_ID:'synthetic-pagerduty-client',PAGERDUTY_OAUTH_CLIENT_SECRET:'synthetic-pagerduty-client-secret'},{fetchSource:providerFetch})
+const w=await localWorker({RER_OWNER_CLAIM_PUBLIC_KEYS:JSON.stringify({[kid]:publicKey.export({format:'jwk'})}),RER_OWNER_CLAIM_ISSUER:issuer,RER_OWNER_CLAIM_INSTALLATION_ID:installationId,PAGERDUTY_OAUTH_CLIENT_ID:'synthetic-pagerduty-client',PAGERDUTY_OAUTH_CLIENT_SECRET:'synthetic-pagerduty-client-secret'},{fetchSource:providerFetch,outboundLedger:true})
 const ok=(r,status=200)=>{assert.equal(r.status,status,JSON.stringify(r.value));return r.value}
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
 const encode=value=>Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -444,13 +540,18 @@ try {
   const nativeBefore=ok(await req('/api/move-in/objects'));
   const viewer=ok(await req('/api/members',{name:'Read-only pull viewer',password:'synthetic-provider-viewer-password',role:'viewer'}),201);
   const viewing=await w.request('/api/login',{name:viewer.name,password:'synthetic-provider-viewer-password'});ok(viewing);
+  const accountPath='/api/operator/import/account',accountHeaders={'X-Import-Source':'pagerduty'};
+  ok(await w.request(accountPath,{},viewing.cookie,accountHeaders),403);
+  ok(await w.request(accountPath,{},owner.cookie,{...accountHeaders,origin:'https://other.example.test'}),403);
   ok(await w.request('/api/move-in/read',{source:'pagerduty',region:'us',key}),401);
   ok(await w.request('/api/move-in/read',{source:'pagerduty',region:'us',key},viewing.cookie),403);
   ok(await w.request('/api/move-in/read',{source:'pagerduty',region:'us',key},owner.cookie,{origin:'https://other.example.test'}),403);
   ok(await w.request('/api/logout',{},viewing.cookie));
+  ok(await w.request(accountPath,{},viewing.cookie,accountHeaders),401);
   ok(await w.request('/api/move-in/read',{source:'pagerduty',region:'us',key},viewing.cookie),401);
   const expired=await w.request('/api/login',{name:viewer.name,password:'synthetic-provider-viewer-password'});ok(expired);
   w.sql(`UPDATE sessions SET expires=0 WHERE member='${viewer.id}'`);
+  ok(await w.request(accountPath,{},expired.cookie,accountHeaders),401);
   ok(await w.request('/api/move-in/read',{source:'pagerduty',region:'us',key},expired.cookie),401);
   for(const sessionCookie of [undefined,viewing.cookie,expired.cookie])ok(await w.request('/api/move-in/pagerduty/start',undefined,sessionCookie),401);
   assert.equal(ok(await req('/api/workspace')).moveIn.pagerdutyConnect,true);console.log('O2 workspace moveIn.pagerdutyConnect=true');
@@ -554,6 +655,7 @@ try {
  assert.equal(ok(await req('/auth/settings/imports')).enabled,true)
 
  await syntheticPagerDutyAccount({w,req,door,call,upload,ok})
+ await meridianAccountFlow({w,req,door,ok})
 
  const member=ok(await req('/api/members',{name:'Workspace admin',password:'synthetic-import-door-password',role:'admin'}),201)
  const teammate=await w.request('/api/login',{name:member.name,password:'synthetic-import-door-password'});ok(teammate)

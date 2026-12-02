@@ -1,4 +1,4 @@
-import { fail, text, validateArchive, type Incident, type Member, type Role, type State } from '../family/response-operations/domain'
+import { Fault, fail, text, validateArchive, type Incident, type Member, type Role, type State } from '../family/response-operations/domain'
 import { writeNotificationRules, type Contact, type NotificationRule } from '../family/response-operations/on-call-notifications/rules'
 import { validatePolicy, type EscalationPolicy } from '../family/response-operations/escalation'
 import { scheduleServices, type Schedule } from '../family/response-operations/schedules'
@@ -46,18 +46,28 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
     emails.add(email)
     const u=r.data,role=roles.get(u.role),name=text(u.name,'PagerDuty user name',100)
     const available = !state.members.some(m=>m.name===name)
+    const directory = u._pdActivity?.state
+    const eligible = !deleted.has(r.id) && (u.active===undefined || u.active===true) && !['deleted','suspended','disabled'].includes(u.status)
+    const confirmed = u.invitation_sent===false || (directory==='active' && u.invitation_sent===undefined)
+    const permitted = !directory || directory === 'active'
+    if(!permitted) note(r,'scim_users','Directory activity is '+directory+'. Profile and subscriptions remain inactive.')
     const member=add(state.members,{id:nativeId(r.id),name:available?name:name.slice(0,96-r.id.length)+' ('+r.id+')',
-      role:role??'viewer',active:!!role && u.invitation_sent===false && !deleted.has(r.id) && u.active!==false && !['deleted','suspended','disabled'].includes(u.status)})
+      role:role??'viewer',active:!!role && eligible && confirmed && permitted})
     if(state.members.filter(m=>m.name===member.name).length>1) fail('Conflicting workspace name for '+r.id,409)
     if(!available) note(r,'name','Duplicate display name. Appended the stable source ID.')
     if(!role) note(r,'role','Role scope has no safe equivalent. Inactive viewer profile.')
-    if(u.invitation_sent!==false) note(r,'invitation_sent','Outstanding or unknown invitation status. Profile remains inactive.')
+    if(!confirmed) note(r,'invitation_sent','Outstanding or unknown invitation status. Profile remains inactive.')
     members.set(r.id,member);carry(r,['id','name','role','invitation_sent','teams','contact_methods','notification_rules'])
+  }
+  for(const r of of('scim_users')) {
+    if(users.some(u=>u.data._pdActivity?.provisioningId===r.id)) carry(r,['id','userName','active'])
+    else retain(r,'Directory user has no unique REST identity. No access or subscription was granted.')
   }
   for(const r of of('teams')) {
     if(r.data.default_role!=='manager') fail('Team '+r.id+' is private or its visibility is unknown. Oncall requires an explicitly public team.')
-    const roster=of('members').filter(m=>m.data._pdParent?.id===r.id)
+    const roster=rows.filter(row=>row.kind==='members'||row.kind==='team_members').filter(m=>m.data._pdParent?.id===r.id)
     const rosterIds=roster.map(m=>m.data.user.id)
+    if(new Set(rosterIds).size!==rosterIds.length) fail('Duplicate team membership for '+r.id)
     const userTeams=users.filter(u=>u.data.teams?.some((t:any)=>t.id===r.id)).map(u=>u.id)
     if(roster.length && userTeams.some(id=>!rosterIds.includes(id))) fail('Conflicting team membership for '+r.id)
     const current=roster.length?rosterIds:userTeams
@@ -112,7 +122,7 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
     const overrides=allOverrides.filter(o=>(parentOf(o)??(one?r.id:undefined))===r.id)
     let schedule:Schedule
     try { schedule=adoptCoverage(r.data,overrides.map(o=>o.data),serviceIds,state) }
-    catch(e){retain(r,(e as Error).message);continue}
+    catch(e){if(!(e instanceof Fault)) throw e;retain(r,e.message);continue}
     if(existing.some(s=>s.id===schedule.id || scheduleServices(s).some(id=>serviceIds.includes(id)))) fail('Existing native rota for '+r.id,409)
     if(!r.data.final_schedule?.rendered_schedule_entries?.length) note(r,'final_schedule','No source coverage window supplied. Layer rules adopted without an incumbent comparison.')
     schedules.push(schedule);carry(r,['id','name','time_zone','schedule_layers','final_schedule'])

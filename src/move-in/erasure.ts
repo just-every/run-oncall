@@ -124,8 +124,8 @@ export async function eraseImportedPerson(ctx: D1ImportContext, email: string, s
   const ids = new Set<string>(), applied = user ? JSON.parse(user.data) : null
   if (applied?.adopted?.memberId) fail('This imported profile was adopted. Erase the workspace member with the linked import identity to remove both copies.',409)
   if (applied?.sourceId !== undefined) ids.add(String(applied.sourceId))
-  const mailOf = (record: any) => { try { return String(record.email ?? record.username ?? '').trim().toLowerCase() } catch { return '' } }
-  await relatedSelection(ctx, { source(record) { if (record.kind === 'users' && mailOf(record.payload) === email) ids.add(String((record.payload as any).id ?? record.sourceId)); return false } })
+  const mailOf = (record: any) => { try { return String(record.email ?? record.username ?? record.userName ?? '').trim().toLowerCase() } catch { return '' } }
+  await relatedSelection(ctx, { source(record) { if (['users','scim_users'].includes(record.kind) && mailOf(record.payload) === email) ids.add(String((record.payload as any).id ?? record.sourceId)); return false } })
   // Door custody (an unplanned upload or a plan awaiting approval) counts as pending too: the erasure withdraws those bundles whole.
   const held = await inDoorCustody(db as unknown as D1Database, email, ids)
   const pending = ids.size > 0 || held
@@ -208,7 +208,7 @@ export async function eraseImportedPerson(ctx: D1ImportContext, email: string, s
   // A record names the person by any path (a typed field, any string in its own source, or its planned result such as a schedule's override, layer member or incumbent comparison): it is tombstoned too, so undo skips it as it skips a participant's.
   const {found:named, filenames} = await indirect(ctx, email, ids, rewritten)
   const related = {
-    source: (record: any) => (record.kind === 'users' && mailOf(record.payload) === email) || refers(record.payload, email, ids) || mentions(record.payload, email) || named.has(sourceKey(record)),
+    source: (record: any) => (['users','scim_users'].includes(record.kind) && mailOf(record.payload) === email) || refers(record.payload, email, ids) || mentions(record.payload, email) || named.has(sourceKey(record)),
     original(bytes: Uint8Array) {
       const raw = new TextDecoder().decode(bytes)
       try { const original = JSON.parse(raw); return refers(original, email, ids) || mentions(original, email) } catch { return names(raw, email) }

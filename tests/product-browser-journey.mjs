@@ -11,6 +11,7 @@ import {randomBytes,randomUUID} from 'node:crypto'
 import AxeBuilder from '@axe-core/playwright'
 import {expect} from '@playwright/test'
 import assert from 'node:assert/strict'
+import { completeSavedImport, localImportDoor, previewSavedFile } from '../scripts/move-pagerduty.mjs'
 // product-import-browser: part of this public journey.
 export async function productImport(page,context,width,session,proof) {
   const directory=process.env.ONCALL_BROWSER_EVIDENCE??'evidence/browser'
@@ -98,6 +99,7 @@ export async function productImport(page,context,width,session,proof) {
   await reconciliationJourney(page,context,session)
   await plainMoveInReview(page,context,session)
   await documentedPagerDutyReview(page,context)
+  await meridianPagerDutyBrowser(page,proof)
 }
 
 // Same move-in journey and screen: assert once at 1440, capture the reviewed
@@ -142,6 +144,67 @@ async function documentedPagerDutyReview(page,context) {
  await panel.getByRole('button',{name:'Back to connection',exact:true}).click()
  await page.setViewportSize(viewport)
  console.log('PASS documentedPagerDutyReview: all source fields copied/downloaded exactly, zero native effects, summary and disclosure, 1440 assertions with 1440/390 screenshots')
+}
+
+export async function inspectMeridianPagerDuty(page, origin, source) {
+ await page.goto(`${origin}/settings/move-in`)
+ const account=page.getByRole('region',{name:'Saved PagerDuty account',exact:true})
+ await account.getByRole('button',{name:'Load saved account'}).click()
+ await expect(account.getByText('485 saved source records')).toBeVisible()
+ const show=async(kind,id)=>{
+  await account.getByLabel('Record type').selectOption(kind)
+  await account.getByLabel('Source record').selectOption(id)
+  await account.getByRole('button',{name:'Show record'}).click()
+  const detail=account.getByRole('article',{name:'Saved PagerDuty record'})
+  await expect(detail).toBeVisible()
+  return detail
+ }
+ for(const [kind,id,expected] of [
+  ['users','PU00001',source.users[0].users[0]],
+  ['teams','PT00001',source.teams[0].teams[0]],
+  ['schedules','PS00005',source.schedules[4].schedule],
+  ['services','PV00006',source.services[0].services[5]],
+  ['incidents','PN00001',source.incidents[0].incidents[0]],
+ ]) {
+  const detail=await show(kind,id)
+  assert.deepEqual(JSON.parse(await detail.locator('pre').first().textContent()),expected)
+  if(kind==='users') {
+   await expect(detail.getByText('Active in PagerDuty',{exact:true})).toBeVisible()
+   await expect(detail.getByText(`${source.incidents[0].incidents[0].title} · subscribed`,{exact:true})).toBeVisible()
+  }
+  if(kind==='incidents') {
+   const logs=detail.locator('details').filter({has:page.locator('summary').filter({hasText:'Timeline entries'})})
+   await expect(logs).toHaveCount(3)
+   await logs.last().locator('summary').click()
+   const history=logs.last().locator('pre');await expect(history).toBeVisible()
+   assert.deepEqual(JSON.parse(await history.textContent()),source.log_entries[0].log_entries[0])
+   assert.equal(await logs.last().getByRole('link').count(),0,'attachment URLs are text, with no external access')
+   assert.equal(await logs.last().getByRole('img').count(),0)
+  }
+ }
+ const inactive=await show('users','PU00002')
+ await expect(inactive.getByText('Inactive in PagerDuty',{exact:true})).toBeVisible()
+ await expect(inactive.getByText(`${source.incidents[0].incidents[0].title} · not listed`,{exact:true})).toBeVisible()
+ return { records:485, exactSamples:5, timelineEntries:3, activityAndSubscriptions:true }
+}
+
+async function meridianPagerDutyBrowser(page, proof) {
+ const origin=new URL(page.url()).origin, width=page.viewportSize()
+ const raw=await readFile('tests/fixtures/meridian-pagerduty.json'),door=localImportDoor(page,origin)
+ const outbound=await proof?.outbound()
+ const plan=await previewSavedFile(door,raw,'meridian-pagerduty.json')
+ await completeSavedImport(door,plan)
+ assert.ok((await door('reconcile',{planId:plan.planId})).ok)
+ await inspectMeridianPagerDuty(page,origin,JSON.parse(raw))
+ await page.setViewportSize({width:390,height:900})
+ await page.getByRole('region',{name:'Saved PagerDuty account',exact:true}).getByRole('article').scrollIntoViewIfNeeded()
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ await page.setViewportSize(width)
+ let job
+ do { ({job}=await door('undo',{planId:plan.planId})) } while (job.state==='undoing')
+ assert.equal(job.state,'undone')
+ if(proof)assert.deepEqual(await proof.outbound(),outbound)
+ console.log('Meridian PagerDuty account browser: 485 records and five exact record checks, timeline, subscriptions and lifecycle, zero outbound')
 }
 
 async function incumbentActivation(page,context,width) {

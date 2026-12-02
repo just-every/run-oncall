@@ -16,7 +16,9 @@ import type { Vendor } from './source'
 import { sourceRefusal, withdrawUpload } from './saved-file-refusals'
 import { alreadyImported, changedSinceImport, Refusal, supersededBy } from './refusals'
 import { expireInterruptedImports, importAttempt } from './import-lifecycle'
-import { clearCheckedLineage } from './check-state'
+import { pagerdutyAccount } from './pagerduty-saved-account'
+import { DoorError } from '../modules/import-kit/src/door/protocol'
+import { clearCheckedLineage, snapshotHeld } from './check-state'
 import { reviewCoverageWarnings, savedReviewItems as review } from './review-copy'
 import { explainNativeEdit } from './native-check'
 
@@ -92,7 +94,7 @@ async function reviewAnswer(db: D1Database, vendor: string, principal: string, s
  const classification = { mapped: 0, mappedWithDifferences: 0, rejected: 0 }
  for (const item of items) classification[item.disposition === 'mapped-with-differences' ? 'mappedWithDifferences' : item.disposition === 'rejected' ? 'rejected' : 'mapped']++
  // Say now what apply would refuse later: people or schedules an earlier import already put in Oncall.
- const held = await alreadyImported(db, snapshot.plan, vendor, undefined, importFiles(db, principal)).catch(() => null)
+ const held = await alreadyImported(db, snapshot.plan, vendor, await jobOf(db, snapshot.id), importFiles(db, principal)).catch(() => null)
  return { ...(plan as object), items, classification, ...(held ? { conflict: held.message } : {}) }
 }
 
@@ -109,6 +111,47 @@ async function pendingReview(c: any): Promise<Response> {
   } catch { continue }
  }
  return answer({})
+}
+
+/** POST /api/operator/import/{uploads,plan,apply,status,reconcile,undo} with X-Import-Source naming a listed vendor. */
+async function readPagerDutyAccount(c: any, input: Record<string, unknown> | undefined) {
+ const db = c.env.DB as D1Database, member = c.get('actor') as Member
+ if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !['planId', 'kind', 'id'].includes(key)) ||
+  (input.planId !== undefined && typeof input.planId !== 'string') ||
+  ((input.kind !== undefined || input.id !== undefined) &&
+   (typeof input.planId !== 'string' || typeof input.kind !== 'string' || typeof input.id !== 'string')))
+  return answer({ error: 'invalid_account_input' }, 400)
+ const current = async () => {
+  const session = adminSession(c.get('sessionDigest'), member.id)
+  return db.prepare(`SELECT (${session.sql}) AS authorized, p.id AS plan_id, j.principal_id, ${snapshotHeld('p.id')} AS held
+   FROM (SELECT 1) singleton
+   LEFT JOIN ik_door_namespaces n ON n.installation_id=? AND n.namespace='pagerduty'
+   LEFT JOIN ik_door_plans p ON p.id=n.head_id AND p.installation_id=n.installation_id AND p.namespace=n.namespace
+   LEFT JOIN ik_jobs j ON j.id=p.job_id AND j.destination='oncall' AND j.state='completed'`)
+   .bind(...session.params!, IMPORT_DOOR_KEY).first<{ authorized: number; plan_id: string | null; principal_id: string | null; held: number }>()
+ }
+ const head = await current()
+ if (!head?.authorized) return answer({ error: 'Current admin required' }, 403)
+ if (input.planId !== undefined && head.plan_id !== input.planId) return answer({ error: 'import_account_changed' }, 409)
+ if (!head.plan_id || !head.principal_id) return answer({ planId: null })
+ if (!head.held) return answer({ error: 'snapshot_withdrawn' }, 410)
+ const read = reader(db, 'pagerduty', head.principal_id)
+ try {
+  const { plan } = await loadSnapshot(read, await planRow(read, head.plan_id))
+  const account = pagerdutyAccount(plan)
+  const detail = typeof input.kind === 'string' && typeof input.id === 'string' ? account.detail(input.kind, input.id) : undefined
+  // Recheck after loading the snapshot so a concurrent undo, catch-up,
+  // erasure, or session revocation cannot return the previous account.
+  const checked = await current()
+  if (!checked?.authorized) return answer({ error: 'Current admin required' }, 403)
+  if (checked.plan_id !== head.plan_id || !checked.principal_id) return answer({ error: 'import_account_changed' }, 409)
+  if (!checked.held) return answer({ error: 'snapshot_withdrawn' }, 410)
+  if (detail === null) return answer({ error: 'account_record_not_found' }, 404)
+  return answer(detail ? { planId: head.plan_id, detail } : { planId: head.plan_id, counts: account.counts, records: account.records })
+ } catch (error) {
+  if (error instanceof DoorError) return answer({ error: error.code }, error.status)
+  throw error
+ }
 }
 
 /** POST /api/operator/import/{uploads,plan,apply,status,reconcile,undo} with X-Import-Source naming a listed vendor. */
@@ -142,8 +185,11 @@ export async function ownerImport(c: any): Promise<Response> {
   return response
  }
  const read = reader(db, vendor as Vendor, actor.id)
- if (action==='account-preview'||action==='account-adopt'||action==='account-records') {
+ if (action==='account'||action==='account-preview'||action==='account-adopt') {
+  const origin=runtimeBindings(c.env).AUTH_ORIGIN
+  if(new URL(request.url).origin!==origin || request.headers.get('Origin')!==origin) return answer({error:'origin_required'},403)
   if(request.method!=='POST') return answer({error:'Use POST'},405)
+  if(action==='account') return vendor==='pagerduty'?readPagerDutyAccount(c,input):answer({error:'unknown_import_source'},400)
   return answer(await adoptPagerDutyAccount(read,db,session,actor,input,action))
  }
  if (action === 'plan') {

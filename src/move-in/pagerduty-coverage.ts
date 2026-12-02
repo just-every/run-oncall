@@ -28,10 +28,11 @@ export function adoptCoverage(input:any, overrides:any[], services:string[], sta
   if (!services.length) fail('No exported service targets this schedule through an escalation policy')
   if (!Array.isArray(input.schedule_layers) || !input.schedule_layers.length) fail('Schedule layer details are missing')
   const layers = [...input.schedule_layers].reverse().flatMap(layer => {
+    if(!layer || typeof layer!=='object') fail('Schedule needs a complete layer detail')
     const allowed=['id','name','start','end','users','rotation_virtual_start','rotation_turn_length_seconds','restrictions','rendered_schedule_entries','rendered_coverage_percentage']
     const unknown=Object.keys(layer).filter(key=>!allowed.includes(key))
     if(unknown.length) fail('Unsupported schedule layer fields: '+unknown.join(', '))
-    if (!Array.isArray(layer.users) || !layer.users.length) fail('Missing ordered layer users')
+    if (!Array.isArray(layer.users) || !layer.users.length || layer.users.some((row:any)=>typeof row?.user?.id!=='string')) fail('Missing ordered layer users')
     const periodDays = layer.rotation_turn_length_seconds / 86400
     if (!Number.isInteger(periodDays)) fail('Oncall rotation intervals must be whole days')
     const anchor=instant(layer.rotation_virtual_start)
@@ -48,7 +49,8 @@ export function adoptCoverage(input:any, overrides:any[], services:string[], sta
     }))
   })
   const start = layers.map(row=>row.start).sort()[0], end = layers.every(row=>row.end) ? layers.map(row=>row.end).sort().at(-1) : null
-  const idle = {anchorLocal:wall(start,'UTC'),periodDays:1,members:[],ambiguity:'reject'}
+  const idle = {anchorLocal:layers[0].rotation.anchorLocal,periodDays:1,members:[],ambiguity:'reject'}
+  if(overrides.some(o=>typeof o.user?.id!=='string')) fail('Override needs a person reference')
   const schedule = validateSchedule({id:nativeId(input.id),name:input.name,timezone:input.time_zone,revision:1,
     service:services[0],...(services.length>1?{services}:{}),validFrom:start,validUntil:end,primary:idle,backup:idle,layers,
     overrides:overrides.map(o=>({id:o.id,role:'primary',member:nativeId(o.user.id),start:instant(o.start),end:instant(o.end)}))},state)

@@ -11,10 +11,10 @@ import { accountProposal } from './pagerduty-account'
 /** Publish an explicit owner-reviewed native edit after the ordinary file
  * import. A single guarded batch commits both workspace and scheduling state. */
 export async function adoptPagerDutyAccount(read:DoorRequest, db:D1Database, authority:D1Sql, actor:Member,
-  input:Record<string,unknown>|undefined, action:'account-preview'|'account-adopt'|'account-records') {
+  input:Record<string,unknown>|undefined, action:'account-preview'|'account-adopt') {
   const publish=action==='account-adopt'
   if(typeof input?.planId!=='string' || typeof input.reviewedFingerprint!=='string' ||
-    Object.keys(input).some(key=>!['planId','reviewedFingerprint',...(action==='account-records'?['kind','id']:['workspaceFingerprint'])].includes(key)))
+    Object.keys(input).some(key=>!['planId','reviewedFingerprint','workspaceFingerprint'].includes(key)))
     fail('Supply the reviewed PagerDuty plan and fingerprint')
   if(read.access.namespace!=='pagerduty') fail('Workspace adoption requires a PagerDuty saved export')
   const completed=`EXISTS(SELECT 1 FROM ik_door_plans p JOIN ik_jobs j ON j.id=p.job_id
@@ -38,26 +38,13 @@ export async function adoptPagerDutyAccount(read:DoorRequest, db:D1Database, aut
     try{return await loadSnapshot(read,await planRow(read,input.planId as string))}
     catch(e){if(e instanceof DoorError) fail(e.code,e.status);throw e}
   })()
-  if(action==='account-records') {
-    const records=saved.plan.source.records
-    const row=records.find(r=>r.kind===input.kind&&r.sourceId===input.id)
-    if(input.id!==undefined&&!row)fail('Unknown source record',404)
-    // Project only the original leaves belonging to this record. The parser
-    // also attaches bound children and export packaging for private custody.
-    const fields=row?(row.payload as any)._pdFields.map((pointer:string)=>{
-      const path=pointer.slice(row.location.pointer!.length+1).split('/').map(p=>p.replaceAll('~1','/').replaceAll('~0','~'))
-      return {field:path.join('.'),value:path.reduce((v,key)=>v[key],row.payload as any)}
-    }):undefined
-    await check()
-    return {records:records.map(r=>({kind:r.kind,id:r.sourceId})),fields}
-  }
   const snap=await pagingSnapshot(db)
   const marker='pd-account:'+saved.bundleSha256
   if(snap.workspace.audit.some(entry=>entry.id===marker)) {
     await check()
     return {alreadyAdopted:true,source:saved.sourceCount}
   }
-  const workspaceFingerprint=sha256(canonicalJson([input.reviewedFingerprint,snap.workspace.revision,snap.revision,'pagerduty-account-v1']))
+  const workspaceFingerprint=sha256(canonicalJson([saved.id,actor.id,input.reviewedFingerprint,snap.workspace.revision,snap.revision,'pagerduty-account-v1']))
   if(publish && workspaceFingerprint!==input.workspaceFingerprint) fail('Workspace changed since adoption preview. Review it again.',409)
   const at=new Date().toISOString()
   const proposal=accountProposal(saved.plan.source.records,snap.workspace,snap.archive.schedules,actor,at)
