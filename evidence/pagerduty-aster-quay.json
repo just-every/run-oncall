@@ -42,12 +42,11 @@
     "business_services": 1
   },
   "seconds": {
-    "localDevReady": 34.9,
-    "ownerReadyFromStart": 46.9,
-    "dryRun": 5.448,
-    "adopt": 39.361,
-    "repeat": 4.175,
-    "devStartThroughFreshBrowserChecks": 103.8
+    "localDevReady": 33,
+    "dryRun": 3.169,
+    "adopt": 33.936,
+    "repeat": 2.031,
+    "devStartThroughFreshBrowserChecks": 111
   },
   "people": {
     "active": 34,
@@ -72,7 +71,8 @@
     "Contact address and calling code, rule contact, urgency and delay",
     "New York layer zone, ordered rotation, Monday hours, override person and escalation interval",
     "Incident state, title, exact note, timestamp and author",
-    "Active and inactive individual status subscriptions on the same business service"
+    "Active and inactive individual status subscriptions on the same business service",
+    "Five complete saved source records matched in the owner browser. A fresh local subscriber session opened Status with email already subscribed."
   ],
-  "scope": "Single local installation with browser and Worker HTTP readback. Dependencies, setup and the pre-move installation archive preceded the timed run."
+  "scope": "Single local installation. CLI phase timings exclude browser startup and sign-in. The end-to-end time includes those steps. Dependencies, setup and the pre-move archive preceded the timed run. The local subscriber password was provisioned after adoption and replay in order to exercise a separate sign-in."
 }
