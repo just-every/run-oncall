@@ -3,10 +3,13 @@ import { runPricing } from '../base/run-pricing'
 import { escape, PATHS, pipelines, runPageHtml, startLine, type HomepageHeader, type RunData } from '../base/run-site'
 import type { SeedContract } from '../base/seed-contract.mjs'
 import { identity } from '../identity'
+import { sourceUrl } from '../landing/links'
+import { cloneRelease, releaseInstall, releaseNodeStart } from './release-commands'
+export { releaseInstall, releaseNodeStart } from './release-commands'
 
 export const run: RunData = {
   name: 'Oncall',
-  repository: 'https://github.com/just-every/run-oncall',
+  repository: sourceUrl,
   clone: 'npx -y @runeditrun/rer dev just-every/run-oncall',
   licence: 'MIT',
   docs: true,
@@ -14,11 +17,6 @@ export const run: RunData = {
   pricing: runPricing,
 }
 
-// Resolve GitHub's published release redirect without downloading the release page.
-const findRelease = String.raw`ONCALL_TAG=$(curl -fsS -o /dev/null -w '%{redirect_url}\n' ${run.repository}/releases/latest | sed -nE 's|^.*/releases/tag/(v[0-9]+\.[0-9]+\.[0-9]+)$|\1|p') && test -n "$ONCALL_TAG"`
-const cloneRelease = `${findRelease} && mkdir run-oncall && cd run-oncall && git init -q && git remote add origin ${run.repository} && git fetch --quiet --depth 1 origin tag "$ONCALL_TAG" && git checkout --quiet --detach "refs/tags/$ONCALL_TAG"`
-export const releaseInstall = `${cloneRelease} && curl -fsSL https://runeditrun.com/install.sh | sh -s -- dev --host localhost`
-export const releaseNodeStart = `${cloneRelease} && npx -y @runeditrun/rer dev --host localhost`
 const installedRer = '"$HOME/.local/bin/rer"'
 const restart = `${installedRer} dev --host localhost`
 
@@ -63,7 +61,7 @@ export function oncallHostingPage(hosting: SiteHosting | null, contract: SeedCon
     .replaceAll('rer dev --stop\nrer deploy --env-file .env.oncall',
       () => `${launcher} deploy --env-file .env.oncall --dry-run\n${launcher} deploy --env-file .env.oncall`)
     .replace(/<p>rer deploy builds .*?(?=<\/li><\/ol>)/,
-      () => `<p>The dry run checks the local build and deploy plan without contacting Cloudflare. The real deploy prints the app’s HTTPS address, claims the owner and reports that email is off. The hosted database starts empty.</p><p>From the same checkout, run <code>${launcher} signin --env-file .env.oncall</code>. Open the private URL it prints within 15 minutes, press <strong>Confirm</strong> and complete <strong>Finish setup</strong> if shown.</p><p>To enable email links, follow the <a href="/docs/getting-started#get-a-sendgrid-key-and-verified-sender-for-email-links">optional SendGrid setup</a> and use your existing deploy file when updating the mail settings.</p>`)
+      () => `<p>The dry run checks the local build and deploy plan without contacting Cloudflare. The real deploy prints the app’s HTTPS address, claims the owner and reports that email is off. The hosted workspace starts with the first content supplied at setup.</p><p>From the same checkout, run <code>${launcher} signin --env-file .env.oncall</code>. Open the private URL it prints within 15 minutes and press <strong>Confirm</strong> to open Oncall.</p><p>To enable email links, follow the <a href="/docs/getting-started#get-a-sendgrid-key-and-verified-sender-for-email-links">optional SendGrid setup</a> and use your existing deploy file when updating the mail settings.</p>`)
     .replace(/<strong>Update Oncall:<\/strong>.*?(?=<\/li>)/,
       '<strong>Update Oncall.</strong> Follow the <a href="/docs/getting-started#update-a-hosted-installation">release update steps</a> with your existing deploy file.')
     .replaceAll(/(<span class="code-word">)rer(<\/span> <span class="code-word">deploy<\/span>)/g, (_, before, after) => `${before}${launcher}${after}`)

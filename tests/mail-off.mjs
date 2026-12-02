@@ -78,8 +78,8 @@ export async function mailOffJourney() {
   assert.equal(bootstrap.status,303,await bootstrap.clone().text())
   const bootstrapCookie=bootstrap.headers.getSetCookie().map(v=>v.split(';')[0]).join('; ')
   await bootstrap.body?.cancel()
-  const setup=await fetch(runtime.origin+'/setup',{method:'POST',headers:{host:new URL(origin).host,origin,cookie:bootstrapCookie,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})
-  assert.equal(setup.status,303);await setup.body?.cancel()
+  const setup=await fetch(runtime.origin+'/setup',{headers:{host:new URL(origin).host,origin,cookie:bootstrapCookie},redirect:'manual'})
+  assert.equal(setup.status,303);assert.equal(setup.headers.get('location'),'/app');await setup.body?.cancel()
   await json('/auth/signout',{},bootstrapCookie,204)
   for(const email of ['synthetic-oncall-owner@example.test','synthetic-oncall-unknown@example.test']) {
    assert.deepEqual(await json('/auth/magic-link',{email},'',503),{error:'mail_unavailable'})

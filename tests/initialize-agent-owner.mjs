@@ -11,10 +11,10 @@ export default async function initialize({ request, origin, token, displayName, 
   const cookie = bootstrap.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
   assert.ok(cookie, 'Native bootstrap must issue a session');
   const setup = await request(new URL('/setup', origin).href, {
-    method: 'POST', redirect: 'manual', headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ confirm: 'yes' }).toString(),
+    redirect: 'manual', headers: { Cookie: cookie },
   });
-  assert.equal(setup.status, 303, 'Native first-run confirmation must succeed');
+  assert.equal(setup.status, 303, 'The claimed owner already has a finished installation');
+  assert.equal(setup.headers.get('location'), '/app');
   await setup.body?.cancel();
   async function json(path, input, status = 200, headers = {}) {
     const response = await request(new URL(path, origin).href, {

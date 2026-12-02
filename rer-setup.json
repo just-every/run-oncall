@@ -249,6 +249,16 @@
       "required": false,
       "ownerVisible": true,
       "group": "move-in"
+    },
+    {
+      "name": "ONCALL_MEMBERS",
+      "label": "Workspace accounts to prepare",
+      "help": "Optional private JSON list of local workspace logins. Each entry takes a name, role and password. See Getting started.",
+      "kind": "secret",
+      "input": "entered",
+      "required": false,
+      "ownerVisible": true,
+      "group": "move-in"
     }
   ],
   "steps": [

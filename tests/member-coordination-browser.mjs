@@ -486,8 +486,7 @@ try {
  const owner=await open(1440)
  await owner.context.addCookies(claimed.headers.getSetCookie().map(line=>{const pair=line.split(';')[0],at=pair.indexOf('=');return {name:pair.slice(0,at),value:pair.slice(at+1),url:worker.origin,httpOnly:true,sameSite:'Lax'}}))
  await owner.page.goto(worker.origin+'/setup')
- const confirmation=owner.page.getByRole('checkbox')
- if(await confirmation.count()){await confirmation.check();await owner.page.getByRole('button',{name:'Finish setup'}).click()}
+ await owner.page.waitForURL(url=>url.pathname==='/on-call')
  await owner.page.locator('.oncall-frame').waitFor({timeout:60000})
  const ownerMember=ok(await call(owner.page,'/api/session')).member
  if(!focusedSaves)await teamSettings(owner.page,ownerMember);

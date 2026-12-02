@@ -19,12 +19,7 @@ export async function localPasskey(browser, openLink, { width = 1440, capture = 
 
  try {
   await page.goto(openLink)
-  await page.waitForURL(url => ['/setup', '/on-call'].includes(url.pathname))
-  const finish = page.getByRole('button', { name: 'Finish setup' })
-  if (await finish.isVisible()) {
-   await page.getByRole('checkbox').check()
-   await finish.click()
-  }
+  await page.waitForURL(url => url.pathname === '/on-call')
   const openMenu = async () => {
    if (width === 390 && !await page.getByRole('dialog', { name: 'Menu' }).isVisible())
     await page.getByRole('button', { name: 'Menu', exact: true }).click()

@@ -4,10 +4,12 @@ import { auditIdentity, auditKind } from '../audit-store.ts'
 import { createBusinessSettings } from '../modules/business-settings/index.ts'
 import { SettingsError } from '../modules/business-settings/types.ts'
 import type { BusinessManifest, ManagedMember, Statement, TeamAdapter } from '../modules/business-settings/types.ts'
-import { claimedOncallOwner } from './people.ts'
+import declaration from '../first-run.json'
+import { peopleLinks } from '../first-services.mjs'
+import { claimedOncallOwner, compatibleBusinessRole, localEligibility } from './people.ts'
 
 type BusinessBindings = Bindings & { RER_BUSINESS_TRUST?: string }
-type NativeRow = { id: string; data: string; credential: number; linked: number }
+type NativeRow = { id: string; data: string; credential: number; linked: number; eligible: number }
 
 export const oncallBusinessManifest: BusinessManifest = {
   settings: 1,
@@ -15,7 +17,7 @@ export const oncallBusinessManifest: BusinessManifest = {
   team: { roles: { admin: 'admin', member: 'responder' } },
 }
 
-/** Business can narrow an established local account, but cannot onboard one. */
+/** A signed roster can manage an existing account after an explicit ID pairing. */
 function oncallTeam(env: Bindings): TeamAdapter {
   return {
     async ownerEmail() {
@@ -42,12 +44,15 @@ function oncallTeam(env: Bindings): TeamAdapter {
         `INSERT INTO bs_assert(value) VALUES(CASE WHEN ${sql} THEN 1 ELSE NULL END)`).bind(...args))
       // Even a conflicts-only roster must retain current claimed-owner authority.
       assert(authority, authorityArgs)
+      const links = new Map(peopleLinks((declaration as {content?:{peopleLinks?:unknown}}).content)
+        .map(link => [link.businessId, link.memberId]))
       const ids = stored.results.flatMap(row => row.operatorId ? [row.operatorId] : [])
       const native = new Map((await env.DB.prepare(`SELECT m.id,m.data,
         EXISTS(SELECT 1 FROM credentials c WHERE c.member=m.id) AS credential,
-        EXISTS(SELECT 1 FROM operator_members l WHERE l.member_id=m.id) AS linked
+        EXISTS(SELECT 1 FROM operator_members l WHERE l.member_id=m.id) AS linked,
+        ${links.size ? localEligibility : '0'} AS eligible
         FROM oc_members m WHERE m.id IN (SELECT value FROM json_each(?))`)
-        .bind(JSON.stringify(ids)).all<NativeRow>()).results.map(row => [row.id, row]))
+        .bind(JSON.stringify([...ids,...links.values()])).all<NativeRow>()).results.map(row => [row.id, row]))
       const storedById = new Map(stored.results.filter(row => row.businessId).map(row => [row.businessId!, row]))
       const desired = new Map(members.map(member => [member.email, member]))
       const previous = new Map(managed.map(row => [row.email, row]))
@@ -61,6 +66,25 @@ function oncallTeam(env: Bindings): TeamAdapter {
         // unprojected ledger: its signed ID must already own this exact binding.
         const businessId = member ? member.id : prior?.businessId
         const storedRow = businessId ? storedById.get(businessId) : undefined
+        const selected = member?.id ? native.get(links.get(member.id) ?? '') : undefined
+        // Bind only the two IDs named in setup and the current signed roster.
+        // Existing ownership, credentials, role, retired identities and the
+        // settings revision are checked by the same transaction as the roster.
+        if (member?.id && !prior?.operatorId && (!storedRow || storedRow.state === 'conflict' && !storedRow.operatorId)
+          && selected?.eligible && selected.id !== owner.id && !bound.has(selected.id)
+          && compatibleBusinessRole(member.role, (JSON.parse(selected.data) as NativeMember).role)) {
+          // An owner can choose a different account without changing the settings
+          // revision. Recheck both sides of this pair before replacing the roster.
+          assert(`(${authority}) AND EXISTS(SELECT 1 FROM oc_members m WHERE m.id=? AND m.data=? AND ${localEligibility})
+            AND NOT EXISTS(SELECT 1 FROM bs_team WHERE (business_id=? OR email=?)
+              AND (operator_id IS NOT NULL OR business_id IS NOT ? OR state<>'conflict'))`,
+            [...authorityArgs, selected.id, selected.data, member.id, member.email, member.id])
+          statements.push(env.DB.prepare("INSERT INTO bs_audit(actor,action,changed_at) VALUES(?,'person-linked',?)")
+            .bind(owner.id,new Date().toISOString()))
+          bound.add(selected.id)
+          rows.push({email, operatorId:selected.id, invite:member.invite, state:'active'})
+          continue
+        }
         const target = storedRow?.operatorId ? native.get(storedRow.operatorId) : undefined
         const value = target ? JSON.parse(target.data) as NativeMember : null
         // A member erased before the roster could be retired (or removed outright) is no longer a person the

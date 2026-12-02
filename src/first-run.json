@@ -1,0 +1,8 @@
+{
+  "opens": "On call at /on-call",
+  "takes": {
+    "services": { "label": "on-call services" },
+    "restoreAdministratorId": { "label": "archived administrator ID" },
+    "peopleLinks": { "label": "Business people and workspace account mappings" }
+  }
+}

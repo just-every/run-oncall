@@ -123,9 +123,9 @@ private and outside the checkout when replacing or removing it.
 
 Import validates first and requires an empty local destination; it does not
 replace a populated installation. Install the checkout in that destination,
-copy the private archive, import, then run `"$HOME/.local/bin/rer" setup --owner-email you@example.com`
-and `"$HOME/.local/bin/rer" dev`. Confirm the owner and map the archived administrator as described
-in the data procedure. Passwords and sessions do not travel. Restored integration
+copy the private archive, import, then run `rer setup --answers .seed/local-answers.json --non-interactive`
+with the receiving owner and exact archived administrator ID as described in the data procedure.
+Run `rer dev` to open the restored workspace. Passwords and sessions do not travel. Restored integration
 credentials and pending work do not become active delivery authority. An empty
 installation cannot know an erasure fence it has never received; provide the
 later archive as the documented import journal when required.

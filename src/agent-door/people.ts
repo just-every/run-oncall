@@ -124,3 +124,12 @@ export function oncallPeople(env: Bindings): PeopleAdapter {
     },
   }
 }
+
+export const localEligibility = `json_extract(m.data,'$.id')=m.id AND json_extract(m.data,'$.active')=1
+  AND COALESCE(json_extract(m.data,'$.erased'),0)=0 AND COALESCE(json_extract(m.data,'$.machine'),0)=0
+  AND json_extract(m.data,'$.role') IN ('admin','responder','viewer','stakeholder')
+  AND EXISTS(SELECT 1 FROM credentials c WHERE c.member=m.id)
+  AND NOT EXISTS(SELECT 1 FROM operator_members l WHERE l.member_id=m.id)
+  AND NOT EXISTS(SELECT 1 FROM bs_team t WHERE t.operator_id=m.id)`
+export const compatibleBusinessRole = (businessRole: string, nativeRole: string) => businessRole === 'admin'
+  ? nativeRole === 'admin' : businessRole === 'member' && ['responder', 'viewer', 'stakeholder'].includes(nativeRole)
