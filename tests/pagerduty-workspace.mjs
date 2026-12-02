@@ -17,6 +17,12 @@ export async function pagerDutyWorkspace() {
     const broken=structuredClone(source);broken.users[0].users[1].id=broken.users[0].users[0].id
     assert.ok((await door.preview('pagerduty',Buffer.from(JSON.stringify(broken)))).status>=400)
     // The clock and roster used for adoption must match those the workspace actually serves.
+    const privateScope=structuredClone(source)
+    delete privateScope.teams[0].teams[0].default_role
+    const restricted=ok(await door.preview('pagerduty',Buffer.from(JSON.stringify(privateScope))))
+    const refused=await call('account-preview',{planId:restricted.planId,reviewedFingerprint:restricted.fingerprint})
+    assert.equal(refused.status,400);assert.match(refused.value.error,/visibility is unknown/)
+    ok(await call('discard',{planId:restricted.planId}))
     const shifted=structuredClone(source)
     shifted.schedules[3].schedule.schedule_layers[0].rotation_virtual_start='2026-11-01T00:00:30Z'
     const responder=shifted.schedules[2].schedule.final_schedule.rendered_schedule_entries[0].user.id

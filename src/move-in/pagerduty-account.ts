@@ -55,7 +55,7 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
     members.set(r.id,member);carry(r,['id','name','role','invitation_sent','teams','contact_methods','notification_rules'])
   }
   for(const r of of('teams')) {
-    if(r.data.default_role==='none') fail('Team '+r.id+' is private. Oncall teams are public; adoption stopped.')
+    if(r.data.default_role!=='manager') fail('Team '+r.id+' is private or its visibility is unknown. Oncall requires an explicitly public team.')
     const roster=of('members').filter(m=>m.data._pdParent?.id===r.id)
     const rosterIds=roster.map(m=>m.data.user.id)
     const userTeams=users.filter(u=>u.data.teams?.some((t:any)=>t.id===r.id)).map(u=>u.id)
