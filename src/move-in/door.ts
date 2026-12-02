@@ -2,12 +2,12 @@ import { verifyImportGrant } from '../modules/import-kit/src/door/grants'
 import type { DoorRequest } from '../modules/import-kit/src/door/types'
 import { sourceRefusal, withdrawUpload } from './saved-file-refusals'
 import { Refusal } from './refusals'
-import { createImportDoorHandler, type ImportDoorSource } from '../modules/import-kit/src/door/index'
+import { createImportDoorHandler, type ImportDoorRawSource, type ImportDoorSource } from '../modules/import-kit/src/door/index'
 import type { ImportMapping, ParsedRecord } from '../modules/import-kit/src/types'
 import type { CatchupMapping } from '../modules/import-kit/src/door/planning'
 import { ownerClaimConfig, type Bindings } from '../auth.server'
 import { mapping, MOVE_IN_MAPPING_VERSION } from './mapping'
-import { savedExportRecords, type Vendor } from './source'
+import { readOpsgenieRecords, savedExportRecords, type Vendor } from './source'
 import { pagerdutyCatchupContent } from './pagerduty-source'
 import { targets } from './target'
 import { IMPORT_DOOR_KEY } from './door-key'
@@ -24,7 +24,7 @@ const sources: Record<Vendor, true> = { opsgenie: true, pagerduty: true, splunk:
  * (owner-door.ts) and Business: one import namespace per vendor. A
  * listed vendor gets fresh per-request state, because its mapping needs the whole
  * parsed bundle (users and overrides belong to schedules); anything else is null. */
-export function importSource(name: string): ImportDoorSource | null {
+export function importSource(name: string): (ImportDoorSource & {format:'json'}) | ImportDoorRawSource | null {
  if (!Object.hasOwn(sources, name)) return null
  const vendor = name as Vendor, parsed: ParsedRecord[] = [], now = Date.now()
  let prepared: ImportMapping | undefined
@@ -36,7 +36,16 @@ export function importSource(name: string): ImportDoorSource | null {
    return prepared.map(record)
   },
  }
+ if (vendor === 'opsgenie') return {
+  format: 'raw', mapping: adapter,
+  readRaw({bytes, name}) {
+   const records = readOpsgenieRecords(new TextDecoder('utf-8', {fatal:true}).decode(bytes), name)
+   parsed.push(...records)
+   return records
+  },
+ }
  return {
+  format: 'json',
   parse(value) {
    const records = savedExportRecords(vendor, value)
    parsed.push(...records)
@@ -97,7 +106,7 @@ export async function importDoorResponse(request: Request, env: Bindings): Promi
       AND NOT EXISTS(SELECT 1 FROM ik_door_revoked_keys WHERE installation_id=? AND kid=?)
       AND EXISTS(SELECT 1 FROM ik_door_grants WHERE installation_id=? AND jti=? AND action='plan' AND namespace=? AND kid=? AND expires>unixepoch())`,
       params:[IMPORT_DOOR_KEY,IMPORT_DOOR_KEY,kid,IMPORT_DOOR_KEY,grant.jti,grant.namespace,kid]}
-     const read:DoorRequest={options:{database:env.DB,targets,destination:'oncall',format:'json',limits:DOOR_LIMITS,ownerPrincipalId:owner.id,...listed},access:{...grant,installationId:IMPORT_DOOR_KEY},via:'grant',authority,epoch:0}
+     const read:DoorRequest={options:{database:env.DB,targets,destination:'oncall',limits:DOOR_LIMITS,ownerPrincipalId:owner.id,...listed},access:{...grant,installationId:IMPORT_DOOR_KEY},via:'grant',authority,epoch:0}
      const named=await sourceRefusal(read,uploadId,grant.namespace as Vendor)
      if(named) {
       await withdrawUpload(env.DB,authority,grant.namespace,uploadId)

@@ -242,6 +242,61 @@ These are synthetic local test-install proofs, not authorized real exports, live
 
 The five-source shared file door is implemented within documented mapping limits. Preview writes zero native objects, with custody/bookkeeping retained; complete incumbent migration and real-export acceptance remain OC-038. No real-export receipt or status promotion is claimed.
 
+## Opsgenie account saved responses
+
+Use the JSON responses saved from the Opsgenie APIs. Keep the response
+envelopes intact inside one JSON object keyed by the kinds below. For paginated
+endpoints, put the saved pages in request order, with the initial page first.
+A provided total or continuation must reconcile before Oncall writes any
+imported objects. A file with no pagination metadata can establish the count
+of supplied rows only. Keep one detail per source ID. Identical duplicate rows
+produce a diagnostic with the ID and pointer. Different rows with the same
+identity require a corrected export.
+
+| Bundle key | Response to save | Receiving place |
+| --- | --- | --- |
+| `users` | `GET /v2/users` | Paused profiles, including source role, blocked state, email verification state, time zone, locale and creation date |
+| `teams` | `GET /v2/teams/{id}` | Teams and each embedded team membership accounted for separately in the journal |
+| `services` | `GET /v1/services/` | Service records and ownership in the journal |
+| `schedules`, `escalations`, `timelines` | Schedule details, escalation lists and final schedule timelines | Compatible schedules and policies arrive paused. Timelines are comparison evidence for their supplied window |
+| `overrides` | `GET /v2/schedules/{id}/overrides`. Put `scheduleId` beside the response’s `data` | Compatible overrides are embedded in their paused schedule. Aliases are scoped to the source schedule |
+| `alerts`, `incidents` | `GET /v2/alerts` and `GET /v1/incidents` or incident details | History in the journal, including the original lifecycle state |
+| `incident_notes`, `incident_logs` | `GET /v1/incidents/{id}/notes` and `/logs`. Put `"_parent":{"id":"…"}` beside the response’s `data` | Original authors, timestamps, text and offsets in the journal. An available deletion log stays a log |
+| `alert_attachments` | `GET /v2/alerts/{id}/attachments`. Put `"_parent":{"id":"…"}` beside the response’s `data` | Original names and exact decimal IDs in the journal. This list response has no file bytes |
+
+Upload the file through the owner-session or signed Business door above. Use
+the returned fingerprint when applying, repeat apply until the job is
+completed, then reconcile. Read the plan’s duplicate diagnostics alongside
+the reconciliation. Each distinct source ID has a current destination match
+or a reason, and each repeated input row has a diagnostic. On the owner’s
+screen, **Check imported data** in the saved import journal opens the receipt
+and original fields for rejected records. That evidence is administrator-only.
+
+A saved Opsgenie username and verification flag cannot authenticate an Oncall
+account. Imported profiles do not grant membership or send anything to the
+people listed. A compatible rota still needs a service and existing responder
+bindings for adoption. The supplied response set does not establish
+stakeholder subscription consent or destination verification. Deleted objects
+absent from the response cannot be recovered from a deletion log. Keep the
+existing pager authoritative while you review those gaps.
+
+The [Harbor Lantern fixture](../tests/fixtures/opsgenie-synthetic/account.json)
+uses invented data in documented response envelopes, including repeated
+override aliases across schedules, a repeated alert, a disabled schedule,
+a deleted incident’s surviving log, a long Unicode note, several time zones
+and two adjacent 64-bit attachment IDs. It was assembled offline from
+[Users](https://docs.opsgenie.com/docs/user-api),
+[Teams](https://docs.opsgenie.com/docs/team-api),
+[Services](https://docs.opsgenie.com/docs/service-api),
+[Schedules](https://docs.opsgenie.com/docs/schedule-api),
+[Overrides](https://docs.opsgenie.com/docs/schedule-override-api),
+[Escalations](https://docs.opsgenie.com/docs/escalation-api),
+[Alerts](https://docs.opsgenie.com/docs/alert-api),
+[Alert attachments](https://docs.opsgenie.com/docs/alert-api-continued),
+and [Incidents, logs and notes](https://docs.opsgenie.com/docs/incident-api).
+The linked API documents describe the fields. The top-level bundle keys and
+parent annotations are Oncall’s file convention.
+
 ## PagerDuty account saved responses
 
 ### Reproducible documented account

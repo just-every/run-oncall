@@ -6,6 +6,108 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {localWorker,ownerDoor} from './worker.mjs'
 
+async function syntheticOpsgenieAccount({w,req,door,call,upload,ok}) {
+ const fixture='tests/fixtures/opsgenie-synthetic/account.json',raw=await readFile(fixture),saved=JSON.parse(raw)
+ const vendor='opsgenie',objects=async()=>ok(await req('/api/move-in/objects'))
+ const before=await objects(),workspace=ok(await req('/api/state')),paging=ok(await req('/api/paging/state'))
+ const outbound=await w.outboundRequests()
+ const missingPage=structuredClone(saved)
+ missingPage.users.pop()
+ const short=await call('plan',vendor,{uploadId:await upload(vendor,Buffer.from(JSON.stringify(missingPage)))})
+ assert.equal(short.status,400);assert.match(short.value.error,/Incomplete Opsgenie users export/)
+ const conflict=structuredClone(saved)
+ conflict.alerts[1].data[0].message='Conflicting revision of the same foreign id'
+ const duplicate=await door.preview(vendor,JSON.stringify(conflict))
+ assert.equal(duplicate.status,400);assert.match(duplicate.value.error,/Conflicting Opsgenie alerts source id/)
+ const start=performance.now(),seconds=()=>Math.round((performance.now()-start))/1000
+ const plan=ok(await call('plan',vendor,{uploadId:await upload(vendor,raw,'harbor-lantern-opsgenie.json')}))
+ const previewSeconds=seconds()
+ assert.deepEqual(await objects(),before,'the real file door plans without publishing')
+ const input=Object.fromEntries(Object.entries(saved).map(([kind,pages])=>[kind,[pages].flat().reduce((n,page)=>n+(Array.isArray(page.data)?page.data.length:1),0)]))
+ input.team_members=saved.teams.reduce((n,page)=>n+page.data.members.length,0)
+ assert.equal(plan.counts.input,Object.values(input).reduce((a,b)=>a+b,0))
+ assert.equal(plan.counts.duplicates,1)
+ assert.ok(plan.diagnostics.some(note=>note.code==='DUPLICATE_SOURCE'&&note.sourceId===saved.alerts[1].data[0].id))
+ const approval={fingerprint:plan.fingerprint,approvalRecordId:randomUUID(),approvedAt:new Date().toISOString()}
+ const action={planId:plan.planId,reviewedFingerprint:plan.fingerprint}
+ let job,firstApply
+ for(let attempt=0;attempt<100;attempt++){
+  job=ok(await call('apply',vendor,action,approval)).job
+  firstApply??=job
+  if(job.state==='completed')break
+  assert.ok(['queued','applying'].includes(job.state))
+ }
+ assert.equal(job?.state,'completed');assert.ok(firstApply.checkpoint>0&&firstApply.checkpoint<job.total)
+ const applySeconds=seconds()-previewSeconds
+ const signed=ok(await call('reconcile',vendor,{planId:plan.planId}))
+ const checked=ok(await door.call(vendor,'reconcile',{planId:plan.planId}))
+ assert.equal(signed.ok,true);assert.equal(checked.ok,true)
+ assert.deepEqual(checked.sourceIds,signed.sourceIds)
+ assert.equal(checked.sourceIds.length+plan.counts.duplicates,plan.counts.input)
+ assert.ok(checked.sourceIds.every(item=>item.status==='present'||item.status==='explained'&&item.reason))
+ const rows=(await objects()).filter(row=>!before.some(old=>old.targetId===row.targetId&&old.targetKind===row.targetKind))
+ const idsFor=kind=>new Set(rows.filter(row=>row.targetKind===kind).map(row=>row.value.sourceId))
+ const overrides=new Set(rows.flatMap(row=>(row.value.schedule?.overrides??[]).map(override=>JSON.stringify([row.value.sourceId,override.id]))))
+ const carriedIds={users:idsFor('user'),schedules:idsFor('schedule'),escalations:idsFor('policy'),overrides}
+ const counts=Object.fromEntries(Object.entries(input).map(([kind,n])=>{
+  const expected=checked.sourceIds.filter(row=>row.kind===kind),present=carriedIds[kind]??new Set()
+  const collapsed=kind==='alerts'?plan.counts.duplicates:0
+  assert.equal(expected.length+collapsed,n,kind+' source count')
+  const carried=expected.filter(row=>present.has(row.sourceId)).length
+  assert.equal(carried,present.size,kind+' carries only supplied records')
+  const missing=expected.filter(row=>!present.has(row.sourceId))
+  assert.ok(missing.every(row=>row.status==='explained'&&row.reason),kind+' has a reason per non-carried row')
+  return [kind,[n,carried,missing.length+collapsed]]
+ }))
+ assert.deepEqual(Object.fromEntries(Object.keys(carriedIds).map(kind=>[kind,counts[kind][1]])),{users:80,schedules:7,escalations:6,overrides:7})
+ assert.ok(rows.every(row=>row.value.paging===false&&row.value.login===false))
+ assert.equal(rows.filter(row=>row.value.equivalence?.status==='equivalent-in-window').length,6)
+ const reconciledSeconds=seconds()-previewSeconds-applySeconds
+ // Owner readback preserves mapped fields and exposes original fields for
+ // named omissions. The customer/viewer cannot see the protected review.
+ for(const user of [saved.users[0].data[0],saved.users[1].data.at(-1)]){
+  const row=rows.find(row=>row.value.sourceId===user.id)
+  assert.deepEqual(row.value,{id:user.username,email:user.username,name:user.fullName,sourceId:user.id,
+   opsgenieProfile:{blocked:user.blocked,emailVerification:user.verified?'verified':'unverified',role:user.role,timeZone:user.timeZone,locale:user.locale,createdAt:user.createdAt},paused:true,paging:false,login:false})
+ }
+ const rota=saved.schedules[0].data,rotation=rota.rotations[0],cover=saved.overrides[0].data[0]
+ const schedule=rows.find(row=>row.value.sourceId===rota.id).value.schedule
+ assert.deepEqual([schedule.name,schedule.timezone,schedule.validFrom,schedule.validUntil],[rota.name,rota.timezone,new Date(rotation.startDate).toISOString(),null])
+ assert.deepEqual(schedule.primary,{anchorLocal:'2026-10-31T09:00',periodDays:1,members:rotation.participants.map(person=>person.username),ambiguity:'reject'})
+ assert.deepEqual(schedule.overrides,[{id:cover.alias,role:'primary',start:new Date(cover.startDate).toISOString(),end:new Date(cover.endDate).toISOString(),member:cover.user.username}])
+ const note=saved.incident_notes[0],retained=checked.details.retained
+ assert.deepEqual(retained.find(row=>row.kind==='incident_notes'&&row.source.offset===note.data[0].offset).source,{...note.data[0],_parent:note._parent})
+ const attachment=saved.alert_attachments[0],exactId='1793063040000000001'
+ assert.ok(raw.includes(Buffer.from(exactId)))
+ assert.deepEqual(retained.find(row=>row.kind==='alert_attachments'&&row.source.id===exactId).source,{id:exactId,name:attachment.data[0].name,_parent:attachment._parent})
+ assert.equal(retained.filter(row=>row.kind==='alert_attachments').length,2,'both adjacent 64-bit attachment ids survive')
+ const absent=saved.incident_logs[0]
+ assert.ok(!saved.incidents.data.some(row=>row.id===absent._parent.id))
+ assert.deepEqual(retained.find(row=>row.kind==='incident_logs').source,{...absent.data[0],_parent:absent._parent})
+
+ await w.stop();await w.start()
+ assert.deepEqual(ok(await call('reconcile',vendor,{planId:plan.planId})).sourceIds,signed.sourceIds,'reconciliation survives restart')
+ const secondPlan=ok(await call('plan',vendor,{uploadId:await upload(vendor,raw,'harbor-lantern-opsgenie.json')}))
+ assert.equal(secondPlan.planId,plan.planId)
+ const second=ok(await call('apply',vendor,action,approval)).job
+ assert.equal(second.id,job.id)
+ assert.deepEqual(await objects(),[...before,...rows].sort((a,b)=>a.targetKind.localeCompare(b.targetKind)||a.targetId.localeCompare(b.targetId)))
+ assert.deepEqual(ok(await req('/api/state')),workspace)
+ assert.deepEqual(ok(await req('/api/paging/state')),paging)
+ assert.deepEqual(await w.outboundRequests(),outbound,'import sends no outbound requests')
+ const replaySeconds=seconds()-previewSeconds-applySeconds-reconciledSeconds
+ assert.equal((await w.request('/api/move-in/objects')).status,401)
+ const password=randomUUID()+randomUUID()
+ const viewer=ok(await req('/api/members',{name:'Harbor Lantern customer',password,role:'viewer'}),201)
+ const session=await w.request('/api/login',{name:viewer.name,password})
+ ok(session)
+ assert.equal((await w.request('/api/move-in/objects',undefined,session.cookie)).status,403)
+ assert.equal((await door.call(vendor,'reconcile',{planId:plan.planId},session.cookie)).status,403)
+ assert.ok(!JSON.stringify(ok(await w.request('/api/state',undefined,session.cookie))).includes('Réseau failover'))
+ console.log('Opsgenie account rehearsal '+JSON.stringify({counts,previewSeconds,applySeconds,reconciledSeconds,replaySeconds,spotChecks:5,duplicateRows:1,outboundRequests:0}))
+ ok(await door.undo(vendor,plan.planId));assert.deepEqual(await objects(),before)
+}
+
 // Extended existing registration: actual emitted Worker/D1, both public doors,
 // independent enumeration of every original JSON leaf (including empty lists).
 async function syntheticPagerDutyAccount({w,req,door,call,upload,ok}) {
@@ -349,7 +451,7 @@ globalThis.fetch=async(input,options={})=>{
  return Response.json(body);
 };
 `.replace('__FIXTURES__',JSON.stringify(providerFixtures))
-const w=await localWorker({RER_OWNER_CLAIM_PUBLIC_KEYS:JSON.stringify({[kid]:publicKey.export({format:'jwk'})}),RER_OWNER_CLAIM_ISSUER:issuer,RER_OWNER_CLAIM_INSTALLATION_ID:installationId,PAGERDUTY_OAUTH_CLIENT_ID:'synthetic-pagerduty-client',PAGERDUTY_OAUTH_CLIENT_SECRET:'synthetic-pagerduty-client-secret'},{fetchSource:providerFetch})
+const w=await localWorker({RER_OWNER_CLAIM_PUBLIC_KEYS:JSON.stringify({[kid]:publicKey.export({format:'jwk'})}),RER_OWNER_CLAIM_ISSUER:issuer,RER_OWNER_CLAIM_INSTALLATION_ID:installationId,PAGERDUTY_OAUTH_CLIENT_ID:'synthetic-pagerduty-client',PAGERDUTY_OAUTH_CLIENT_SECRET:'synthetic-pagerduty-client-secret'},{fetchSource:providerFetch,outboundLedger:true})
 const ok=(r,status=200)=>{assert.equal(r.status,status,JSON.stringify(r.value));return r.value}
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
 const encode=value=>Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -553,6 +655,7 @@ try {
  ok(await req('/auth/settings/imports',{enabled:true}))
  assert.equal(ok(await req('/auth/settings/imports')).enabled,true)
 
+ await syntheticOpsgenieAccount({w,req,door,call,upload,ok})
  await syntheticPagerDutyAccount({w,req,door,call,upload,ok})
 
  const member=ok(await req('/api/members',{name:'Workspace admin',password:'synthetic-import-door-password',role:'admin'}),201)

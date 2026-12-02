@@ -45,7 +45,7 @@ async function approver(db: D1Database, member: Member) {
 
 /** Read-only access to this source's retained door rows, for the review list and refusals. */
 function reader(db: D1Database, vendor: Vendor, principal: string): DoorRequest {
- return { options: { database: db, targets, destination: 'oncall', format: 'json', limits: DOOR_LIMITS, ownerPrincipalId: principal, ...importSource(vendor)! },
+ return { options: { database: db, targets, destination: 'oncall', limits: DOOR_LIMITS, ownerPrincipalId: principal, ...importSource(vendor)! },
   access: { action: 'status', installationId: IMPORT_DOOR_KEY, email: '', namespace: vendor, maxBytes: DOOR_LIMITS.maxBytes, maxChunks: 1024, maxRecords: DOOR_LIMITS.maxRecords },
   via: 'operator', authority: { sql: '0' }, epoch: 0 }
 }
@@ -54,8 +54,14 @@ async function body(request: Request): Promise<Record<string, unknown> | undefin
  try { const text = await request.clone().text(); return text.length <= 100_000 ? JSON.parse(text) : undefined } catch { return undefined }
 }
 
-function reconciliationDetails(plan: ImportPlan) {
- return {coverageWarnings:reviewCoverageWarnings(review(plan))}
+function reconciliationDetails(vendor: Vendor, plan: ImportPlan) {
+ const items = review(plan)
+ return {coverageWarnings:reviewCoverageWarnings(items), ...(vendor === 'opsgenie' ? {
+  retained: plan.entries.filter(entry => !entry.erased && entry.rejection).map(entry => ({
+   kind: entry.source.kind, sourceId: entry.source.sourceId, reason: entry.rejection!,
+   source: entry.source.payload,
+  })),
+ } : {})}
 }
 
 /** The saved file names of an earlier import, so a sentence can name it by provider and file. Null when its plan is gone or unreadable. */
@@ -132,9 +138,9 @@ export async function ownerImport(c: any): Promise<Response> {
     WHERE p.id=? AND p.installation_id=? AND p.namespace=? AND j.destination='oncall'`)
     .bind(input.planId, IMPORT_DOOR_KEY, vendor).first<{principal_id:string}>()
   : null
- const door = createImportOperatorHandler({ database: db, targets, destination: 'oncall', format: 'json', limits: DOOR_LIMITS, ownerPrincipalId: checkOwner?.principal_id ?? actor.id,
+ const door = createImportOperatorHandler({ database: db, targets, destination: 'oncall', limits: DOOR_LIMITS, ownerPrincipalId: checkOwner?.principal_id ?? actor.id,
   installationId: IMPORT_DOOR_KEY, appOrigin: runtimeBindings(c.env).AUTH_ORIGIN, ownerEmail: await approver(db, actor), namespace: vendor,
-  authorize: async () => session, reconciliationDetails, explainNativeEdit, onReconciled:clearCheckedLineage, ...source })
+  authorize: async () => session, reconciliationDetails:plan=>reconciliationDetails(vendor as Vendor,plan), explainNativeEdit, onReconciled:clearCheckedLineage, ...source })
  const send = async (sent: Request) => {
   const response = (await door(sent)) ?? answer({ error: 'not_found' }, 404)
   await attempt?.finish(response.ok)

@@ -1,6 +1,7 @@
 import { readFileSource } from '../modules/import-kit/src/readers/file'
 import type { Json, ParsedRecord } from '../modules/import-kit/src/types'
 import { pagerdutyRecords } from './pagerduty-source'
+import { checkOpsgenieOriginal, checkOpsgeniePages, opsgenieChildId, parseOpsgenieJson, validateOpsgenieIdentities } from './opsgenie-source'
 import { fail } from '../family/response-operations/domain'
 
 import {isVendor, type Vendor} from './vendor-formats'
@@ -40,8 +41,26 @@ function entries(vendor:Vendor,kind:string,body:any,pointer:string):Entry[] {
  else if(vendor==='pagerduty'&&detail[kind]&&body[detail[kind]]&&typeof body[detail[kind]]==='object')at=`${pointer}/${detail[kind]}`,items=body[detail[kind]]
  else return [{payload:body,pointer}]
  // A list of overrides does not name its schedule; the saved file carries it beside the response.
- const parent=body.scheduleId??body.schedule_id,join=(payload:any)=>kind==='overrides'&&parent!==undefined&&payload&&typeof payload==='object'&&payload.scheduleId===undefined&&payload.schedule_id===undefined?{...payload,[vendor==='opsgenie'||vendor==='jsm'?'scheduleId':'schedule_id']:parent}:payload
+ const parent=body.scheduleId??body.schedule_id
+ const join=(payload:any)=>{
+  if(!payload||typeof payload!=='object')return payload
+  if(kind==='overrides'&&parent!==undefined&&payload.scheduleId===undefined&&payload.schedule_id===undefined)
+   return {...payload,[vendor==='opsgenie'||vendor==='jsm'?'scheduleId':'schedule_id']:parent}
+  if(vendor==='opsgenie'&&['alert_attachments','incident_notes','incident_logs'].includes(kind)&&body._parent!==undefined) {
+   if(payload._parent!==undefined&&payload._parent?.id!==body._parent?.id)
+    fail(`Opsgenie ${kind} at ${pointer} has contradictory parent ids. Nothing was imported.`)
+   return {...payload,_parent:body._parent}
+  }
+  return payload
+ }
  return Array.isArray(items)?items.flatMap((payload,index)=>Array.isArray(payload)?entries(vendor,kind,payload,`${at}/${index}`):[{payload:join(payload),pointer:`${at}/${index}`}]):[{payload:join(items),pointer:at}]
+}
+
+export function readOpsgenieRecords(raw: string, name: string): ParsedRecord[] {
+ const value = parseOpsgenieJson(raw, name)
+ const records = savedExportRecords('opsgenie', value)
+ checkOpsgenieOriginal(value, name)
+ return records
 }
 
 export async function fileSource(vendor:Vendor,raw:string,filename?:unknown) {
@@ -51,13 +70,15 @@ export async function fileSource(vendor:Vendor,raw:string,filename?:unknown) {
  // reader deliberately replaces parser exceptions with a safe diagnostic.
  const size=new TextEncoder().encode(raw).byteLength
  if(size>512*1024)fail(`The saved export is ${size} bytes, above the 524288-byte (512 KiB) limit; narrow the export and preview again. Nothing was imported or truncated.`,413)
- let parsed:unknown;try{parsed=JSON.parse(raw)}catch{fail('Malformed JSON in the saved export; save a complete JSON response without edits or truncation and preview again. Nothing was imported.')}
- if(parsed&&typeof parsed==='object')refuseCredentials(parsed,'')
- // Run the seed validation outside the kit's safe parser-error wrapper, so the owner gets the exact cause.
- savedExportRecords(vendor,parsed as Json)
- return readFileSource({namespace:vendor,name:typeof filename==='string'?filename:`${vendor}-export.json`,bytes:new TextEncoder().encode(raw),format:'json',parse(value:Json){
-  return savedExportRecords(vendor,value)
- }},{maxBytes:512*1024,maxRecordBytes:512*1024,maxRecords:500})
+ const name=typeof filename==='string'?filename:`${vendor}-export.json`
+ let records:ParsedRecord[]
+ if(vendor==='opsgenie')records=readOpsgenieRecords(raw,name)
+ else {
+  let parsed:Json;try{parsed=JSON.parse(raw)}catch{fail('Malformed JSON in the saved export; save a complete JSON response without edits or truncation and preview again. Nothing was imported.')}
+  // Run seed validation outside the kit's safe parser-error wrapper so the owner gets the exact cause.
+  records=savedExportRecords(vendor,parsed)
+ }
+ return readFileSource({namespace:vendor,name,bytes:new TextEncoder().encode(raw),format:'json',parse:()=>records},{maxBytes:512*1024,maxRecordBytes:512*1024,maxRecords:500})
 }
 
 /** Both the saved-file UI and Business use the same parser and credential rules. */
@@ -72,11 +93,26 @@ export function savedExportRecords(vendor:Vendor,value:Json):ParsedRecord[] {
   for(const [kind,response] of Object.entries(value).filter(([kind])=>vendor!=='pagerduty'||kind!=='_bindings'))
    for(const {payload,pointer} of entries(vendor,kind,response,`/${escape(kind)}`)) {
     const index=count.get(kind)??0;count.set(kind,index+1)
-    records.push({kind,sourceId:String(payload?.id??payload?.accountId??payload?.alias??payload?.username??payload?.slug??payload?._parent?.id??(kind==='event_orchestrations'?payload?.parent?.id:undefined)??`${kind}-${index}`),payload,pointer})
+    const sourceId=String(payload?.id??payload?.accountId??payload?.alias??payload?.username??payload?.slug??payload?._parent?.id??(kind==='event_orchestrations'?payload?.parent?.id:undefined)??`${kind}-${index}`)
+    records.push({kind,sourceId:vendor==='opsgenie'?opsgenieChildId(kind,payload,sourceId,pointer):sourceId,payload,pointer})
    }
+  if(vendor==='opsgenie') {
+   checkOpsgeniePages(value)
+   const memberships=records.filter(row=>row.kind==='teams').flatMap(row=>{
+    const members=(row.payload as any)?.members
+    if(members===undefined)return []
+    if(!Array.isArray(members))fail(`Opsgenie team at ${row.pointer} has an invalid members list. Nothing was imported.`)
+    return members.map((member,index)=>{
+     const pointer=`${row.pointer}/members/${index}`,id=member?.user?.id??member?.user?.username
+     if(typeof id!=='string'||!id.trim())fail(`Opsgenie team member at ${pointer} needs its original user id or username. Nothing was imported.`)
+     return {kind:'team_members',sourceId:JSON.stringify([row.sourceId,id]),payload:{...member,_parent:{id:row.sourceId}},pointer}
+    })
+   })
+   records.push(...memberships)
+  }
   if(!records.length)throw Error('The export bundle is empty')
   if(vendor==='opsgenie') {
-   if(records.some(row=>Object.hasOwn(row.payload as object,'_emailActions')))fail('Reserved email action binding; save the original integration and action responses instead')
+   if(records.some(row=>row.payload&&typeof row.payload==='object'&&Object.hasOwn(row.payload,'_emailActions')))fail('Reserved email action binding; save the original integration and action responses instead')
    const actions=records.filter(row=>row.kind==='integration_actions')
    const seen=new Set<string>()
    for(const row of actions) {
@@ -86,6 +122,7 @@ export function savedExportRecords(vendor:Vendor,value:Json):ParsedRecord[] {
     seen.add(String(parent))
     integration.payload={...(integration.payload as any),_emailActions:row.payload}
    }
+   validateOpsgenieIdentities(records)
   }
   const result=vendor==='pagerduty'?pagerdutyRecords(records,(value as any)._bindings,value):records
   if(result.length>500)fail(`The saved export holds ${result.length} records, above the 500-record limit (including embedded integrations); narrow the export and preview again. Nothing was imported or truncated.`,413)

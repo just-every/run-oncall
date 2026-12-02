@@ -97,6 +97,17 @@ function fieldDecisions(record:MappingRecord,result:MappingResult,emails:Map<str
  })
 }
 export function mapping(vendor:Vendor,source:{records:MappingRecord[]},now:number):ImportMapping {
+ // Base counts identical repeats, but dependent records (e.g. overrides)
+ // must see each source identity once to avoid publishing it twice.
+ if(vendor==='opsgenie') {
+  const seen=new Set<string>()
+  source={records:source.records.filter(row=>{
+   const key=JSON.stringify([row.kind,row.sourceId])
+   if(seen.has(key))return false
+   seen.add(key)
+   return true
+  })}
+ }
  source={records:source.records.map(row=>({...row,payload:payload(vendor,row.kind,row.payload)}))}
  const emails=new Map<string,string>()
  for(const row of source.records.filter(r=>r.kind==='users')) {
@@ -162,8 +173,19 @@ export function mapping(vendor:Vendor,source:{records:MappingRecord[]},now:numbe
    if(record.kind==='users') {
     const email=mailbox(value.email??value.username)
     const result=effect('user',email,{id:email,name:value.fullName??value.name??email,email,sourceId:record.sourceId,...(vendor==='pagerduty'?{contacts:pagerdutyContacts(value).contacts}:['splunk','jsm','betterstack'].includes(vendor)?{contacts:importedContacts(value)}:{})})
-    result.unmapped=Object.keys(value).filter(k=>!['id','email','username','name','fullName'].includes(k)).flatMap(field=>Array.isArray(value[field])?value[field].map((rule:any,i:number)=>({field:field+'.'+i,reason:`User ${label} rule ${rule.name??rule.id??i}: retained only; no delivery or access is activated`})): [{field,reason:`User ${label}: profile/contact/notification rule is retained only; no delivery or access is activated`}])
+    const represented=['id','email','username','name','fullName']
+    if(vendor==='opsgenie') {
+     const profile=Object.fromEntries(['blocked','verified','role','timeZone','locale','createdAt']
+      .filter(field=>value[field]!==undefined).map(field=>[field,value[field]]))
+     // These describe the incumbent account, never an Oncall authentication
+     // decision. The kit disallows active flags on effects.
+     const {verified,...fields}=profile
+     Object.assign(result.effects[0].value as object,{opsgenieProfile:{...fields,...typeof verified==='boolean'?{emailVerification:verified?'verified':'unverified'}:{}}})
+     represented.push(...Object.keys(fields),...(typeof verified==='boolean'?['verified']:[]))
+    }
+    result.unmapped=Object.keys(value).filter(k=>!represented.includes(k)).flatMap(field=>Array.isArray(value[field])?value[field].map((rule:any,i:number)=>({field:field+'.'+i,reason:`User ${label} rule ${rule.name??rule.id??i}: retained only; no delivery or access is activated`})): [{field,reason:`User ${label}: profile/contact/notification rule is retained only; no delivery or access is activated`}])
     if(['splunk','jsm','betterstack'].includes(vendor))for(const contact of importedContacts(value))result.unmapped!.push({field:'phone_numbers',reason:`Contact ${contact.number}: E.164 retained, unverified; number is unlisted for paging until a maintained country list and verification establish coverage; does not meet two-route coverage. No paging route is created.`})
+    if(vendor==='opsgenie')result.unmapped!.push({field:'workspace membership',reason:'The Opsgenie person is available as a paused profile. The export does not grant an active Oncall workspace membership, sign-in or paging.'})
     if(vendor==='pagerduty')result.unmapped!.push(...pagerdutyContacts(value).unmapped)
     return result
    }
@@ -217,6 +239,19 @@ export function mapping(vendor:Vendor,source:{records:MappingRecord[]},now:numbe
     const result=effect('policy',`${vendor}:${record.sourceId}`,{name:label,steps:normalized,sourceId:record.sourceId,...(vendor==='pagerduty'?{serviceSources:source.records.filter(row=>row.kind==='services'&&String((row.payload as any).escalation_policy?.id)===record.sourceId).map(row=>({namespace:vendor,sourceId:row.sourceId,name:(row.payload as any).name??row.sourceId,policyId:`${vendor}:${record.sourceId}`}))}:{})})
     result.unmapped=[...differences,...Object.keys(value).filter(k=>!['id','name','rules','escalation_rules','num_loops','repeat','repeatEnabled'].includes(k)).map(field=>({field,reason:`Policy ${label}: metadata is retained only, not an active rule`}))]
     return result
+   }
+   if(vendor==='opsgenie') {
+    const why:Record<string,string>={
+     teams:'team role and membership are retained without granting workspace or team access',
+     team_members:'team membership is retained as source evidence; no Oncall team permission is granted',
+     services:'service ownership and settings need a native Oncall service binding',
+     alerts:'Opsgenie alert history does not create a live Oncall alert or start paging',
+     incidents:'Opsgenie incident history does not create a live Oncall incident or customer update',
+     incident_logs:'incident log events, including deletion, stay in the journal without reconstructing missing incident records',
+     incident_notes:'original text, author and timestamp stay in the journal; there is no native imported timeline entry',
+     alert_attachments:'the list response contains attachment metadata only; no binary file was supplied or downloaded',
+    }
+    if(why[record.kind])return {effects:[],rejection:`${record.kind} ${label} (${record.sourceId}): ${why[record.kind]}. Original retained in the journal.`}
    }
    if(vendor==='pagerduty'){const evidence=pagerdutyEvidence(record.kind,record.sourceId,value);if(evidence)return evidence}
    return {effects:[],rejection:`${record.kind} ${label}: unsupported object; original retained in the provenance journal for resolution (teams, services, finite calendar events, historical incidents/timelines, repeat settings, routes and rules are not activated)`}
