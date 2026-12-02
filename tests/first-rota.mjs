@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
-import { admit } from '../src/family/response-operations/domain.ts';
-import { markOnCallStart, startOnCall } from '../src/family/response-operations/on-call-notifications/model.ts';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { applyFirstRota } from '../src/first-run/rota.ts';
 import { automationRuntime } from './worker.mjs';
 
@@ -69,22 +67,23 @@ try {
   const lobby = await fetch(w.origin);
   assert.equal(lobby.status, 200);
   assert.doesNotMatch(await lobby.text(), /Lina Park|Noor Bell|Eli Reed|noor@example.com/);
-  const archive = (await request('/api/paging/archive')).value;
   const preferences = (await rows('oc_schedule_records', 'data')).map(row => JSON.parse(row.data));
   assert.equal(preferences.length, 2, 'only people with known mailboxes get contact rules');
-  state.scheduleRecords = preferences;
-  const at = new Date();
-  admit(state, {source: 'local-check', eventId: 'first', intent: 'trigger', key: 'first-alert', generation: '1',
-    service: rota.service.id, environment: state.services[0].environment, title: 'Coverage check',
-    severity: 'critical', observedAt: at.toISOString(), evidence: ''}, at.toISOString());
-  const [alert] = state.alerts;
-  markOnCallStart(state, alert);
-  startOnCall(state, archive.policies, archive.schedules, at.getTime(), {email: false, text: false});
+  const key = randomBytes(32).toString('hex');
+  const source = await request('/api/intake/sources', {id: 'first-monitor', name: 'First monitor',
+    provider: 'pagerduty', service: rota.service.id, key, revision: 0});
+  assert.equal(source.status, 201);
+  const intake = await w.request('/v2/enqueue', {routing_key: key, event_action: 'trigger', dedup_key: 'first-alert',
+    payload: {summary: 'Coverage check', source: 'first-monitor', severity: 'critical'}});
+  assert.equal(intake.status, 202);
+  const [alert] = (await request('/api/state')).value.alerts;
+  assert.equal(alert.owner, rota.now.primary.id);
   const [firstPage] = alert.onCall.records;
   assert.equal(firstPage.member, rota.now.primary.id);
   assert.equal(firstPage.contact.address, email);
   assert.equal(firstPage.sender, 'none');
   assert.equal(firstPage.outcome, 'Notification recorded');
+  assert.deepEqual(await w.outboundRequests(), []);
   const seeded = await snapshot();
   await apply();
   assert.deepEqual(await snapshot(), seeded);

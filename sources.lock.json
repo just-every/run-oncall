@@ -6868,7 +6868,7 @@
       "executable": false
     },
     "tests/first-rota.mjs": {
-      "sha256": "4661ab8f3a0123ae604893ffb8bbe3fd1c76e56c6c8a7fc9068fea319bbfc114",
+      "sha256": "6d614469801f44786160ef99ead67181606934680f7b076edd400de2f6303bd3",
       "executable": false
     },
     "tests/fixture-database.mjs": {
