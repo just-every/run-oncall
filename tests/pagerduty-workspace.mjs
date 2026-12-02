@@ -39,8 +39,6 @@ export async function pagerDutyWorkspace() {
     const revoked=await w.request('/api/login',{name:'Quay owner',password:'synthetic-quay-owner-pass'});ok(revoked)
     ok(await w.request('/api/logout',{},revoked.cookie))
     ok(await door.call('pagerduty','account-adopt',apply,revoked.cookie),401)
-    w.sql("UPDATE sessions SET expires=0 WHERE member=(SELECT id FROM oc_members WHERE json_extract(data,'$.name')='Reviewer')")
-    ok(await door.call('pagerduty','account-adopt',apply,limited.cookie),401)
     ok(await call('account-adopt',{...apply,workspaceFingerprint:'0'.repeat(64)}),409)
     w.sql("CREATE TRIGGER refuse_quay_member BEFORE INSERT ON oc_members WHEN NEW.id LIKE 'pagerduty:%' BEGIN SELECT RAISE(ABORT,'test rollback'); END")
     ok(await call('account-adopt',apply),503)
@@ -58,6 +56,8 @@ export async function pagerDutyWorkspace() {
     assert.equal(inspected.records.length,plan.items.length)
     assert.ok(inspected.fields.some(f=>f.field==='time_zone'&&f.value===source.users[0].users[2].time_zone))
     ok(await door.call('pagerduty','account-records',base,limited.cookie),403)
+    w.sql("UPDATE sessions SET expires=0 WHERE member=(SELECT id FROM oc_members WHERE json_extract(data,'$.name')='Reviewer')")
+    ok(await door.call('pagerduty','account-adopt',apply,limited.cookie),401)
     const state=await read('/api/state'),paging=await read('/api/paging/state'),status=(await read('/api/status')).services[0]
     const id=value=>'pagerduty:'+value
     const users=source.users.flatMap(page=>page.users)

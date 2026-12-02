@@ -7204,7 +7204,7 @@
       "executable": false
     },
     "tests/pagerduty-workspace.mjs": {
-      "sha256": "5c2efe99afc039837f4cbac5d2bc3a5e0c6e4d031fed3b0f5a9ae8ca25e4e113",
+      "sha256": "e2874588e548a7f0ccf28e1048339e22f71cc45469c4993171ca544ea4b5d08e",
       "executable": false
     },
     "tests/paging-response-flow.mjs": {
