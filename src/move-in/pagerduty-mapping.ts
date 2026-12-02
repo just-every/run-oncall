@@ -27,6 +27,11 @@ export function pagerdutyContacts(user:any) {
 /** Account objects remain individually accounted source evidence, never new native kinds. */
 export function pagerdutyEvidence(kind:string,id:string,value:any):MappingResult|undefined {
  const label=value?.name??value?.title??value?.summary??value?.description??id
+ if(kind==='scim_users')return {effects:[],unmapped:[{field:kind,reason:'The saved account keeps the SCIM activity flag. It matches a REST profile only on a unique canonical address. SCIM roles and credentials grant no access.'}]}
+ if(kind==='log_entries')return {effects:[],rejection:`Timeline entry ${id}: retained with its saved incident and author. Historical activity is outside the live incident timeline. Link and image references do not transfer bytes or access.`}
+ if(kind==='subscribers'||kind==='incident_subscribers')return {effects:[],rejection:`Subscription ${id}: retained with its saved incident or business service. This record has no native delivery route.`}
+ if(kind==='team_members')return {effects:[],rejection:`Team member ${id}: retained with the source team and role. Workspace team access is outside this import.`}
+ if(kind==='status_update_notification_rules')return {effects:[],rejection:`Status update notification rule ${id}: retained with the source person and contact reference. This rule has no native delivery route.`}
  if(kind==='services') {
   const fields=['alert_grouping_parameters','support_hours','incident_urgency_rule','auto_resolve_timeout','acknowledgement_timeout','escalation_policy','teams']
   return {effects:[],unmapped:[{field:'service',reason:`Service ${label}: retained source evidence only. No native service is created; schedule adoption still requires an explicit service choice.`},

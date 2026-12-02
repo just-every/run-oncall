@@ -44,3 +44,10 @@
 
 .move-in-workspace .shared-rota-services label {display:flex; align-items:center; gap:10px; min-height:44px;}
 .move-in-workspace .shared-rota-services input {width:20px; height:20px; accent-color:var(--oc-ink);}
+
+.move-in-saved-fields {
+  max-height: 30rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

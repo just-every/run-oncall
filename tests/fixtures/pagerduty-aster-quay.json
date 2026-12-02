@@ -1,0 +1,5136 @@
+{
+ "users": [
+  {
+   "users": [
+    {
+     "id": "PUS0000",
+     "type": "user",
+     "name": "Élodie Vale",
+     "email": "crew01@example.com",
+     "role": "admin",
+     "invitation_sent": false,
+     "time_zone": "UTC",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0000"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0000"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0000"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0000"
+      }
+     ]
+    },
+    {
+     "id": "PUS0001",
+     "type": "user",
+     "name": "Élodie Vale",
+     "email": "crew02@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Tokyo",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0001"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0001"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0001"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0001"
+      }
+     ]
+    },
+    {
+     "id": "PUS0002",
+     "type": "user",
+     "name": "Samir Vale",
+     "email": "crew03@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "America/New_York",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0002"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0002"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0002"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0002"
+      }
+     ]
+    },
+    {
+     "id": "PUS0003",
+     "type": "user",
+     "name": "Nóra Vale",
+     "email": "crew04@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Kolkata",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0003"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0003"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0003"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0003"
+      }
+     ]
+    },
+    {
+     "id": "PUS0004",
+     "type": "user",
+     "name": "Zuri Vale",
+     "email": "crew05@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "UTC",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0000"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0004"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0004"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0004"
+      }
+     ]
+    },
+    {
+     "id": "PUS0005",
+     "type": "user",
+     "name": "Maël Vale",
+     "email": "crew06@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Tokyo",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0001"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0005"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0005"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0005"
+      }
+     ]
+    },
+    {
+     "id": "PUS0006",
+     "type": "user",
+     "name": "Élodie Ibara",
+     "email": "crew07@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "America/New_York",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0002"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0006"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0006"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0006"
+      }
+     ]
+    },
+    {
+     "id": "PUS0007",
+     "type": "user",
+     "name": "Kei Ibara",
+     "email": "crew08@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Kolkata",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0003"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0007"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0007"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0007"
+      }
+     ]
+    },
+    {
+     "id": "PUS0008",
+     "type": "user",
+     "name": "Samir Ibara",
+     "email": "crew09@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "UTC",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0000"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0008"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0008"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0008"
+      }
+     ]
+    },
+    {
+     "id": "PUS0009",
+     "type": "user",
+     "name": "Nóra Ibara",
+     "email": "crew10@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Tokyo",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0001"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0009"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0009"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0009"
+      }
+     ]
+    },
+    {
+     "id": "PUS0010",
+     "type": "user",
+     "name": "Zuri Ibara",
+     "email": "crew11@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "America/New_York",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0002"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0010"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0010"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0010"
+      }
+     ]
+    },
+    {
+     "id": "PUS0011",
+     "type": "user",
+     "name": "Maël Ibara",
+     "email": "crew12@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Kolkata",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0003"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0011"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0011"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0011"
+      }
+     ]
+    },
+    {
+     "id": "PUS0012",
+     "type": "user",
+     "name": "Élodie Quill",
+     "email": "crew13@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "UTC",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0000"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0012"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0012"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0012"
+      }
+     ]
+    },
+    {
+     "id": "PUS0013",
+     "type": "user",
+     "name": "Kei Quill",
+     "email": "crew14@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Tokyo",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0001"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0013"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0013"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0013"
+      }
+     ]
+    },
+    {
+     "id": "PUS0014",
+     "type": "user",
+     "name": "Samir Quill",
+     "email": "crew15@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "America/New_York",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0002"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0014"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0014"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0014"
+      }
+     ]
+    },
+    {
+     "id": "PUS0015",
+     "type": "user",
+     "name": "Nóra Quill",
+     "email": "crew16@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Kolkata",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0003"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0015"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0015"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0015"
+      }
+     ]
+    },
+    {
+     "id": "PUS0016",
+     "type": "user",
+     "name": "Zuri Quill",
+     "email": "crew17@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "UTC",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0000"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0016"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0016"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0016"
+      }
+     ]
+    },
+    {
+     "id": "PUS0017",
+     "type": "user",
+     "name": "Maël Quill",
+     "email": "crew18@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Tokyo",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0001"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0017"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0017"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0017"
+      }
+     ]
+    },
+    {
+     "id": "PUS0018",
+     "type": "user",
+     "name": "Élodie Solis",
+     "email": "crew19@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "America/New_York",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0002"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0018"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0018"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0018"
+      }
+     ]
+    },
+    {
+     "id": "PUS0019",
+     "type": "user",
+     "name": "Kei Solis",
+     "email": "crew20@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Kolkata",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0003"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0019"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0019"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0019"
+      }
+     ]
+    },
+    {
+     "id": "PUS0020",
+     "type": "user",
+     "name": "Samir Solis",
+     "email": "crew21@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "UTC",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0000"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0020"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0020"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0020"
+      }
+     ]
+    },
+    {
+     "id": "PUS0021",
+     "type": "user",
+     "name": "Nóra Solis",
+     "email": "crew22@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Tokyo",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0001"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0021"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0021"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0021"
+      }
+     ]
+    },
+    {
+     "id": "PUS0022",
+     "type": "user",
+     "name": "Zuri Solis",
+     "email": "crew23@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "America/New_York",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0002"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0022"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0022"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0022"
+      }
+     ]
+    },
+    {
+     "id": "PUS0023",
+     "type": "user",
+     "name": "Maël Solis",
+     "email": "crew24@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Kolkata",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0003"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0023"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0023"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0023"
+      }
+     ]
+    },
+    {
+     "id": "PUS0024",
+     "type": "user",
+     "name": "Élodie Neri",
+     "email": "crew25@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "UTC",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0000"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0024"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0024"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0024"
+      }
+     ]
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": true,
+   "total": 36
+  },
+  {
+   "users": [
+    {
+     "id": "PUS0025",
+     "type": "user",
+     "name": "Kei Neri",
+     "email": "crew26@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Tokyo",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0001"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0025"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0025"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0025"
+      }
+     ]
+    },
+    {
+     "id": "PUS0026",
+     "type": "user",
+     "name": "Samir Neri",
+     "email": "crew27@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "America/New_York",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0002"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0026"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0026"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0026"
+      }
+     ]
+    },
+    {
+     "id": "PUS0027",
+     "type": "user",
+     "name": "Nóra Neri",
+     "email": "crew28@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Kolkata",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0003"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0027"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0027"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0027"
+      }
+     ]
+    },
+    {
+     "id": "PUS0028",
+     "type": "user",
+     "name": "Zuri Neri",
+     "email": "crew29@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "UTC",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0000"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0028"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0028"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0028"
+      }
+     ]
+    },
+    {
+     "id": "PUS0029",
+     "type": "user",
+     "name": "Maël Neri",
+     "email": "crew30@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Tokyo",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0001"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0029"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0029"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0029"
+      }
+     ]
+    },
+    {
+     "id": "PUS0030",
+     "type": "user",
+     "name": "Élodie Sen",
+     "email": "crew31@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "America/New_York",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0002"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0030"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0030"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0030"
+      }
+     ]
+    },
+    {
+     "id": "PUS0031",
+     "type": "user",
+     "name": "Kei Sen",
+     "email": "crew32@example.com",
+     "role": "observer",
+     "invitation_sent": false,
+     "time_zone": "Asia/Kolkata",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0003"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0031"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0031"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0031"
+      }
+     ]
+    },
+    {
+     "id": "PUS0032",
+     "type": "user",
+     "name": "Samir Sen",
+     "email": "crew33@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "UTC",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0000"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0032"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0032"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0032"
+      }
+     ]
+    },
+    {
+     "id": "PUS0033",
+     "type": "user",
+     "name": "Nóra Sen",
+     "email": "crew34@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Tokyo",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0001"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0033"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0033"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0033"
+      }
+     ]
+    },
+    {
+     "id": "PUS0034",
+     "type": "user",
+     "name": "Zuri Sen",
+     "email": "crew35@example.com",
+     "role": "user",
+     "invitation_sent": true,
+     "time_zone": "America/New_York",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0002"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0034"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0034"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0034"
+      }
+     ]
+    },
+    {
+     "id": "PUS0035",
+     "type": "user",
+     "name": "Maël Sen",
+     "email": "crew36@example.com",
+     "role": "user",
+     "invitation_sent": false,
+     "time_zone": "Asia/Kolkata",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0003"
+      }
+     ],
+     "contact_methods": [
+      {
+       "type": "email_contact_method_reference",
+       "id": "PCE0035"
+      },
+      {
+       "type": "sms_contact_method_reference",
+       "id": "PCS0035"
+      }
+     ],
+     "notification_rules": [
+      {
+       "type": "assignment_notification_rule_reference",
+       "id": "PNR0035"
+      }
+     ]
+    }
+   ],
+   "limit": 25,
+   "offset": 25,
+   "more": false,
+   "total": 36
+  }
+ ],
+ "teams": [
+  {
+   "teams": [
+    {
+     "id": "PTM0000",
+     "type": "team",
+     "default_role": "manager",
+     "name": "Ferry Operations",
+     "description": "Ferry Operations at Aster Quay."
+    },
+    {
+     "id": "PTM0001",
+     "type": "team",
+     "default_role": "manager",
+     "name": "Marché Systems",
+     "description": "Marché Systems at Aster Quay."
+    },
+    {
+     "id": "PTM0002",
+     "type": "team",
+     "default_role": "manager",
+     "name": "Harbour Data",
+     "description": "Harbour Data at Aster Quay."
+    },
+    {
+     "id": "PTM0003",
+     "type": "team",
+     "default_role": "manager",
+     "name": "Quartz Infrastructure",
+     "description": "Quartz Infrastructure at Aster Quay."
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 4
+  }
+ ],
+ "contact_methods": [
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0000",
+     "label": "Work",
+     "address": "crew01@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0000",
+     "label": "Duty mobile",
+     "address": "2025550100",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0001",
+     "label": "Work",
+     "address": "crew02@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0001",
+     "label": "Duty mobile",
+     "address": "2025550101",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0002",
+     "label": "Work",
+     "address": "crew03@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0002",
+     "label": "Duty mobile",
+     "address": "2025550102",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0003",
+     "label": "Work",
+     "address": "crew04@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0003",
+     "label": "Duty mobile",
+     "address": "2025550103",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0004",
+     "label": "Work",
+     "address": "crew05@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0004",
+     "label": "Duty mobile",
+     "address": "2025550104",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0005",
+     "label": "Work",
+     "address": "crew06@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0005",
+     "label": "Duty mobile",
+     "address": "2025550105",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0006",
+     "label": "Work",
+     "address": "crew07@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0006",
+     "label": "Duty mobile",
+     "address": "2025550106",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0007",
+     "label": "Work",
+     "address": "crew08@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0007",
+     "label": "Duty mobile",
+     "address": "2025550107",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0008",
+     "label": "Work",
+     "address": "crew09@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0008",
+     "label": "Duty mobile",
+     "address": "2025550108",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0009",
+     "label": "Work",
+     "address": "crew10@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0009",
+     "label": "Duty mobile",
+     "address": "2025550109",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0010",
+     "label": "Work",
+     "address": "crew11@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0010",
+     "label": "Duty mobile",
+     "address": "2025550110",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0011",
+     "label": "Work",
+     "address": "crew12@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0011",
+     "label": "Duty mobile",
+     "address": "2025550111",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0012",
+     "label": "Work",
+     "address": "crew13@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0012",
+     "label": "Duty mobile",
+     "address": "2025550112",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0013",
+     "label": "Work",
+     "address": "crew14@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0013",
+     "label": "Duty mobile",
+     "address": "2025550113",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0014",
+     "label": "Work",
+     "address": "crew15@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0014",
+     "label": "Duty mobile",
+     "address": "2025550114",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0015",
+     "label": "Work",
+     "address": "crew16@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0015",
+     "label": "Duty mobile",
+     "address": "2025550115",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0016",
+     "label": "Work",
+     "address": "crew17@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0016",
+     "label": "Duty mobile",
+     "address": "2025550116",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0017",
+     "label": "Work",
+     "address": "crew18@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0017",
+     "label": "Duty mobile",
+     "address": "2025550117",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0018",
+     "label": "Work",
+     "address": "crew19@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0018",
+     "label": "Duty mobile",
+     "address": "2025550118",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0019",
+     "label": "Work",
+     "address": "crew20@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0019",
+     "label": "Duty mobile",
+     "address": "2025550119",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0020",
+     "label": "Work",
+     "address": "crew21@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0020",
+     "label": "Duty mobile",
+     "address": "2025550120",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0021",
+     "label": "Work",
+     "address": "crew22@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0021",
+     "label": "Duty mobile",
+     "address": "2025550121",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0022",
+     "label": "Work",
+     "address": "crew23@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0022",
+     "label": "Duty mobile",
+     "address": "2025550122",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0023",
+     "label": "Work",
+     "address": "crew24@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0023",
+     "label": "Duty mobile",
+     "address": "2025550123",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0024",
+     "label": "Work",
+     "address": "crew25@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0024",
+     "label": "Duty mobile",
+     "address": "2025550124",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0025",
+     "label": "Work",
+     "address": "crew26@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0025",
+     "label": "Duty mobile",
+     "address": "2025550125",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0026",
+     "label": "Work",
+     "address": "crew27@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0026",
+     "label": "Duty mobile",
+     "address": "2025550126",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0027",
+     "label": "Work",
+     "address": "crew28@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0027",
+     "label": "Duty mobile",
+     "address": "2025550127",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0028",
+     "label": "Work",
+     "address": "crew29@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0028",
+     "label": "Duty mobile",
+     "address": "2025550128",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0029",
+     "label": "Work",
+     "address": "crew30@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0029",
+     "label": "Duty mobile",
+     "address": "2025550129",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0030",
+     "label": "Work",
+     "address": "crew31@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0030",
+     "label": "Duty mobile",
+     "address": "2025550130",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0031",
+     "label": "Work",
+     "address": "crew32@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0031",
+     "label": "Duty mobile",
+     "address": "2025550131",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0032",
+     "label": "Work",
+     "address": "crew33@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0032",
+     "label": "Duty mobile",
+     "address": "2025550132",
+     "country_code": 1,
+     "enabled": false,
+     "blacklisted": true
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0033",
+     "label": "Work",
+     "address": "crew34@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0033",
+     "label": "Duty mobile",
+     "address": "2025550133",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0034",
+     "label": "Work",
+     "address": "crew35@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0034",
+     "label": "Duty mobile",
+     "address": "2025550134",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  },
+  {
+   "contact_methods": [
+    {
+     "type": "email_contact_method",
+     "id": "PCE0035",
+     "label": "Work",
+     "address": "crew36@example.com",
+     "enabled": true
+    },
+    {
+     "type": "sms_contact_method",
+     "id": "PCS0035",
+     "label": "Duty mobile",
+     "address": "2025550135",
+     "country_code": 1,
+     "enabled": true,
+     "blacklisted": false
+    }
+   ]
+  }
+ ],
+ "notification_rules": [
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0000",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0000"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 0
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0001",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0001"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 5
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0002",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0002"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 10
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0003",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0003"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 15
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0004",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0004"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 0
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0005",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0005"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 5
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0006",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0006"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 10
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0007",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0007"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 15
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0008",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0008"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 0
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0009",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0009"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 5
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0010",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0010"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 10
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0011",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0011"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 15
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0012",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0012"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 0
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0013",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0013"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 5
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0014",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0014"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 10
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0015",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0015"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 15
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0016",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0016"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 0
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0017",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0017"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 5
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0018",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0018"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 10
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0019",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0019"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 15
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0020",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0020"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 0
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0021",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0021"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 5
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0022",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0022"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 10
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0023",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0023"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 15
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0024",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0024"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 0
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0025",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0025"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 5
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0026",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0026"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 10
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0027",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0027"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 15
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0028",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0028"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 0
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0029",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0029"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 5
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0030",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0030"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 10
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0031",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0031"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 15
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0032",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0032"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 0
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0033",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0033"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 5
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0034",
+     "contact_method": {
+      "type": "email_contact_method_reference",
+      "id": "PCE0034"
+     },
+     "urgency": "high",
+     "start_delay_in_minutes": 10
+    }
+   ]
+  },
+  {
+   "notification_rules": [
+    {
+     "type": "assignment_notification_rule",
+     "id": "PNR0035",
+     "contact_method": {
+      "type": "sms_contact_method_reference",
+      "id": "PCS0035"
+     },
+     "urgency": "low",
+     "start_delay_in_minutes": 15
+    }
+   ]
+  }
+ ],
+ "audit_records": [
+  {
+   "records": [
+    {
+     "id": "AQREM01",
+     "execution_time": "2026-12-01T12:00:00.000Z",
+     "action": "delete",
+     "root_resource": {
+      "type": "user_reference",
+      "id": "PUS0035"
+     },
+     "method": {
+      "type": "identity_provider"
+     }
+    }
+   ],
+   "limit": 10,
+   "next_cursor": null
+  }
+ ],
+ "schedules": [
+  {
+   "schedule": {
+    "id": "PRT0000",
+    "type": "schedule",
+    "name": "Ferry Operations rota",
+    "time_zone": "UTC",
+    "schedule_layers": [
+     {
+      "id": "PLY0000",
+      "name": "Primary rotation",
+      "start": "2026-11-01T00:00:00Z",
+      "end": null,
+      "rotation_virtual_start": "2026-11-01T00:00:00Z",
+      "rotation_turn_length_seconds": 604800,
+      "users": [
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0002"
+        }
+       },
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0006"
+        }
+       },
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0010"
+        }
+       }
+      ],
+      "restrictions": []
+     },
+     {
+      "id": "PLY0001",
+      "name": "Local daytime",
+      "start": "2026-11-01T00:00:00Z",
+      "end": null,
+      "rotation_virtual_start": "2026-11-01T00:00:00Z",
+      "rotation_turn_length_seconds": 86400,
+      "users": [
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0014"
+        }
+       },
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0018"
+        }
+       }
+      ],
+      "restrictions": [
+       {
+        "type": "weekly_restriction",
+        "start_day_of_week": 1,
+        "start_time_of_day": "09:00:00",
+        "duration_seconds": 28800
+       }
+      ]
+     }
+    ],
+    "final_schedule": {
+     "name": "Final Schedule",
+     "rendered_schedule_entries": [
+      {
+       "start": "2026-11-01T00:00:00Z",
+       "end": "2026-11-02T09:00:00Z",
+       "user": {
+        "type": "user_reference",
+        "id": "PUS0002"
+       }
+      },
+      {
+       "start": "2026-11-02T09:00:00Z",
+       "end": "2026-11-02T17:00:00Z",
+       "user": {
+        "type": "user_reference",
+        "id": "PUS0018"
+       }
+      },
+      {
+       "start": "2026-11-02T17:00:00Z",
+       "end": "2026-11-08T00:00:00Z",
+       "user": {
+        "type": "user_reference",
+        "id": "PUS0002"
+       }
+      },
+      {
+       "start": "2026-11-08T00:00:00Z",
+       "end": "2026-11-09T00:00:00Z",
+       "user": {
+        "type": "user_reference",
+        "id": "PUS0006"
+       }
+      }
+     ],
+     "rendered_coverage_percentage": 100
+    }
+   }
+  },
+  {
+   "schedule": {
+    "id": "PRT0001",
+    "type": "schedule",
+    "name": "Marché Systems rota",
+    "time_zone": "Asia/Tokyo",
+    "schedule_layers": [
+     {
+      "id": "PLY0002",
+      "name": "Primary rotation",
+      "start": "2026-11-01T00:00:00Z",
+      "end": null,
+      "rotation_virtual_start": "2026-11-01T00:00:00Z",
+      "rotation_turn_length_seconds": 604800,
+      "users": [
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0003"
+        }
+       },
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0007"
+        }
+       },
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0011"
+        }
+       }
+      ],
+      "restrictions": []
+     },
+     {
+      "id": "PLY0003",
+      "name": "Local daytime",
+      "start": "2026-11-01T00:00:00Z",
+      "end": null,
+      "rotation_virtual_start": "2026-11-01T00:00:00Z",
+      "rotation_turn_length_seconds": 86400,
+      "users": [
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0015"
+        }
+       },
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0019"
+        }
+       }
+      ],
+      "restrictions": [
+       {
+        "type": "weekly_restriction",
+        "start_day_of_week": 1,
+        "start_time_of_day": "09:00:00",
+        "duration_seconds": 28800
+       }
+      ]
+     }
+    ],
+    "final_schedule": {
+     "name": "Final Schedule",
+     "rendered_schedule_entries": [
+      {
+       "start": "2026-11-01T00:00:00Z",
+       "end": "2026-11-02T00:00:00Z",
+       "user": {
+        "type": "user_reference",
+        "id": "PUS0003"
+       }
+      },
+      {
+       "start": "2026-11-02T00:00:00Z",
+       "end": "2026-11-02T08:00:00Z",
+       "user": {
+        "type": "user_reference",
+        "id": "PUS0019"
+       }
+      },
+      {
+       "start": "2026-11-02T08:00:00Z",
+       "end": "2026-11-08T00:00:00Z",
+       "user": {
+        "type": "user_reference",
+        "id": "PUS0003"
+       }
+      },
+      {
+       "start": "2026-11-08T00:00:00Z",
+       "end": "2026-11-09T00:00:00Z",
+       "user": {
+        "type": "user_reference",
+        "id": "PUS0007"
+       }
+      }
+     ],
+     "rendered_coverage_percentage": 100
+    }
+   }
+  },
+  {
+   "schedule": {
+    "id": "PRT0002",
+    "type": "schedule",
+    "name": "Harbour Data rota",
+    "time_zone": "America/New_York",
+    "schedule_layers": [
+     {
+      "id": "PLY0004",
+      "name": "Primary rotation",
+      "start": "2026-11-01T00:00:00Z",
+      "end": null,
+      "rotation_virtual_start": "2026-11-01T00:00:00Z",
+      "rotation_turn_length_seconds": 604800,
+      "users": [
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0004"
+        }
+       },
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0008"
+        }
+       },
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0012"
+        }
+       }
+      ],
+      "restrictions": []
+     },
+     {
+      "id": "PLY0005",
+      "name": "Local daytime",
+      "start": "2026-11-01T00:00:00Z",
+      "end": null,
+      "rotation_virtual_start": "2026-11-01T00:00:00Z",
+      "rotation_turn_length_seconds": 86400,
+      "users": [
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0016"
+        }
+       },
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0020"
+        }
+       }
+      ],
+      "restrictions": [
+       {
+        "type": "weekly_restriction",
+        "start_day_of_week": 1,
+        "start_time_of_day": "09:00:00",
+        "duration_seconds": 28800
+       }
+      ]
+     }
+    ],
+    "final_schedule": {
+     "name": "Final Schedule",
+     "rendered_schedule_entries": [
+      {
+       "start": "2026-11-01T00:00:00Z",
+       "end": "2026-11-02T14:00:00Z",
+       "user": {
+        "type": "user_reference",
+        "id": "PUS0004"
+       }
+      },
+      {
+       "start": "2026-11-02T14:00:00Z",
+       "end": "2026-11-02T22:00:00Z",
+       "user": {
+        "type": "user_reference",
+        "id": "PUS0020"
+       }
+      },
+      {
+       "start": "2026-11-02T22:00:00Z",
+       "end": "2026-11-08T00:00:00Z",
+       "user": {
+        "type": "user_reference",
+        "id": "PUS0004"
+       }
+      },
+      {
+       "start": "2026-11-08T00:00:00Z",
+       "end": "2026-11-09T00:00:00Z",
+       "user": {
+        "type": "user_reference",
+        "id": "PUS0008"
+       }
+      }
+     ],
+     "rendered_coverage_percentage": 100
+    }
+   }
+  },
+  {
+   "schedule": {
+    "id": "PRT0003",
+    "type": "schedule",
+    "name": "Quartz Infrastructure rota",
+    "time_zone": "Asia/Kolkata",
+    "schedule_layers": [
+     {
+      "id": "PLY0006",
+      "name": "Primary rotation",
+      "start": "2026-11-01T00:00:00Z",
+      "end": null,
+      "rotation_virtual_start": "2026-11-01T00:00:00Z",
+      "rotation_turn_length_seconds": 604800,
+      "users": [
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0005"
+        }
+       },
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0009"
+        }
+       },
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0013"
+        }
+       }
+      ],
+      "restrictions": []
+     },
+     {
+      "id": "PLY0007",
+      "name": "Local daytime",
+      "start": "2026-11-01T00:00:00Z",
+      "end": null,
+      "rotation_virtual_start": "2026-11-01T00:00:00Z",
+      "rotation_turn_length_seconds": 86400,
+      "users": [
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0017"
+        }
+       },
+       {
+        "user": {
+         "type": "user_reference",
+         "id": "PUS0021"
+        }
+       }
+      ],
+      "restrictions": [
+       {
+        "type": "weekly_restriction",
+        "start_day_of_week": 1,
+        "start_time_of_day": "09:00:00",
+        "duration_seconds": 28800
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "overrides": [
+  {
+   "overrides": [
+    {
+     "id": "POV0000",
+     "start": "2026-12-02T01:00:00Z",
+     "end": "2026-12-02T03:00:00Z",
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0023"
+     }
+    }
+   ]
+  },
+  {
+   "overrides": [
+    {
+     "id": "POV0001",
+     "start": "2026-12-02T01:00:00Z",
+     "end": "2026-12-02T03:00:00Z",
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0024"
+     }
+    }
+   ]
+  },
+  {
+   "overrides": [
+    {
+     "id": "POV0002",
+     "start": "2026-12-02T01:00:00Z",
+     "end": "2026-12-02T03:00:00Z",
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0025"
+     }
+    }
+   ]
+  },
+  {
+   "overrides": [
+    {
+     "id": "POV0003",
+     "start": "2026-12-02T01:00:00Z",
+     "end": "2026-12-02T03:00:00Z",
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0026"
+     }
+    }
+   ]
+  }
+ ],
+ "escalation_policies": [
+  {
+   "escalation_policies": [
+    {
+     "id": "PEP0000",
+     "type": "escalation_policy",
+     "name": "Ferry Operations response",
+     "num_loops": 0,
+     "escalation_rules": [
+      {
+       "id": "PER0000",
+       "escalation_delay_in_minutes": 5,
+       "targets": [
+        {
+         "type": "schedule_reference",
+         "id": "PRT0000"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "PEP0001",
+     "type": "escalation_policy",
+     "name": "Marché Systems response",
+     "num_loops": 0,
+     "escalation_rules": [
+      {
+       "id": "PER0001",
+       "escalation_delay_in_minutes": 6,
+       "targets": [
+        {
+         "type": "schedule_reference",
+         "id": "PRT0001"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "PEP0002",
+     "type": "escalation_policy",
+     "name": "Harbour Data response",
+     "num_loops": 0,
+     "escalation_rules": [
+      {
+       "id": "PER0002",
+       "escalation_delay_in_minutes": 7,
+       "targets": [
+        {
+         "type": "schedule_reference",
+         "id": "PRT0002"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "PEP0003",
+     "type": "escalation_policy",
+     "name": "Quartz Infrastructure response",
+     "num_loops": 0,
+     "escalation_rules": [
+      {
+       "id": "PER0003",
+       "escalation_delay_in_minutes": 8,
+       "targets": [
+        {
+         "type": "schedule_reference",
+         "id": "PRT0003"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 4
+  }
+ ],
+ "services": [
+  {
+   "services": [
+    {
+     "id": "PSV0000",
+     "type": "service",
+     "name": "Ticket exchange",
+     "description": "Regional service for Ferry Operations",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0000"
+      }
+     ],
+     "status": "active",
+     "escalation_policy": {
+      "type": "escalation_policy_reference",
+      "id": "PEP0000"
+     },
+     "integrations": [
+      {
+       "type": "events_api_v2_inbound_integration_reference",
+       "id": "PIN0000"
+      }
+     ]
+    },
+    {
+     "id": "PSV0001",
+     "type": "service",
+     "name": "Market index",
+     "description": "Regional service for Marché Systems",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0001"
+      }
+     ],
+     "status": "active",
+     "escalation_policy": {
+      "type": "escalation_policy_reference",
+      "id": "PEP0001"
+     },
+     "integrations": [
+      {
+       "type": "events_api_v2_inbound_integration_reference",
+       "id": "PIN0001"
+      }
+     ]
+    },
+    {
+     "id": "PSV0002",
+     "type": "service",
+     "name": "Harbour orders",
+     "description": "Regional service for Harbour Data",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0002"
+      }
+     ],
+     "status": "active",
+     "escalation_policy": {
+      "type": "escalation_policy_reference",
+      "id": "PEP0002"
+     },
+     "integrations": [
+      {
+       "type": "events_api_v2_inbound_integration_reference",
+       "id": "PIN0002"
+      }
+     ]
+    },
+    {
+     "id": "PSV0003",
+     "type": "service",
+     "name": "Quartz relay",
+     "description": "Regional service for Quartz Infrastructure",
+     "teams": [
+      {
+       "type": "team_reference",
+       "id": "PTM0003"
+      }
+     ],
+     "status": "active",
+     "escalation_policy": {
+      "type": "escalation_policy_reference",
+      "id": "PEP0003"
+     },
+     "integrations": [
+      {
+       "type": "events_api_v2_inbound_integration_reference",
+       "id": "PIN0003"
+      }
+     ]
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 4
+  }
+ ],
+ "integrations": [
+  {
+   "integration": {
+    "id": "PIN0000",
+    "type": "events_api_v2_inbound_integration",
+    "name": "Ticket exchange monitor",
+    "service": {
+     "type": "service_reference",
+     "id": "PSV0000"
+    }
+   }
+  },
+  {
+   "integration": {
+    "id": "PIN0001",
+    "type": "events_api_v2_inbound_integration",
+    "name": "Market index monitor",
+    "service": {
+     "type": "service_reference",
+     "id": "PSV0001"
+    }
+   }
+  },
+  {
+   "integration": {
+    "id": "PIN0002",
+    "type": "events_api_v2_inbound_integration",
+    "name": "Harbour orders monitor",
+    "service": {
+     "type": "service_reference",
+     "id": "PSV0002"
+    }
+   }
+  },
+  {
+   "integration": {
+    "id": "PIN0003",
+    "type": "events_api_v2_inbound_integration",
+    "name": "Quartz relay monitor",
+    "service": {
+     "type": "service_reference",
+     "id": "PSV0003"
+    }
+   }
+  }
+ ],
+ "maintenance_windows": [
+  {
+   "maintenance_windows": [
+    {
+     "type": "maintenance_window",
+     "id": "PMW0000",
+     "description": "Quay network inspection",
+     "start_time": "2026-12-05T03:00:00Z",
+     "end_time": "2026-12-05T04:30:00Z",
+     "created_by": {
+      "type": "user_reference",
+      "id": "PUS0000"
+     },
+     "services": [
+      {
+       "type": "service_reference",
+       "id": "PSV0000"
+      }
+     ]
+    },
+    {
+     "type": "maintenance_window",
+     "id": "PMW0001",
+     "description": "Quay network inspection",
+     "start_time": "2026-12-05T03:00:00Z",
+     "end_time": "2026-12-05T04:30:00Z",
+     "created_by": {
+      "type": "user_reference",
+      "id": "PUS0000"
+     },
+     "services": [
+      {
+       "type": "service_reference",
+       "id": "PSV0001"
+      }
+     ]
+    },
+    {
+     "type": "maintenance_window",
+     "id": "PMW0002",
+     "description": "Quay network inspection",
+     "start_time": "2026-12-05T03:00:00Z",
+     "end_time": "2026-12-05T04:30:00Z",
+     "created_by": {
+      "type": "user_reference",
+      "id": "PUS0000"
+     },
+     "services": [
+      {
+       "type": "service_reference",
+       "id": "PSV0002"
+      }
+     ]
+    },
+    {
+     "type": "maintenance_window",
+     "id": "PMW0003",
+     "description": "Quay network inspection",
+     "start_time": "2026-12-05T03:00:00Z",
+     "end_time": "2026-12-05T04:30:00Z",
+     "created_by": {
+      "type": "user_reference",
+      "id": "PUS0000"
+     },
+     "services": [
+      {
+       "type": "service_reference",
+       "id": "PSV0003"
+      }
+     ]
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 4
+  }
+ ],
+ "incidents": [
+  {
+   "incidents": [
+    {
+     "id": "PIC0000",
+     "type": "incident",
+     "title": "Batch queue delay · 1",
+     "incident_number": 1040,
+     "status": "triggered",
+     "created_at": "2026-11-18T12:01:00Z",
+     "service": {
+      "type": "service_reference",
+      "id": "PSV0000"
+     },
+     "urgency": "high",
+     "assignments": [
+      {
+       "at": "2026-11-18T12:01:00Z",
+       "assignee": {
+        "type": "user_reference",
+        "id": "PUS0000"
+       }
+      }
+     ]
+    },
+    {
+     "id": "PIC0001",
+     "type": "incident",
+     "title": "Missing tide report · 2",
+     "incident_number": 1041,
+     "status": "acknowledged",
+     "created_at": "2026-11-19T12:01:00Z",
+     "service": {
+      "type": "service_reference",
+      "id": "PSV0001"
+     },
+     "urgency": "low",
+     "assignments": [
+      {
+       "at": "2026-11-19T12:01:00Z",
+       "assignee": {
+        "type": "user_reference",
+        "id": "PUS0001"
+       }
+      }
+     ],
+     "html_url": "https://quay.example.org/incidents/PIC0001"
+    },
+    {
+     "id": "PIC0002",
+     "type": "incident",
+     "title": "Reconciliation paused · 3",
+     "incident_number": 1042,
+     "status": "resolved",
+     "created_at": "2026-11-20T12:01:00Z",
+     "service": {
+      "type": "service_reference",
+      "id": "PSV0002"
+     },
+     "urgency": "high",
+     "assignments": [],
+     "html_url": "https://quay.example.org/incidents/PIC0002"
+    },
+    {
+     "id": "PIC0003",
+     "type": "incident",
+     "title": "Batch queue delay · 4",
+     "incident_number": 1043,
+     "status": "triggered",
+     "created_at": "2026-11-21T12:01:00Z",
+     "service": {
+      "type": "service_reference",
+      "id": "PSV0003"
+     },
+     "urgency": "low",
+     "assignments": [
+      {
+       "at": "2026-11-21T12:01:00Z",
+       "assignee": {
+        "type": "user_reference",
+        "id": "PUS0003"
+       }
+      }
+     ]
+    },
+    {
+     "id": "PIC0004",
+     "type": "incident",
+     "title": "Missing tide report · 5",
+     "incident_number": 1044,
+     "status": "acknowledged",
+     "created_at": "2026-11-22T12:01:00Z",
+     "service": {
+      "type": "service_reference",
+      "id": "PSV0000"
+     },
+     "urgency": "high",
+     "assignments": [
+      {
+       "at": "2026-11-22T12:01:00Z",
+       "assignee": {
+        "type": "user_reference",
+        "id": "PUS0004"
+       }
+      }
+     ],
+     "html_url": "https://quay.example.org/incidents/PIC0004"
+    },
+    {
+     "id": "PIC0005",
+     "type": "incident",
+     "title": "Reconciliation paused · 6",
+     "incident_number": 1045,
+     "status": "resolved",
+     "created_at": "2026-11-23T12:01:00Z",
+     "service": {
+      "type": "service_reference",
+      "id": "PSV0001"
+     },
+     "urgency": "low",
+     "assignments": [],
+     "html_url": "https://quay.example.org/incidents/PIC0005"
+    },
+    {
+     "id": "PIC0006",
+     "type": "incident",
+     "title": "Batch queue delay · 7",
+     "incident_number": 1046,
+     "status": "triggered",
+     "created_at": "2026-11-24T12:01:00Z",
+     "service": {
+      "type": "service_reference",
+      "id": "PSV0002"
+     },
+     "urgency": "high",
+     "assignments": [
+      {
+       "at": "2026-11-24T12:01:00Z",
+       "assignee": {
+        "type": "user_reference",
+        "id": "PUS0006"
+       }
+      }
+     ]
+    },
+    {
+     "id": "PIC0007",
+     "type": "incident",
+     "title": "Missing tide report · 8",
+     "incident_number": 1047,
+     "status": "acknowledged",
+     "created_at": "2026-11-25T12:01:00Z",
+     "service": {
+      "type": "service_reference",
+      "id": "PSV0003"
+     },
+     "urgency": "low",
+     "assignments": [
+      {
+       "at": "2026-11-25T12:01:00Z",
+       "assignee": {
+        "type": "user_reference",
+        "id": "PUS0007"
+       }
+      }
+     ],
+     "html_url": "https://quay.example.org/incidents/PIC0007"
+    },
+    {
+     "id": "PIC0008",
+     "type": "incident",
+     "title": "Reconciliation paused · 9",
+     "incident_number": 1048,
+     "status": "resolved",
+     "created_at": "2026-11-26T12:01:00Z",
+     "service": {
+      "type": "service_reference",
+      "id": "PSV0000"
+     },
+     "urgency": "high",
+     "assignments": [],
+     "html_url": "https://quay.example.org/incidents/PIC0008"
+    },
+    {
+     "id": "PIC0009",
+     "type": "incident",
+     "title": "Batch queue delay · 10",
+     "incident_number": 1049,
+     "status": "triggered",
+     "created_at": "2026-11-27T12:01:00Z",
+     "service": {
+      "type": "service_reference",
+      "id": "PSV0001"
+     },
+     "urgency": "low",
+     "assignments": [
+      {
+       "at": "2026-11-27T12:01:00Z",
+       "assignee": {
+        "type": "user_reference",
+        "id": "PUS0009"
+       }
+      }
+     ]
+    },
+    {
+     "id": "PIC0010",
+     "type": "incident",
+     "title": "Missing tide report · 11",
+     "incident_number": 1050,
+     "status": "acknowledged",
+     "created_at": "2026-11-28T12:01:00Z",
+     "service": {
+      "type": "service_reference",
+      "id": "PSV0002"
+     },
+     "urgency": "high",
+     "assignments": [
+      {
+       "at": "2026-11-28T12:01:00Z",
+       "assignee": {
+        "type": "user_reference",
+        "id": "PUS0010"
+       }
+      }
+     ],
+     "html_url": "https://quay.example.org/incidents/PIC0010"
+    },
+    {
+     "id": "PIC0011",
+     "type": "incident",
+     "title": "Reconciliation paused · 12",
+     "incident_number": 1051,
+     "status": "resolved",
+     "created_at": "2026-11-29T12:01:00Z",
+     "service": {
+      "type": "service_reference",
+      "id": "PSV0003"
+     },
+     "urgency": "low",
+     "assignments": [],
+     "html_url": "https://quay.example.org/incidents/PIC0011"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 12
+  }
+ ],
+ "log_entries": [
+  {
+   "log_entries": [
+    {
+     "id": "PLG0001",
+     "type": "annotate_log_entry",
+     "created_at": "2026-11-18T12:11:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0000"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0000"
+     },
+     "channel": {
+      "type": "note"
+     },
+     "contexts": [
+      {
+       "type": "link",
+       "href": "https://example.org/evidence/tide-chart.pdf",
+       "text": "Tide chart attachment"
+      }
+     ],
+     "note": "Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. Rota handoff — vérifier le courant. "
+    },
+    {
+     "id": "PLG0000",
+     "type": "trigger_log_entry",
+     "created_at": "2026-11-18T12:01:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0000"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0000"
+     },
+     "summary": "Threshold crossed"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 2
+  },
+  {
+   "log_entries": [
+    {
+     "id": "PLG0003",
+     "type": "annotate_log_entry",
+     "created_at": "2026-11-19T12:11:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0001"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0001"
+     },
+     "channel": {
+      "type": "note"
+     },
+     "note": "Retry completed."
+    },
+    {
+     "id": "PLG0002",
+     "type": "trigger_log_entry",
+     "created_at": "2026-11-19T12:01:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0001"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0001"
+     },
+     "summary": "Threshold crossed"
+    },
+    {
+     "id": "PAK0001",
+     "type": "acknowledge_log_entry",
+     "created_at": "2026-11-19T12:12:00Z",
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0001"
+     },
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0001"
+     },
+     "summary": "Taking the incident"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 3
+  },
+  {
+   "log_entries": [
+    {
+     "id": "PLG0005",
+     "type": "annotate_log_entry",
+     "created_at": "2026-11-20T12:11:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0002"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0002"
+     },
+     "channel": {
+      "type": "note"
+     },
+     "note": "Retry completed."
+    },
+    {
+     "id": "PLG0004",
+     "type": "trigger_log_entry",
+     "created_at": "2026-11-20T12:01:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0002"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0002"
+     },
+     "summary": "Threshold crossed"
+    },
+    {
+     "id": "PAK0002",
+     "type": "resolve_log_entry",
+     "created_at": "2026-11-20T12:12:00Z",
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0002"
+     },
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0002"
+     },
+     "summary": "Confirmed recovery"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 3
+  },
+  {
+   "log_entries": [
+    {
+     "id": "PLG0007",
+     "type": "annotate_log_entry",
+     "created_at": "2026-11-21T12:11:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0003"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0003"
+     },
+     "channel": {
+      "type": "note"
+     },
+     "note": "Retry completed."
+    },
+    {
+     "id": "PLG0006",
+     "type": "trigger_log_entry",
+     "created_at": "2026-11-21T12:01:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0003"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0003"
+     },
+     "summary": "Threshold crossed"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 2
+  },
+  {
+   "log_entries": [
+    {
+     "id": "PLG0009",
+     "type": "annotate_log_entry",
+     "created_at": "2026-11-22T12:11:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0004"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0004"
+     },
+     "channel": {
+      "type": "note"
+     },
+     "note": "Retry completed."
+    },
+    {
+     "id": "PLG0008",
+     "type": "trigger_log_entry",
+     "created_at": "2026-11-22T12:01:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0004"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0004"
+     },
+     "summary": "Threshold crossed"
+    },
+    {
+     "id": "PAK0004",
+     "type": "acknowledge_log_entry",
+     "created_at": "2026-11-22T12:12:00Z",
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0004"
+     },
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0004"
+     },
+     "summary": "Taking the incident"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 3
+  },
+  {
+   "log_entries": [
+    {
+     "id": "PLG0011",
+     "type": "annotate_log_entry",
+     "created_at": "2026-11-23T12:11:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0005"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0005"
+     },
+     "channel": {
+      "type": "note"
+     },
+     "note": "Retry completed."
+    },
+    {
+     "id": "PLG0010",
+     "type": "trigger_log_entry",
+     "created_at": "2026-11-23T12:01:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0005"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0005"
+     },
+     "summary": "Threshold crossed"
+    },
+    {
+     "id": "PAK0005",
+     "type": "resolve_log_entry",
+     "created_at": "2026-11-23T12:12:00Z",
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0005"
+     },
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0005"
+     },
+     "summary": "Confirmed recovery"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 3
+  },
+  {
+   "log_entries": [
+    {
+     "id": "PLG0013",
+     "type": "annotate_log_entry",
+     "created_at": "2026-11-24T12:11:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0006"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0006"
+     },
+     "channel": {
+      "type": "note"
+     },
+     "note": "Retry completed."
+    },
+    {
+     "id": "PLG0012",
+     "type": "trigger_log_entry",
+     "created_at": "2026-11-24T12:01:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0006"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0006"
+     },
+     "summary": "Threshold crossed"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 2
+  },
+  {
+   "log_entries": [
+    {
+     "id": "PLG0015",
+     "type": "annotate_log_entry",
+     "created_at": "2026-11-25T12:11:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0007"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0007"
+     },
+     "channel": {
+      "type": "note"
+     },
+     "note": "Retry completed."
+    },
+    {
+     "id": "PLG0014",
+     "type": "trigger_log_entry",
+     "created_at": "2026-11-25T12:01:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0007"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0007"
+     },
+     "summary": "Threshold crossed"
+    },
+    {
+     "id": "PAK0007",
+     "type": "acknowledge_log_entry",
+     "created_at": "2026-11-25T12:12:00Z",
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0007"
+     },
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0007"
+     },
+     "summary": "Taking the incident"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 3
+  },
+  {
+   "log_entries": [
+    {
+     "id": "PLG0017",
+     "type": "annotate_log_entry",
+     "created_at": "2026-11-26T12:11:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0008"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0008"
+     },
+     "channel": {
+      "type": "note"
+     },
+     "note": "Retry completed."
+    },
+    {
+     "id": "PLG0016",
+     "type": "trigger_log_entry",
+     "created_at": "2026-11-26T12:01:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0008"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0008"
+     },
+     "summary": "Threshold crossed"
+    },
+    {
+     "id": "PAK0008",
+     "type": "resolve_log_entry",
+     "created_at": "2026-11-26T12:12:00Z",
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0008"
+     },
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0008"
+     },
+     "summary": "Confirmed recovery"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 3
+  },
+  {
+   "log_entries": [
+    {
+     "id": "PLG0019",
+     "type": "annotate_log_entry",
+     "created_at": "2026-11-27T12:11:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0009"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0009"
+     },
+     "channel": {
+      "type": "note"
+     },
+     "note": "Retry completed."
+    },
+    {
+     "id": "PLG0018",
+     "type": "trigger_log_entry",
+     "created_at": "2026-11-27T12:01:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0009"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0009"
+     },
+     "summary": "Threshold crossed"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 2
+  },
+  {
+   "log_entries": [
+    {
+     "id": "PLG0021",
+     "type": "annotate_log_entry",
+     "created_at": "2026-11-28T12:11:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0010"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0010"
+     },
+     "channel": {
+      "type": "note"
+     },
+     "note": "Retry completed."
+    },
+    {
+     "id": "PLG0020",
+     "type": "trigger_log_entry",
+     "created_at": "2026-11-28T12:01:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0010"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0010"
+     },
+     "summary": "Threshold crossed"
+    },
+    {
+     "id": "PAK0010",
+     "type": "acknowledge_log_entry",
+     "created_at": "2026-11-28T12:12:00Z",
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0010"
+     },
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0010"
+     },
+     "summary": "Taking the incident"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 3
+  },
+  {
+   "log_entries": [
+    {
+     "id": "PLG0023",
+     "type": "annotate_log_entry",
+     "created_at": "2026-11-29T12:11:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0035"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0011"
+     },
+     "channel": {
+      "type": "note"
+     },
+     "note": "Retry completed."
+    },
+    {
+     "id": "PLG0022",
+     "type": "trigger_log_entry",
+     "created_at": "2026-11-29T12:01:00Z",
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0035"
+     },
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0011"
+     },
+     "summary": "Threshold crossed"
+    },
+    {
+     "id": "PAK0011",
+     "type": "resolve_log_entry",
+     "created_at": "2026-11-29T12:12:00Z",
+     "incident": {
+      "type": "incident_reference",
+      "id": "PIC0011"
+     },
+     "agent": {
+      "type": "user_reference",
+      "id": "PUS0035"
+     },
+     "summary": "Confirmed recovery"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 3
+  }
+ ],
+ "business_services": [
+  {
+   "business_services": [
+    {
+     "id": "PBS0001",
+     "type": "business_service",
+     "name": "Ferry bookings",
+     "team": {
+      "type": "team_reference",
+      "id": "PTM0000"
+     },
+     "point_of_contact": "crew01@example.com"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 1
+  }
+ ],
+ "relationships": [
+  {
+   "relationships": [
+    {
+     "id": "PRL0001",
+     "type": "service_dependency",
+     "supporting_service": {
+      "type": "technical_service_reference",
+      "id": "PSV0000"
+     },
+     "dependent_service": {
+      "type": "business_service_reference",
+      "id": "PBS0001"
+     }
+    }
+   ]
+  }
+ ],
+ "subscribers": [
+  {
+   "subscribers": [
+    {
+     "subscriber_id": "PUS0000",
+     "subscriber_type": "user"
+    },
+    {
+     "subscriber_id": "PUS0002",
+     "subscriber_type": "user"
+    },
+    {
+     "subscriber_id": "PUS0007",
+     "subscriber_type": "user"
+    },
+    {
+     "subscriber_id": "PUS0011",
+     "subscriber_type": "user"
+    },
+    {
+     "subscriber_id": "PUS0035",
+     "subscriber_type": "user"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "more": false,
+   "total": 5
+  }
+ ],
+ "_bindings": [
+  {
+   "pointer": "/contact_methods/0/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0000"
+  },
+  {
+   "pointer": "/contact_methods/0/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0000"
+  },
+  {
+   "pointer": "/notification_rules/0/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0000"
+  },
+  {
+   "pointer": "/contact_methods/1/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0001"
+  },
+  {
+   "pointer": "/contact_methods/1/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0001"
+  },
+  {
+   "pointer": "/notification_rules/1/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0001"
+  },
+  {
+   "pointer": "/contact_methods/2/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0002"
+  },
+  {
+   "pointer": "/contact_methods/2/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0002"
+  },
+  {
+   "pointer": "/notification_rules/2/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0002"
+  },
+  {
+   "pointer": "/contact_methods/3/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0003"
+  },
+  {
+   "pointer": "/contact_methods/3/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0003"
+  },
+  {
+   "pointer": "/notification_rules/3/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0003"
+  },
+  {
+   "pointer": "/contact_methods/4/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0004"
+  },
+  {
+   "pointer": "/contact_methods/4/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0004"
+  },
+  {
+   "pointer": "/notification_rules/4/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0004"
+  },
+  {
+   "pointer": "/contact_methods/5/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0005"
+  },
+  {
+   "pointer": "/contact_methods/5/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0005"
+  },
+  {
+   "pointer": "/notification_rules/5/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0005"
+  },
+  {
+   "pointer": "/contact_methods/6/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0006"
+  },
+  {
+   "pointer": "/contact_methods/6/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0006"
+  },
+  {
+   "pointer": "/notification_rules/6/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0006"
+  },
+  {
+   "pointer": "/contact_methods/7/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0007"
+  },
+  {
+   "pointer": "/contact_methods/7/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0007"
+  },
+  {
+   "pointer": "/notification_rules/7/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0007"
+  },
+  {
+   "pointer": "/contact_methods/8/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0008"
+  },
+  {
+   "pointer": "/contact_methods/8/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0008"
+  },
+  {
+   "pointer": "/notification_rules/8/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0008"
+  },
+  {
+   "pointer": "/contact_methods/9/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0009"
+  },
+  {
+   "pointer": "/contact_methods/9/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0009"
+  },
+  {
+   "pointer": "/notification_rules/9/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0009"
+  },
+  {
+   "pointer": "/contact_methods/10/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0010"
+  },
+  {
+   "pointer": "/contact_methods/10/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0010"
+  },
+  {
+   "pointer": "/notification_rules/10/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0010"
+  },
+  {
+   "pointer": "/contact_methods/11/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0011"
+  },
+  {
+   "pointer": "/contact_methods/11/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0011"
+  },
+  {
+   "pointer": "/notification_rules/11/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0011"
+  },
+  {
+   "pointer": "/contact_methods/12/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0012"
+  },
+  {
+   "pointer": "/contact_methods/12/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0012"
+  },
+  {
+   "pointer": "/notification_rules/12/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0012"
+  },
+  {
+   "pointer": "/contact_methods/13/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0013"
+  },
+  {
+   "pointer": "/contact_methods/13/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0013"
+  },
+  {
+   "pointer": "/notification_rules/13/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0013"
+  },
+  {
+   "pointer": "/contact_methods/14/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0014"
+  },
+  {
+   "pointer": "/contact_methods/14/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0014"
+  },
+  {
+   "pointer": "/notification_rules/14/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0014"
+  },
+  {
+   "pointer": "/contact_methods/15/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0015"
+  },
+  {
+   "pointer": "/contact_methods/15/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0015"
+  },
+  {
+   "pointer": "/notification_rules/15/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0015"
+  },
+  {
+   "pointer": "/contact_methods/16/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0016"
+  },
+  {
+   "pointer": "/contact_methods/16/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0016"
+  },
+  {
+   "pointer": "/notification_rules/16/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0016"
+  },
+  {
+   "pointer": "/contact_methods/17/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0017"
+  },
+  {
+   "pointer": "/contact_methods/17/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0017"
+  },
+  {
+   "pointer": "/notification_rules/17/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0017"
+  },
+  {
+   "pointer": "/contact_methods/18/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0018"
+  },
+  {
+   "pointer": "/contact_methods/18/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0018"
+  },
+  {
+   "pointer": "/notification_rules/18/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0018"
+  },
+  {
+   "pointer": "/contact_methods/19/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0019"
+  },
+  {
+   "pointer": "/contact_methods/19/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0019"
+  },
+  {
+   "pointer": "/notification_rules/19/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0019"
+  },
+  {
+   "pointer": "/contact_methods/20/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0020"
+  },
+  {
+   "pointer": "/contact_methods/20/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0020"
+  },
+  {
+   "pointer": "/notification_rules/20/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0020"
+  },
+  {
+   "pointer": "/contact_methods/21/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0021"
+  },
+  {
+   "pointer": "/contact_methods/21/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0021"
+  },
+  {
+   "pointer": "/notification_rules/21/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0021"
+  },
+  {
+   "pointer": "/contact_methods/22/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0022"
+  },
+  {
+   "pointer": "/contact_methods/22/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0022"
+  },
+  {
+   "pointer": "/notification_rules/22/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0022"
+  },
+  {
+   "pointer": "/contact_methods/23/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0023"
+  },
+  {
+   "pointer": "/contact_methods/23/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0023"
+  },
+  {
+   "pointer": "/notification_rules/23/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0023"
+  },
+  {
+   "pointer": "/contact_methods/24/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0024"
+  },
+  {
+   "pointer": "/contact_methods/24/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0024"
+  },
+  {
+   "pointer": "/notification_rules/24/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0024"
+  },
+  {
+   "pointer": "/contact_methods/25/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0025"
+  },
+  {
+   "pointer": "/contact_methods/25/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0025"
+  },
+  {
+   "pointer": "/notification_rules/25/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0025"
+  },
+  {
+   "pointer": "/contact_methods/26/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0026"
+  },
+  {
+   "pointer": "/contact_methods/26/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0026"
+  },
+  {
+   "pointer": "/notification_rules/26/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0026"
+  },
+  {
+   "pointer": "/contact_methods/27/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0027"
+  },
+  {
+   "pointer": "/contact_methods/27/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0027"
+  },
+  {
+   "pointer": "/notification_rules/27/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0027"
+  },
+  {
+   "pointer": "/contact_methods/28/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0028"
+  },
+  {
+   "pointer": "/contact_methods/28/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0028"
+  },
+  {
+   "pointer": "/notification_rules/28/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0028"
+  },
+  {
+   "pointer": "/contact_methods/29/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0029"
+  },
+  {
+   "pointer": "/contact_methods/29/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0029"
+  },
+  {
+   "pointer": "/notification_rules/29/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0029"
+  },
+  {
+   "pointer": "/contact_methods/30/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0030"
+  },
+  {
+   "pointer": "/contact_methods/30/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0030"
+  },
+  {
+   "pointer": "/notification_rules/30/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0030"
+  },
+  {
+   "pointer": "/contact_methods/31/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0031"
+  },
+  {
+   "pointer": "/contact_methods/31/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0031"
+  },
+  {
+   "pointer": "/notification_rules/31/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0031"
+  },
+  {
+   "pointer": "/contact_methods/32/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0032"
+  },
+  {
+   "pointer": "/contact_methods/32/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0032"
+  },
+  {
+   "pointer": "/notification_rules/32/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0032"
+  },
+  {
+   "pointer": "/contact_methods/33/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0033"
+  },
+  {
+   "pointer": "/contact_methods/33/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0033"
+  },
+  {
+   "pointer": "/notification_rules/33/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0033"
+  },
+  {
+   "pointer": "/contact_methods/34/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0034"
+  },
+  {
+   "pointer": "/contact_methods/34/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0034"
+  },
+  {
+   "pointer": "/notification_rules/34/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0034"
+  },
+  {
+   "pointer": "/contact_methods/35/contact_methods/0",
+   "parentKind": "users",
+   "parentId": "PUS0035"
+  },
+  {
+   "pointer": "/contact_methods/35/contact_methods/1",
+   "parentKind": "users",
+   "parentId": "PUS0035"
+  },
+  {
+   "pointer": "/notification_rules/35/notification_rules/0",
+   "parentKind": "users",
+   "parentId": "PUS0035"
+  },
+  {
+   "pointer": "/overrides/0/overrides/0",
+   "parentKind": "schedules",
+   "parentId": "PRT0000"
+  },
+  {
+   "pointer": "/integrations/0/integration",
+   "parentKind": "services",
+   "parentId": "PSV0000"
+  },
+  {
+   "pointer": "/overrides/1/overrides/0",
+   "parentKind": "schedules",
+   "parentId": "PRT0001"
+  },
+  {
+   "pointer": "/integrations/1/integration",
+   "parentKind": "services",
+   "parentId": "PSV0001"
+  },
+  {
+   "pointer": "/overrides/2/overrides/0",
+   "parentKind": "schedules",
+   "parentId": "PRT0002"
+  },
+  {
+   "pointer": "/integrations/2/integration",
+   "parentKind": "services",
+   "parentId": "PSV0002"
+  },
+  {
+   "pointer": "/overrides/3/overrides/0",
+   "parentKind": "schedules",
+   "parentId": "PRT0003"
+  },
+  {
+   "pointer": "/integrations/3/integration",
+   "parentKind": "services",
+   "parentId": "PSV0003"
+  },
+  {
+   "pointer": "/log_entries/0/log_entries/0",
+   "parentKind": "incidents",
+   "parentId": "PIC0000"
+  },
+  {
+   "pointer": "/log_entries/0/log_entries/1",
+   "parentKind": "incidents",
+   "parentId": "PIC0000"
+  },
+  {
+   "pointer": "/log_entries/1/log_entries/0",
+   "parentKind": "incidents",
+   "parentId": "PIC0001"
+  },
+  {
+   "pointer": "/log_entries/1/log_entries/1",
+   "parentKind": "incidents",
+   "parentId": "PIC0001"
+  },
+  {
+   "pointer": "/log_entries/2/log_entries/0",
+   "parentKind": "incidents",
+   "parentId": "PIC0002"
+  },
+  {
+   "pointer": "/log_entries/2/log_entries/1",
+   "parentKind": "incidents",
+   "parentId": "PIC0002"
+  },
+  {
+   "pointer": "/log_entries/3/log_entries/0",
+   "parentKind": "incidents",
+   "parentId": "PIC0003"
+  },
+  {
+   "pointer": "/log_entries/3/log_entries/1",
+   "parentKind": "incidents",
+   "parentId": "PIC0003"
+  },
+  {
+   "pointer": "/log_entries/4/log_entries/0",
+   "parentKind": "incidents",
+   "parentId": "PIC0004"
+  },
+  {
+   "pointer": "/log_entries/4/log_entries/1",
+   "parentKind": "incidents",
+   "parentId": "PIC0004"
+  },
+  {
+   "pointer": "/log_entries/5/log_entries/0",
+   "parentKind": "incidents",
+   "parentId": "PIC0005"
+  },
+  {
+   "pointer": "/log_entries/5/log_entries/1",
+   "parentKind": "incidents",
+   "parentId": "PIC0005"
+  },
+  {
+   "pointer": "/log_entries/6/log_entries/0",
+   "parentKind": "incidents",
+   "parentId": "PIC0006"
+  },
+  {
+   "pointer": "/log_entries/6/log_entries/1",
+   "parentKind": "incidents",
+   "parentId": "PIC0006"
+  },
+  {
+   "pointer": "/log_entries/7/log_entries/0",
+   "parentKind": "incidents",
+   "parentId": "PIC0007"
+  },
+  {
+   "pointer": "/log_entries/7/log_entries/1",
+   "parentKind": "incidents",
+   "parentId": "PIC0007"
+  },
+  {
+   "pointer": "/log_entries/8/log_entries/0",
+   "parentKind": "incidents",
+   "parentId": "PIC0008"
+  },
+  {
+   "pointer": "/log_entries/8/log_entries/1",
+   "parentKind": "incidents",
+   "parentId": "PIC0008"
+  },
+  {
+   "pointer": "/log_entries/9/log_entries/0",
+   "parentKind": "incidents",
+   "parentId": "PIC0009"
+  },
+  {
+   "pointer": "/log_entries/9/log_entries/1",
+   "parentKind": "incidents",
+   "parentId": "PIC0009"
+  },
+  {
+   "pointer": "/log_entries/10/log_entries/0",
+   "parentKind": "incidents",
+   "parentId": "PIC0010"
+  },
+  {
+   "pointer": "/log_entries/10/log_entries/1",
+   "parentKind": "incidents",
+   "parentId": "PIC0010"
+  },
+  {
+   "pointer": "/log_entries/11/log_entries/0",
+   "parentKind": "incidents",
+   "parentId": "PIC0011"
+  },
+  {
+   "pointer": "/log_entries/11/log_entries/1",
+   "parentKind": "incidents",
+   "parentId": "PIC0011"
+  },
+  {
+   "pointer": "/subscribers/0",
+   "parentKind": "business_services",
+   "parentId": "PBS0001"
+  },
+  {
+   "pointer": "/members/0",
+   "parentKind": "teams",
+   "parentId": "PTM0000"
+  },
+  {
+   "pointer": "/members/1",
+   "parentKind": "teams",
+   "parentId": "PTM0001"
+  },
+  {
+   "pointer": "/members/2",
+   "parentKind": "teams",
+   "parentId": "PTM0002"
+  },
+  {
+   "pointer": "/members/3",
+   "parentKind": "teams",
+   "parentId": "PTM0003"
+  },
+  {
+   "pointer": "/log_entries/1/log_entries/2",
+   "parentKind": "incidents",
+   "parentId": "PIC0001"
+  },
+  {
+   "pointer": "/log_entries/2/log_entries/2",
+   "parentKind": "incidents",
+   "parentId": "PIC0002"
+  },
+  {
+   "pointer": "/log_entries/4/log_entries/2",
+   "parentKind": "incidents",
+   "parentId": "PIC0004"
+  },
+  {
+   "pointer": "/log_entries/5/log_entries/2",
+   "parentKind": "incidents",
+   "parentId": "PIC0005"
+  },
+  {
+   "pointer": "/log_entries/7/log_entries/2",
+   "parentKind": "incidents",
+   "parentId": "PIC0007"
+  },
+  {
+   "pointer": "/log_entries/8/log_entries/2",
+   "parentKind": "incidents",
+   "parentId": "PIC0008"
+  },
+  {
+   "pointer": "/log_entries/10/log_entries/2",
+   "parentKind": "incidents",
+   "parentId": "PIC0010"
+  },
+  {
+   "pointer": "/log_entries/11/log_entries/2",
+   "parentKind": "incidents",
+   "parentId": "PIC0011"
+  }
+ ],
+ "members": [
+  {
+   "members": [
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0000"
+     },
+     "role": "manager"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0004"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0008"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0012"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0016"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0020"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0024"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0028"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0032"
+     },
+     "role": "responder"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "total": 9,
+   "more": false
+  },
+  {
+   "members": [
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0001"
+     },
+     "role": "manager"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0005"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0009"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0013"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0017"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0021"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0025"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0029"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0033"
+     },
+     "role": "responder"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "total": 9,
+   "more": false
+  },
+  {
+   "members": [
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0002"
+     },
+     "role": "manager"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0006"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0010"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0014"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0018"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0022"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0026"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0030"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0034"
+     },
+     "role": "responder"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "total": 9,
+   "more": false
+  },
+  {
+   "members": [
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0003"
+     },
+     "role": "manager"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0007"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0011"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0015"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0019"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0023"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0027"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0031"
+     },
+     "role": "responder"
+    },
+    {
+     "user": {
+      "type": "user_reference",
+      "id": "PUS0035"
+     },
+     "role": "responder"
+    }
+   ],
+   "limit": 25,
+   "offset": 0,
+   "total": 9,
+   "more": false
+  }
+ ]
+}

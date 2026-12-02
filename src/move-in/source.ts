@@ -1,13 +1,11 @@
 import { readFileSource } from '../modules/import-kit/src/readers/file'
 import type { Json, ParsedRecord } from '../modules/import-kit/src/types'
-import { pagerdutyRecords } from './pagerduty-source'
+import { pagerdutyDetail as detail, pagerdutyRecords, pagerdutyWrapper } from './pagerduty-source'
 import { fail } from '../family/response-operations/domain'
 
 import {isVendor, type Vendor} from './vendor-formats'
 export type {Vendor} from './vendor-formats'
 
-// The documented single-detail key of each PagerDuty list response.
-const detail:Record<string,string>={users:'user',schedules:'schedule',escalation_policies:'escalation_policy',overrides:'override',services:'service',integrations:'integration',teams:'team',incidents:'incident',maintenance_windows:'maintenance_window',business_services:'business_service',event_orchestrations:'orchestration_path',orchestration_routers:'orchestration_path',contact_methods:'contact_method',notification_rules:'notification_rule',log_entries:'log_entry',automation_actions:'action'}
 // Oncall never accepts a key, token or signing secret, even where the kit's own check would keep it as retained metadata.
 const credentialKey=/^(?:password|passwd|secret|token|credentials?|authorization|cookie)$|(?:api|access|auth|integration|routing|service|signing|private|client|refresh|session)[_-]?(?:key|secret|token)$|^webhook[_-]?(?:url|secret)$|(?:http|web)[_-]?cal[_-]?url$/i
 const escape=(key:string)=>key.replaceAll('~','~0').replaceAll('/','~1')
@@ -15,7 +13,7 @@ const escape=(key:string)=>key.replaceAll('~','~0').replaceAll('/','~1')
 function refuseCredentials(value:unknown,pointer:string) {
  if(Array.isArray(value))value.forEach((item,index)=>refuseCredentials(item,`${pointer}/${index}`))
  else if(value&&typeof value==='object')for(const [key,child] of Object.entries(value)) {
-  if(credentialKey.test(key))fail(`Credential-bearing field "${key}" at ${pointer}/${escape(key)}: remove it from the saved response; Oncall never accepts keys or tokens`)
+  if(credentialKey.test(key) || key==='truncated_token' && child!=null)fail(`Credential-bearing field "${key}" at ${pointer}/${escape(key)}: remove it from the saved response; Oncall never accepts keys or tokens`)
   refuseCredentials(child,`${pointer}/${escape(key)}`)
  }
 }
@@ -33,10 +31,8 @@ function entries(vendor:Vendor,kind:string,body:any,pointer:string):Entry[] {
  else if(vendor==='splunk'&&Array.isArray(body[kind]))at=`${pointer}/${escape(kind)}`,items=body[kind]
  else if(vendor==='splunk'&&kind==='oncall'&&Array.isArray(body.teamsOnCall))at=`${pointer}/teamsOnCall`,items=body.teamsOnCall
  else if(vendor==='opsgenie'&&body.data!==undefined)at=`${pointer}/data`,items=body.data
- else if(vendor==='pagerduty'&&kind==='event_orchestrations'&&Array.isArray(body.orchestrations))at=`${pointer}/orchestrations`,items=body.orchestrations
  else if(vendor==='pagerduty'&&kind==='event_orchestrations'&&body.orchestration&&typeof body.orchestration==='object')at=`${pointer}/orchestration`,items=body.orchestration
- else if(vendor==='pagerduty'&&kind==='automation_actions'&&Array.isArray(body.actions))at=`${pointer}/actions`,items=body.actions
- else if(vendor==='pagerduty'&&Array.isArray(body[kind]))at=`${pointer}/${escape(kind)}`,items=body[kind]
+ else if(vendor==='pagerduty'&&Array.isArray(body[pagerdutyWrapper(kind)]))at=`${pointer}/${escape(pagerdutyWrapper(kind))}`,items=body[pagerdutyWrapper(kind)]
  else if(vendor==='pagerduty'&&detail[kind]&&body[detail[kind]]&&typeof body[detail[kind]]==='object')at=`${pointer}/${detail[kind]}`,items=body[detail[kind]]
  else return [{payload:body,pointer}]
  // A list of overrides does not name its schedule; the saved file carries it beside the response.

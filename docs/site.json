@@ -70,6 +70,12 @@
           "summary": "Bring your rota across from saved export files, review it, then apply or undo it."
         },
         {
+          "slug": "pagerduty-workspace",
+          "title": "Move a PagerDuty account into Oncall",
+          "source": "docs/pagerduty-workspace.md",
+          "summary": "Preview and adopt people, subscriptions, schedules and incident history from a saved account file."
+        },
+        {
           "slug": "compatible-intake",
           "title": "Compatible alert intake",
           "source": "docs/compatible-intake.md",

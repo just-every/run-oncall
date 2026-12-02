@@ -61,6 +61,7 @@
     ],
     "imports": [
       "tests/import-door.mjs",
+      "tests/pagerduty-workspace.mjs",
       "tests/oncall-agent-erase-subjects.mjs",
       "tests/oncall-agent-erase-roster.mjs",
       {

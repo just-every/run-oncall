@@ -1,0 +1,80 @@
+{
+  "dateUtc": "2026-12-02",
+  "source": "Synthetic PagerDuty REST responses for Aster Quay",
+  "fixture": "tests/fixtures/pagerduty-aster-quay.json",
+  "fixtureSha256": "f2e2e20735582b03c0c71ddc8c18775b22fe7d6602cfef6e6786e31546c3035a",
+  "sourceCount": 260,
+  "sourceByKind": {
+    "audit_records": 1,
+    "business_services": 1,
+    "contact_methods": 72,
+    "escalation_policies": 4,
+    "incidents": 12,
+    "integrations": 4,
+    "log_entries": 32,
+    "maintenance_windows": 4,
+    "members": 36,
+    "notification_rules": 36,
+    "overrides": 4,
+    "relationships": 1,
+    "schedules": 4,
+    "services": 4,
+    "subscribers": 5,
+    "teams": 4,
+    "users": 36
+  },
+  "representedSourceRecords": {
+    "audit_records": 1,
+    "users": 36,
+    "members": 36,
+    "teams": 4,
+    "contact_methods": 72,
+    "notification_rules": 34,
+    "services": 4,
+    "schedules": 4,
+    "overrides": 4,
+    "escalation_policies": 4,
+    "maintenance_windows": 4,
+    "log_entries": 32,
+    "incidents": 12,
+    "subscribers": 5,
+    "relationships": 1,
+    "business_services": 1
+  },
+  "seconds": {
+    "localDevReady": 30,
+    "dryRun": 2.723,
+    "adopt": 33.731,
+    "repeat": 1.987,
+    "devStartThroughFreshBrowserChecks": 105
+  },
+  "people": {
+    "active": 34,
+    "inactive": 2,
+    "subscribed": 4,
+    "explicitInactiveSubscription": 1
+  },
+  "integrationDefinitionsPaused": 4,
+  "nativeWritesOnReplay": 0,
+  "deliveryJobsCreated": 0,
+  "deliveryReceiptsCreated": 0,
+  "statusNoticesCreated": 0,
+  "browserPages": [
+    "/settings/team",
+    "/settings/services",
+    "/incidents/pagerduty:PIC0000",
+    "/on-call",
+    "/status"
+  ],
+  "fieldChecks": [
+    "Team membership, role and active state by stable person ID",
+    "Contact address and calling code, rule contact, urgency and delay",
+    "New York layer zone, ordered rotation, Monday hours, override person and escalation interval",
+    "Incident state, title, exact note, timestamp and author",
+    "Active and inactive individual status subscriptions on the same business service",
+    "Five complete saved source records matched in the owner browser. A fresh local subscriber session opened Status with email already subscribed."
+  ],
+  "scope": "Single local installation. CLI phase timings exclude browser startup and sign-in. The end-to-end time includes those steps. Dependencies, setup and the pre-move archive preceded the timed run. The local subscriber password was provisioned after adoption and replay in order to exercise a separate sign-in.",
+  "baseCommit": "f5f1a1aefd4969086109694cff9f413da5f78466",
+  "rerVersion": "0.2.175"
+}

@@ -1,3 +1,4 @@
+import { AccountAdoption } from './AccountAdoption'
 import {useEffect,useState,useRef} from 'react'
 import {createPortal} from 'react-dom'
 import {FailureLine,useActionFailure,hasChangeBase} from '../app/FailureLine'
@@ -14,6 +15,7 @@ import type { Provider, Region } from './collect/bundle'
 import './move-in.css'
 import { CopyDetails } from './CopyDetails'
 import { ImportJournal } from './ImportJournal'
+import { PagerDutyAccount } from './PagerDutyAccount'
 import { applyPlan, doorClient, previewFile, reconcilePlan, undoPlan, type Reconciliation } from './door-client'
 import { reviewCoverageWarnings } from './review-copy'
 
@@ -136,6 +138,7 @@ export function MoveIn({admin,connect,request}:{admin:boolean;connect:boolean;re
   ?[...new Set([...reconciliation.details.coverageWarnings,...reconciliation.sourceIds.flatMap(row=>row.kind==='schedules'?coverageBySchedule[reconciliation.vendor+':'+row.sourceId]??[]:[])])]
   :(preview?.planId===job?.door?.planId&&preview?reviewCoverageWarnings(preview.items):job?.coverageWarnings??[])
  const connecting=step===1||(step===4&&job?.checkUnavailable)
+ const savedPagerDuty=jobs.find(saved=>saved.vendor==='pagerduty'&&saved.state==='completed')
  return <section className="scheduling-workspace move-in-workspace">
  {(jobs.length>0||job)&&<section className="scheduling-panel move-in-data" hidden={step===2||step===3}>
  <ImportJournal jobs={jobs} job={job} busy={busy} showCoverageWarnings={step!==4||Boolean(job?.checkUnavailable)} select={selected=>{setJob(selected);setConfirmUndo(false);setPreview(null);setReconciliation(null);setStep(selected?.needsCheck||selected?.checkUnavailable?4:1)}} reconcile={()=>{void run(()=>checkImport(job.vendor,job.checkPlanId),{read:true,retryInput:true})}} resume={()=>{
@@ -147,6 +150,7 @@ export function MoveIn({admin,connect,request}:{admin:boolean;connect:boolean;re
    setJob(result);await refreshAfterSave();return result
   },{retryInput:hasPlan||Boolean(selected?.id)})
  }} undo={()=>setConfirmUndo(true)}/>
+ {job?.vendor==='pagerduty'&&job.door&&!job.checkOnly&&job.state==='completed'&&!job.needsCheck&&!job.checkUnavailable&&<AccountAdoption key={job.door.planId} planId={job.door.planId} fingerprint={job.door.fingerprint} refresh={refreshAfterSave}/>}
  {confirmUndo&&<InlineConfirm action="Confirm undo" keep="Keep this import" busy={busy} onCancel={()=>setConfirmUndo(false)} onConfirm={()=>{
   const selected=job
   const hasPlan=Boolean(selected?.door?.planId)
@@ -184,5 +188,5 @@ export function MoveIn({admin,connect,request}:{admin:boolean;connect:boolean;re
  {row.targetKind==='schedule'&&(row.value.adopted||!choices.uncheckedSchedules?.includes(row.targetId)
   ?<MoveInAdoption row={row} rows={rows} choices={choices} warnings={coverageBySchedule[row.targetId]} busy={busy} adopt={input=>run(async()=>{await request('/api/move-in/adopt',input);await refreshAfterSave()},{retryInput:hasChangeBase(input)})}/>
   :<p>Check imported data in the saved journal before making this schedule live.</p>)}
- {erasing===row.targetId&&<form onSubmit={e=>{e.preventDefault();void run(async()=>{const receipt=await request('/api/move-in/erase',{email,confirmation:typed});await refreshAfterSave();setErasing('');setTyped('');setReconciliation(null);setErased(receipt)})}}><label className="scheduling-field">Type "erase {email}" to erase this person from imported data<input value={typed} onChange={e=>setTyped(e.target.value)} autoComplete="off"/></label><button type="submit" disabled={busy||typed!==`erase ${email}`}>Erase permanently</button></form>}</li>})}</ul>:<p>No imported objects.</p>}</section><a className="move-in-footer" href="/docs/move-in">How move-in works</a></section>
+ {erasing===row.targetId&&<form onSubmit={e=>{e.preventDefault();void run(async()=>{const receipt=await request('/api/move-in/erase',{email,confirmation:typed});await refreshAfterSave();setErasing('');setTyped('');setReconciliation(null);setErased(receipt)})}}><label className="scheduling-field">Type "erase {email}" to erase this person from imported data<input value={typed} onChange={e=>setTyped(e.target.value)} autoComplete="off"/></label><button type="submit" disabled={busy||typed!==`erase ${email}`}>Erase permanently</button></form>}</li>})}</ul>:<p>No imported objects.</p>}</section>{savedPagerDuty && !savedPagerDuty.checkOnly && <PagerDutyAccount key={savedPagerDuty.id+':'+(erased?.receiptId??'')}/>}<a className="move-in-footer" href="/docs/move-in">How move-in works</a></section>
 }

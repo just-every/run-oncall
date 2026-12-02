@@ -1,7 +1,7 @@
 import {fail} from '../family/response-operations/domain.ts';
 import {resolveLocal, type Rotation, type CoverageMember} from '../family/response-operations/schedules.ts';
 
-export type Layer = {id:string;name:string;role:'primary'|'backup';timezone:string;kind:'daily'|'weekly'|'custom'|'business';rotation:Rotation;start:string;end:string|null;weekdays:number[];startHour:number;endHour:number;holidayCalendars:('us-federal'|'company')[];holidayAction:'gap'|'next';ptoAction:'gap'|'next'};
+export type Layer = {id:string;name:string;role:'primary'|'backup';timezone:string;rotationTimezone?:'UTC';kind:'daily'|'weekly'|'custom'|'business';rotation:Rotation;start:string;end:string|null;weekdays:number[];startHour:number;endHour:number;holidayCalendars:('us-federal'|'company')[];holidayAction:'gap'|'next';ptoAction:'gap'|'next'};
 export type CompanyDate = {id:string;name:string;date:string;timezone:string;revision:number};
 export type PTO = {id:string;member:string|null;start:string;end:string;reason:string};
 const DAY=86400000;
@@ -29,8 +29,9 @@ export function validateAdditions(value:Record<string,unknown>,rotation:(v:unkno
  const result:{layers?:Layer[];companyDates?:CompanyDate[];pto?:PTO[]}={};
  if(Object.hasOwn(value,'layers')){
   result.layers=list(value.layers,24,'Layers').map(raw=>{
-   const v=exact(raw,['id','name','role','timezone','kind','rotation','start','end','weekdays','startHour','endHour','holidayCalendars','holidayAction','ptoAction'],'Layer');
+   const v=exact(raw,['id','name','role','timezone','kind','rotation','start','end','weekdays','startHour','endHour','holidayCalendars','holidayAction','ptoAction',...(Object.hasOwn(raw??{},'rotationTimezone')?['rotationTimezone']:[])],'Layer');
    if(!['primary','backup'].includes(v.role)||!['daily','weekly','custom','business'].includes(v.kind))fail('Invalid layer role or rotation kind');
+   if(v.rotationTimezone!==undefined&&v.rotationTimezone!=='UTC')fail('Fixed-duration turns require a UTC rotation anchor');
    const r=rotation(v.rotation,'layer rotation');
    if(v.kind==='daily'&&r.periodDays!==1||v.kind==='weekly'&&r.periodDays!==7)fail('Daily and weekly layers require matching rotation days');
    const weekdays=list(v.weekdays,7,'Weekdays');if(weekdays.some(d=>!Number.isInteger(d)||d<0||d>6)||new Set(weekdays).size!==weekdays.length)fail('Use unique weekdays from 0 through 6');
@@ -38,7 +39,7 @@ export function validateAdditions(value:Record<string,unknown>,rotation:(v:unkno
    const calendars=list(v.holidayCalendars,2,'Holiday selections');if(calendars.some(c=>!['us-federal','company'].includes(c))||new Set(calendars).size!==calendars.length)fail('Invalid holiday selection');
    if(!['gap','next'].includes(v.holidayAction)||!['gap','next'].includes(v.ptoAction))fail('Choose gap or next layer for holidays and PTO');
    const start=instant(v.start),end=v.end===null?null:instant(v.end);if(end!==null&&end<=start)fail('Layer active window must be positive');
-   return {id:text(v.id,'layer identifier',100),name:text(v.name,'layer name'),role:v.role,timezone:zone(v.timezone),kind:v.kind,rotation:r,start,end,weekdays,startHour:v.startHour,endHour:v.endHour,holidayCalendars:calendars,holidayAction:v.holidayAction,ptoAction:v.ptoAction};
+   return {id:text(v.id,'layer identifier',100),name:text(v.name,'layer name'),role:v.role,timezone:zone(v.timezone),...(v.rotationTimezone?{rotationTimezone:v.rotationTimezone}:{}),kind:v.kind,rotation:r,start,end,weekdays,startHour:v.startHour,endHour:v.endHour,holidayCalendars:calendars,holidayAction:v.holidayAction,ptoAction:v.ptoAction};
   });unique(result.layers,'layer identifier');
  }
  if(Object.hasOwn(value,'companyDates')){
@@ -91,8 +92,9 @@ export function layeredWindow(layers:Layer[],dates:CompanyDate[],pto:PTO[],membe
   const resolve=(n:number,hour:number)=>resolveMinute(dayString(n)+'T'+String(hour).padStart(2,'0')+':00',layer.timezone,'earlier');
   for(const n of [wall-DAY,wall,wall+DAY,wall+2*DAY])for(const h of [0,layer.startHour,layer.endHour]){const t=resolve(h===24?n+DAY:n,h===24?0:h);if(t!==null)boundary(t);}
   const anchor=Date.parse(layer.rotation.anchorLocal+':00Z'),period=layer.rotation.periodDays*DAY;
-  const estimate=Math.floor((wall+minute*60000-anchor)/period);
-  const boundaries=Array.from({length:5},(_,n)=>{const index=estimate-2+n;return {index,at:resolveMinute(new Date(anchor+index*period).toISOString().slice(0,16),layer.timezone,layer.rotation.ambiguity)};});
+  const rotationClock=layer.rotationTimezone==='UTC'?at:wall+minute*60000;
+  const estimate=Math.floor((rotationClock-anchor)/period);
+  const boundaries=Array.from({length:5},(_,n)=>{const index=estimate-2+n;return {index,at:layer.rotationTimezone==='UTC'?anchor+index*period:resolveMinute(new Date(anchor+index*period).toISOString().slice(0,16),layer.timezone,layer.rotation.ambiguity)};});
   for(const candidate of boundaries)if(candidate.at!==null)boundary(candidate.at);
   const turn=boundaries.find((candidate,n)=>candidate.at!==null&&candidate.at<=at&&(boundaries[n+1]?.at??-Infinity)>at);
   const index=turn?.index??estimate;

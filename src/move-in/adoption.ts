@@ -41,8 +41,10 @@ export function installAdoption(api:any,body:(c:any)=>Promise<any>) {
   const services=input.services===undefined?[input.service]:sharedServices(input.services,input.service)
   const source=validateSchedule(value.schedule)
   const people=[...new Set([...source.primary.members,...source.backup.members,...source.overrides.flatMap(o=>o.member===null?[]:[o.member])])]
-  const imported=await db.prepare("SELECT id FROM move_in_objects WHERE kind='user'").all<{id:string}>()
+  const imported=await db.prepare("SELECT id,json_extract(data,'$.sourceActivity') AS activity FROM move_in_objects WHERE kind='user'").all<{id:string;activity:string|null}>()
   if(people.some(person=>!imported.results.some(user=>user.id===person)))fail('This schedule contains erased or missing person slots; keep it paused and create a new schedule with explicit gaps')
+  if(imported.results.some(user=>people.includes(user.id)&&(user.activity??'active')!=='active'))
+   fail('This schedule contains an inactive or ambiguous source person, or one without confirmed directory activity. Keep it paused and review that assignment.',409)
   const keys=Object.keys(input.members)
   if(keys.length!==people.length||keys.some(key=>!people.includes(key)))fail('Map every imported person exactly once; erased slots cannot be adopted')
   const mapped=people.map(person=>input.members[person])
@@ -69,8 +71,10 @@ export function installAdoption(api:any,body:(c:any)=>Promise<any>) {
   // One batch publishes both the native schedule and the import edit marker. Concurrent undo,
   // erasure, member revocation, another adoption or schedule edits invalidate this whole write.
   const result=await db.batch([
-   db.prepare(`UPDATE paging_control SET revision=revision+1,write_token=? WHERE id=1 AND revision=? AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM oc_current_sessions s JOIN oc_members m ON m.id=s.member WHERE s.token=? AND s.member=? AND s.expires>? AND json_extract(m.data,'$.active')=1 AND json_extract(m.data,'$.role')='admin') AND EXISTS(SELECT 1 FROM move_in_objects WHERE kind='schedule' AND id=? AND revision=? AND data=?) AND NOT EXISTS(SELECT 1 FROM paging_schedules WHERE id=?) AND ${completed} AND NOT EXISTS(${uncheckedSchedule}) ${policyRow?"AND EXISTS(SELECT 1 FROM move_in_objects WHERE kind='policy' AND id=? AND revision=? AND data=?) AND EXISTS(SELECT 1 FROM ik_provenance p JOIN ik_jobs j ON j.id=p.job_id WHERE p.target_kind='policy' AND p.target_id=? AND p.reversed=0 AND j.state='completed')":''}`)
-    .bind(token,s.revision,s.workspace.revision,c.get('sessionDigest'),c.get('actor').id,at,input.id,row.revision,row.data,schedule.id,input.id,input.id,...(policyRow?[input.policy.id,policyRow.revision,policyRow.data,input.policy.id]:[])),
+   db.prepare(`UPDATE paging_control SET revision=revision+1,write_token=? WHERE id=1 AND revision=? AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM oc_current_sessions s JOIN oc_members m ON m.id=s.member WHERE s.token=? AND s.member=? AND s.expires>? AND json_extract(m.data,'$.active')=1 AND json_extract(m.data,'$.role')='admin') AND EXISTS(SELECT 1 FROM move_in_objects WHERE kind='schedule' AND id=? AND revision=? AND data=?) AND NOT EXISTS(SELECT 1 FROM paging_schedules WHERE id=?) AND ${completed} AND NOT EXISTS(${uncheckedSchedule})
+   AND NOT EXISTS(SELECT 1 FROM json_each(?) person WHERE NOT EXISTS(SELECT 1 FROM move_in_objects u WHERE u.kind='user' AND u.id=person.value AND COALESCE(json_extract(u.data,'$.sourceActivity'),'active')='active'))
+   ${policyRow?"AND EXISTS(SELECT 1 FROM move_in_objects WHERE kind='policy' AND id=? AND revision=? AND data=?) AND EXISTS(SELECT 1 FROM ik_provenance p JOIN ik_jobs j ON j.id=p.job_id WHERE p.target_kind='policy' AND p.target_id=? AND p.reversed=0 AND j.state='completed')":''}`)
+    .bind(token,s.revision,s.workspace.revision,c.get('sessionDigest'),c.get('actor').id,at,input.id,row.revision,row.data,schedule.id,input.id,input.id,JSON.stringify(people),...(policyRow?[input.policy.id,policyRow.revision,policyRow.data,input.policy.id]:[])),
    putSchedule(db,schedule,token),
    ...(policy?[putPolicy(db,policy,token),db.prepare("UPDATE move_in_objects SET revision=?,data=? WHERE kind='policy' AND id=? AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND write_token=?)").bind(`adopted-${token}`,JSON.stringify({...JSON.parse(policyRow!.data),adopted:{policyId:policy.id,services,scheduleId:schedule.id,at:new Date(at).toISOString()}}),input.policy.id,token)]:[]),
    db.prepare('UPDATE workspace_control SET revision=revision+1,write_token=? WHERE id=1 AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND write_token=?)').bind(token,token),

@@ -160,6 +160,12 @@ export async function undo(request: DoorRequest, input: Record<string,unknown>) 
     ]);
     return {planId:id,state:'cancelled'};
   }
+  const allow = request.options.allowUndo?.(row);
+  if (allow) {
+    const check = await request.options.database.prepare('SELECT 1 WHERE '+allow.sql).bind(...allow.params ?? []).first();
+    if (!check) throw new DoorError('native_edit_conflict',409,{reason:'This import has been adopted in the workspace.'});
+    request = {...request, authority: sql(`(${request.authority.sql}) AND (${allow.sql})`, ...request.authority.params ?? [], ...allow.params ?? [])};
+  }
   const context = await jobContext(request,{...row,job_id:row.job_id}), job = await readD1ImportJob(row.job_id,context);
   const result = await (['completed','undoing','undone'].includes(job.state)?undoD1Import(job.id,context):rollbackD1Import(job.id,context)).catch(error=>{throw undoRefusal(error) ?? error;});
   await lineage(request);
