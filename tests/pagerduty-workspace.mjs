@@ -79,6 +79,28 @@ export async function pagerDutyWorkspace() {
       assert.equal(person.name,u===users[1]?u.name+' ('+u.id+')':u.name)
       assert.ok(state.teams.find(t=>t.id===id(u.teams[0].id)).members.includes(person.id))
     }
+    // Count through the product's read APIs independently of the adoption receipt.
+    const imported=rows=>rows.filter(row=>row.id.startsWith('pagerduty:'))
+    const expected=plan.counts.byKind
+    for(const [kind,rows] of Object.entries({users:state.members,teams:state.teams,services:state.services,
+      incidents:state.incidents,schedules:paging.schedules,escalation_policies:paging.policies,maintenance_windows:state.policies})){
+      assert.equal(imported(rows).length,expected[kind],kind)
+    }
+    assert.equal(imported(state.teams).flatMap(t=>t.members).length,expected.members)
+    assert.equal(imported(paging.schedules).flatMap(s=>s.overrides).length,expected.overrides)
+    assert.equal(imported(state.incidents).flatMap(i=>i.timeline).length,expected.log_entries)
+    assert.equal(status.subscriptions.length,expected.subscribers)
+    assert.equal(status.supporting.length,expected.relationships)
+    assert.equal((await read('/api/status')).services.filter(s=>s.id.startsWith('pagerduty:')).length,expected.business_services)
+    assert.equal((await read('/api/move-in/objects')).filter(r=>r.targetKind==='integration').length,expected.integrations)
+    let contacts=0,rules=0
+    for(const member of imported(state.members)){
+      const saved=await read('/api/members/'+member.id+'/notification-rules')
+      contacts+=saved.contacts.length;rules+=saved.rules.length
+    }
+    assert.equal(contacts,expected.contact_methods)
+    const retainedRules=new Set(receipt.differences.filter(d=>d.kind==='notification_rules'&&d.field==='*').map(d=>d.id))
+    assert.equal(rules+retainedRules.size,expected.notification_rules)
     assert.equal(status.subscriptions.filter(s=>s.active).length,4)
     assert.ok(status.subscriptions.find(s=>s.member===id(users[2].id)).active)
     assert.equal(status.subscriptions.find(s=>s.member===id(users.at(-1).id)).active,false)
