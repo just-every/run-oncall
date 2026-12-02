@@ -43,6 +43,8 @@ export interface ImportDoorRuntimeOptions extends ImportDoorSource {
   reversalPolicy?: D1ReversalPolicy;
   /** Explain an independently confirmed native edit during readback only. */
   explainNativeEdit?(row: TargetRow, provenance: ProvenanceRow, inherited: boolean): string | undefined;
+  /** An adopted snapshot may have only inherited targets. Fence reversal of the plan itself. */
+  allowUndo?(row: DoorPlanRow): D1Sql | undefined;
   /** Persist product check state under the admitted authority after a matching readback. */
   onReconciled?(request: DoorRequest, planId: string): Promise<void>;
 }

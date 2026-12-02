@@ -14,7 +14,7 @@ import { targets } from './target'
 import { IMPORT_DOOR_KEY } from './door-key'
 import { auditIdentity } from '../audit-store'
 import { expireInterruptedImports, importAttempt } from './import-lifecycle'
-import { clearCheckedLineage } from './check-state'
+import { allowAccountUndo, clearCheckedLineage } from './check-state'
 
 const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
 /** The saved-export bounds both mounts read a bundle under. */
@@ -73,7 +73,7 @@ export async function importDoorResponse(request: Request, env: Bindings): Promi
  }
  const attempt = typeof planId === 'string' ? importAttempt(env.DB, { planId }) : undefined
  const door = createImportDoorHandler({ database: attempt?.database ?? env.DB, targets, claim, installationId: IMPORT_DOOR_KEY, ownerPrincipalId: owner.id,
-  destination: 'oncall', format: 'json', limits: DOOR_LIMITS, onReconciled:clearCheckedLineage,
+  destination: 'oncall', format: 'json', limits: DOOR_LIMITS, allowUndo:allowAccountUndo, onReconciled:clearCheckedLineage,
   explainNativeEdit:(row,provenance,inherited)=>row.revision.startsWith('account-')?explainNativeEdit(row,provenance,inherited):undefined, async source(namespace) {
    const listed = importSource(namespace)
    if (!listed) return null

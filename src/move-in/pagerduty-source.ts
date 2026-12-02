@@ -6,7 +6,7 @@ const escape=(key:string)=>key.replaceAll('~','~0').replaceAll('/','~1')
 const referenceKinds:Record<string,string>={user:'users',schedule:'schedules',escalation_policy:'escalation_policies',team:'teams',service:'services',incident:'incidents',event_orchestration:'event_orchestrations'}
 const accountKinds=new Set(['services','integrations','teams','incidents','maintenance_windows','business_services','event_orchestrations'])
 type Binding={pointer:string;parentKind:string;parentId:string}
-const parentKinds:Record<string,string>={members:'teams',contact_methods:'users',notification_rules:'users',status_update_notification_rules:'users',overrides:'schedules',integrations:'services',log_entries:'incidents',subscribers:'business_services',incident_subscribers:'incidents',team_members:'teams',orchestration_routers:'event_orchestrations'}
+export const parentKinds:Record<string,string>={members:'teams',contact_methods:'users',notification_rules:'users',status_update_notification_rules:'users',overrides:'schedules',integrations:'services',log_entries:'incidents',subscribers:'business_services',incident_subscribers:'incidents',team_members:'teams',orchestration_routers:'event_orchestrations'}
 const wrappers:Record<string,string>={audit_records:'records',event_orchestrations:'orchestrations',automation_actions:'actions',scim_users:'Resources',incident_subscribers:'subscribers',team_members:'members'}
 // The documented single-detail key of each PagerDuty list response.
 export const pagerdutyDetail:Record<string,string>={users:'user',schedules:'schedule',escalation_policies:'escalation_policy',overrides:'override',services:'service',integrations:'integration',teams:'team',incidents:'incident',maintenance_windows:'maintenance_window',business_services:'business_service',event_orchestrations:'orchestration_path',orchestration_routers:'orchestration_path',contact_methods:'contact_method',notification_rules:'notification_rule',status_update_notification_rules:'status_update_notification_rule',log_entries:'log_entry',automation_actions:'action'}
@@ -76,6 +76,7 @@ function pages(value:any,bindings:Map<string,Binding>,bound:boolean) {
    }
    // Legacy empty responses have no child or parent binding. Only a complete
    // standalone sequence can validate without associating it with a parent.
+   if(parent)responseBindings.set(pointer,parent)
    const key=parent?JSON.stringify([parent.parentKind,parent.parentId]):parentKind&&!items.length?pointer:kind
    const group=grouped.get(key)??[];group.push(page);grouped.set(key,group)
   }
@@ -235,9 +236,10 @@ export function pagerdutyRecords(input:ParsedRecord[],savedBindings?:unknown,ori
    if(envelopes.get(row)!.length)(row.payload as any)._pdEnvelope=envelopes.get(row)
   }
  }
- if(directorySupplied) {
-  const activity=pagerdutyActivity(records)
-  for(const row of records.filter(row=>row.kind==='users'))(row.payload as any)._pdActivity=activity(row)
+ const activity=pagerdutyActivity(records,directorySupplied)
+ for(const row of records.filter(row=>row.kind==='users')) {
+  const evidence=activity(row)
+  if(directorySupplied || evidence.state!=='unknown') (row.payload as any)._pdActivity=evidence
  }
  return records
 }

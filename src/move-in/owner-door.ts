@@ -18,7 +18,7 @@ import { alreadyImported, changedSinceImport, Refusal, supersededBy } from './re
 import { expireInterruptedImports, importAttempt } from './import-lifecycle'
 import { pagerdutyAccount } from './pagerduty-saved-account'
 import { DoorError } from '../modules/import-kit/src/door/protocol'
-import { clearCheckedLineage, snapshotHeld } from './check-state'
+import { allowAccountUndo, clearCheckedLineage, snapshotHeld } from './check-state'
 import { reviewCoverageWarnings, savedReviewItems as review } from './review-copy'
 import { explainNativeEdit } from './native-check'
 
@@ -132,10 +132,11 @@ async function readPagerDutyAccount(c: any, input: Record<string, unknown> | und
  }
  const head = await current()
  if (!head?.authorized) return answer({ error: 'Current admin required' }, 403)
+ if (head.principal_id && head.principal_id!==member.id) return answer({ error: 'Importing administrator required' },403)
  if (input.planId !== undefined && head.plan_id !== input.planId) return answer({ error: 'import_account_changed' }, 409)
  if (!head.plan_id || !head.principal_id) return answer({ planId: null })
  if (!head.held) return answer({ error: 'snapshot_withdrawn' }, 410)
- const read = reader(db, 'pagerduty', head.principal_id)
+ const read = reader(db, 'pagerduty', member.id)
  try {
   const { plan } = await loadSnapshot(read, await planRow(read, head.plan_id))
   const account = pagerdutyAccount(plan)
@@ -144,7 +145,7 @@ async function readPagerDutyAccount(c: any, input: Record<string, unknown> | und
   // erasure, or session revocation cannot return the previous account.
   const checked = await current()
   if (!checked?.authorized) return answer({ error: 'Current admin required' }, 403)
-  if (checked.plan_id !== head.plan_id || !checked.principal_id) return answer({ error: 'import_account_changed' }, 409)
+  if (checked.plan_id !== head.plan_id || checked.principal_id!==member.id) return answer({ error: 'import_account_changed' }, 409)
   if (!checked.held) return answer({ error: 'snapshot_withdrawn' }, 410)
   if (detail === null) return answer({ error: 'account_record_not_found' }, 404)
   return answer(detail ? { planId: head.plan_id, detail } : { planId: head.plan_id, counts: account.counts, records: account.records })
@@ -179,7 +180,7 @@ export async function ownerImport(c: any): Promise<Response> {
   : null
  const door = createImportOperatorHandler({ database: db, targets, destination: 'oncall', format: 'json', limits: DOOR_LIMITS, ownerPrincipalId: checkOwner?.principal_id ?? actor.id,
   installationId: IMPORT_DOOR_KEY, appOrigin: runtimeBindings(c.env).AUTH_ORIGIN, ownerEmail: await approver(db, actor), namespace: vendor,
-  authorize: async () => session, reconciliationDetails, explainNativeEdit, onReconciled:clearCheckedLineage, ...source })
+  authorize: async () => session, reconciliationDetails, explainNativeEdit, allowUndo:allowAccountUndo, onReconciled:clearCheckedLineage, ...source })
  const send = async (sent: Request) => {
   const response = (await door(sent)) ?? answer({ error: 'not_found' }, 404)
   await attempt?.finish(response.ok)

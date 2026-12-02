@@ -156,6 +156,10 @@ export async function pagerDutyWorkspace() {
     console.log('PagerDuty workspace adoption passed: native records, active and inactive subscriptions, transactional rollback, concurrency, replay, no outbound requests')
   }finally{await w.close()}
   await directoryAdoption()
+  await accountInputReview()
+  await adoptedCatchup()
+  await accountActivityReadback()
+  await directoryErasure()
 }
 // REST and SCIM identify people in different namespaces. Exercise the join
 // through the public file door, including an ambiguous address and a nonmember.
@@ -193,6 +197,149 @@ async function directoryAdoption() {
       assert.equal(subscriptions.find(s=>s.member===id)?.active,index===4?undefined:active)
     }
     assert.equal((await w.outboundRequests()).length,0)
+  }finally{await w.close()}
+}
+// Check source evidence that two independently collected endpoint responses disagree on.
+export async function accountInputReview() {
+  const w=await localWorker({},{outboundLedger:true})
+  try {
+    const owner=await w.request('/api/setup',{name:'Review owner',password:'synthetic-review-owner-pass'})
+    assert.equal(owner.status,200)
+    const door=ownerDoor(w,owner.cookie),raw=JSON.parse(await readFile('tests/fixtures/pagerduty-aster-quay.json'))
+    const {id,name,email,role,type}=raw.users[0].users[0]
+    const user={id,name,email,role,type,invitation_sent:false}
+    const team=raw.teams[0].teams[0],teamRef={type:'team_reference',id:team.id}
+    const before=(await w.request('/api/state',undefined,owner.cookie)).value
+    async function adoptionResponse(file) {
+      const staged=await door.preview('pagerduty',JSON.stringify(file))
+      assert.equal(staged.status,200,staged.value.error)
+      const {planId,fingerprint}=staged.value
+      const review=await door.call('pagerduty','account-preview',{planId,reviewedFingerprint:fingerprint})
+      assert.equal((await door.call('pagerduty','discard',{planId})).status,200)
+      return review
+    }
+    const memberships=async (teams,members)=>adoptionResponse({
+      users:{users:[{...user,teams}]},teams:{teams:[team]},
+      members:{members,limit:25,offset:0,more:false,total:members.length},
+      _bindings:[{pointer:'/members',parentKind:'teams',parentId:team.id}],
+    })
+    const empty=await memberships([teamRef],[])
+    const extra=await memberships([],[{user:{type:'user_reference',id},role:'manager'}])
+    // A terminal page for another schedule cannot finish the first schedule's override list.
+    const override=(scheduleId,n,more)=>({schedule_id:scheduleId,limit:1,offset:0,more,
+      overrides:[{id:'PO'+n,user:{id,type:'user_reference'},start:'2026-12-01T00:00:00Z',end:'2026-12-02T00:00:00Z'}]})
+    const scoped=await adoptionResponse({users:{users:[user]},overrides:[override('PS1',1,true),override('PS2',2,false)]})
+    const chunks=()=>w.sql('SELECT count(*) AS n FROM ik_door_chunks')[0].n
+    const beforeSuffix=chunks()
+    const suffix=await door.preview('pagerduty',JSON.stringify({users:{users:[user]},audit_records:{records:[
+      {id:'history',action:'update',method:{type:'token',truncated_token:'fixture-only'}}]}}))
+    assert.deepEqual({emptyRoster:empty.status,explicitNonmember:extra.status,partialOverrides:scoped.status,auditCredential:suffix.status},
+      {emptyRoster:400,explicitNonmember:400,partialOverrides:400,auditCredential:400})
+    for(const result of [empty,extra])assert.match(result.value.error,/team membership/i)
+    assert.match(scoped.value.error,/overrides pagination/i)
+    assert.match(suffix.value.error,/truncated_token/)
+    assert.equal(chunks(),beforeSuffix,'refused audit credentials leave no saved file chunks')
+    assert.deepEqual((await w.request('/api/state',undefined,owner.cookie)).value,before)
+    assert.deepEqual(await w.outboundRequests(),[])
+  }finally{await w.close()}
+}
+
+export async function adoptedCatchup() {
+  const w=await localWorker({},{outboundLedger:true})
+  try {
+    const owner=await w.request('/api/setup',{name:'Catch-up owner',password:'synthetic-catchup-owner-pass'})
+    assert.equal(owner.status,200)
+    const door=ownerDoor(w,owner.cookie)
+    const file={users:{users:[{id:'PU1',type:'user',role:'user',name:'River',email:'river@example.org',invitation_sent:false}]}}
+    async function stage(input) {
+      const plan=await door.preview('pagerduty',JSON.stringify(input))
+      assert.equal(plan.status,200,plan.value.error)
+      assert.equal((await door.apply('pagerduty',plan.value)).status,200)
+      const check=await door.call('pagerduty','reconcile',{planId:plan.value.planId})
+      assert.equal(check.value.ok,true)
+      return {planId:plan.value.planId,reviewedFingerprint:plan.value.fingerprint}
+    }
+    await stage(file)
+    const head=await stage({...file,services:{services:[{id:'PS1',name:'Dock',type:'service'}]}})
+    const preview=await door.call('pagerduty','account-preview',head)
+    assert.equal(preview.status,200,preview.value.error)
+    const adopted=await door.call('pagerduty','account-adopt',{...head,workspaceFingerprint:preview.value.workspaceFingerprint})
+    assert.equal(adopted.status,200,adopted.value.error)
+    const password='synthetic-second-admin-pass'
+    const other=await w.request('/api/members',{name:'Second reviewer',role:'admin',password},owner.cookie)
+    assert.equal(other.status,201)
+    const reviewer=await w.request('/api/login',{name:'Second reviewer',password})
+    assert.equal(reviewer.status,200)
+    // The custody check precedes lookup even for a record that doesn't exist.
+    const privateRead=await door.call('pagerduty','account',{planId:head.planId,kind:'users',id:'absent'},reviewer.cookie)
+    assert.equal(privateRead.status,403,'the other administrator has journal check access only')
+    const inventory=await w.request('/api/move-in/objects',undefined,owner.cookie)
+    const member=inventory.value.find(row=>row.targetId==='river@example.org')
+    const undo=await door.undo('pagerduty',head.planId)
+    assert.deepEqual({link:member?.value.adopted?.memberId,undo:undo.status},{link:'pagerduty:PU1',undo:409})
+    assert.equal((await door.call('pagerduty','account',{})).value.planId,head.planId)
+    assert.deepEqual(await w.outboundRequests(),[])
+  }finally{await w.close()}
+}
+export async function accountActivityReadback() {
+  const w=await localWorker({},{outboundLedger:true})
+  try {
+    const owner=await w.request('/api/setup',{name:'Activity owner',password:'synthetic-activity-owner-pass'})
+    assert.equal(owner.status,200)
+    const door=ownerDoor(w,owner.cookie),raw=JSON.parse(await readFile('tests/fixtures/pagerduty-aster-quay.json'))
+    const users=raw.users[0].users.slice(0,4).map(({id,name,email,role,type},i)=>({id,name,email,role,type,invitation_sent:i===2}))
+    const service={id:'PBS1',name:'Transit',type:'business_service'}
+    const file={users:{users},business_services:{business_services:[service]},
+      audit_records:{records:[{id:'AUD1',action:'delete',root_resource:{id:users[1].id,type:'user_reference'}}]},
+      subscribers:{subscribers:[{subscriber_id:users[0].id,subscriber_type:'user'}],limit:25,offset:0,more:false,total:1},
+      _bindings:[{pointer:'/subscribers/subscribers/0',parentKind:'business_services',parentId:service.id}]}
+    async function readback(input) {
+      const plan=await door.preview('pagerduty',JSON.stringify(input))
+      assert.equal(plan.status,200,plan.value.error)
+      assert.equal((await door.apply('pagerduty',plan.value)).status,200)
+      const {planId}=plan.value
+      const objects=(await w.request('/api/move-in/objects',undefined,owner.cookie)).value
+      const people=[]
+      for(const user of users){
+        const detail=await door.call('pagerduty','account',{planId,kind:'users',id:user.id})
+        assert.equal(detail.status,200)
+        const paused=objects.find(r=>r.targetKind==='user' && r.targetId===user.email)
+        people.push([detail.value.detail.activity.state,paused.value.sourceActivity,detail.value.detail.subscriptions[0]?.state])
+      }
+      return people
+    }
+    const rest=await readback(file)
+    const directory=await readback({...file,scim_users:{Resources:users.map(u=>({id:'directory-'+u.id,userName:u.email,active:true})),
+      startIndex:1,totalResults:users.length,itemsPerPage:users.length}})
+    const expected=users.map((_,i)=>[i===1||i===2?'inactive':'active',i===1||i===2?'inactive':'active',i===0?'subscribed':'not listed'])
+    assert.deepEqual({rest,directory},{rest:expected,directory:expected})
+    assert.deepEqual(await w.outboundRequests(),[])
+  }finally{await w.close()}
+}
+export async function directoryErasure() {
+  const w=await localWorker()
+  try {
+    const owner=await w.request('/api/setup',{name:'Archive owner',password:'synthetic-erasure-owner-pass'})
+    assert.equal(owner.status,200)
+    const door=ownerDoor(w,owner.cookie)
+    const users=['North','South'].map((name,i)=>({id:'PU'+i,type:'user',name,email:name.toLowerCase()+'@example.org',role:'user',invitation_sent:false}))
+    // The provisioning directory happens to use the other person's REST ID.
+    const directory={id:users[1].id,userName:users[0].email,active:true}
+    const file={users:{users},scim_users:{Resources:[directory],totalResults:1,startIndex:1,itemsPerPage:1},
+      business_services:{business_services:[{id:'PB1',type:'business_service',name:'Harbour'}]},
+      subscribers:{subscribers:users.map(u=>({subscriber_type:'user',subscriber_id:u.id})),limit:25,offset:0,more:false,total:2},
+      _bindings:[{pointer:'/subscribers',parentKind:'business_services',parentId:'PB1'}]}
+    const plan=await door.preview('pagerduty',JSON.stringify(file))
+    assert.equal(plan.status,200,plan.value.error)
+    assert.equal((await door.apply('pagerduty',plan.value)).status,200)
+    const retained=()=>w.sql(`SELECT json_extract(e.value,'$.source.kind') AS kind,json_extract(e.value,'$.source.sourceId') AS id
+      FROM ik_jobs j,json_each(j.plan_json,'$.entries') e WHERE json_extract(e.value,'$.erased') IS NOT 1 ORDER BY kind,id`)
+    const before=retained()
+    assert.equal(before.length,6)
+    const erased=await w.request('/api/move-in/erase',{email:users[0].email,confirmation:'erase '+users[0].email},owner.cookie)
+    assert.equal(erased.status,200,erased.value.error)
+    assert.deepEqual(retained(),before.filter(r=>r.kind==='business_services'||r.kind==='users'&&r.id===users[1].id||
+      r.kind==='subscribers'&&r.id==='PB1:user:'+users[1].id))
   }finally{await w.close()}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await pagerDutyWorkspace()

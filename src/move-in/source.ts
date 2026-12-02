@@ -13,7 +13,7 @@ const escape=(key:string)=>key.replaceAll('~','~0').replaceAll('/','~1')
 function refuseCredentials(value:unknown,pointer:string) {
  if(Array.isArray(value))value.forEach((item,index)=>refuseCredentials(item,`${pointer}/${index}`))
  else if(value&&typeof value==='object')for(const [key,child] of Object.entries(value)) {
-  if(credentialKey.test(key))fail(`Credential-bearing field "${key}" at ${pointer}/${escape(key)}: remove it from the saved response; Oncall never accepts keys or tokens`)
+  if(credentialKey.test(key) || key==='truncated_token' && child!=null)fail(`Credential-bearing field "${key}" at ${pointer}/${escape(key)}: remove it from the saved response; Oncall never accepts keys or tokens`)
   refuseCredentials(child,`${pointer}/${escape(key)}`)
  }
 }

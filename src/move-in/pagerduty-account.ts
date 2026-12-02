@@ -4,6 +4,7 @@ import { validatePolicy, type EscalationPolicy } from '../family/response-operat
 import { scheduleServices, type Schedule } from '../family/response-operations/schedules'
 import { derivedStatus } from '../business-status/model'
 import type { SourceRecord } from '../modules/import-kit/src/types'
+import { parentKinds, pagerdutyWrapper } from './pagerduty-source'
 import { mailbox } from './rotations'
 import { adoptCoverage, nativeId } from './pagerduty-coverage'
 
@@ -14,24 +15,44 @@ type Difference = {kind:string;id:string;field:string;reason:string}
 type Source = {kind:string;id:string;data:Record<string,any>}
 // Read original envelope fields so this check also protects plans saved by
 // older versions of the file door. Bound lists were checked per parent.
-function requireCompleteUnboundLists(rows:Source[]) {
-  const fields=rows.flatMap(row=>(row.data._pdEnvelope??[]) as [string,unknown][])
-  if(fields.some(([pointer])=>pointer==='/_bindings'||pointer.startsWith('/_bindings/')))return
-  const lastPages=new Map<string,{index:number;pending:boolean}>()
-  for(const [pointer,value] of fields) {
-    const page=/^\/([^/]+)(?:\/(\d+))?\/(more|next_cursor)$/.exec(pointer)
-    if(!page)continue
-    const [,kind,index,marker]=page,ordinal=Number(index??0),previous=lastPages.get(kind)
-    const pending=marker==='more'?value===true:value!==null
-    if(!previous || ordinal>previous.index)lastPages.set(kind,{index:ordinal,pending})
-    else if(ordinal===previous.index && pending)previous.pending=true
+function requireCompleteUnboundLists(records:SourceRecord[]) {
+  const fields=new Map(records.flatMap(row=>((row.payload as Source['data'])._pdEnvelope??[]) as [string,unknown][]))
+  if([...fields.keys()].some(pointer=>pointer==='/_bindings'||pointer.startsWith('/_bindings/')))return
+  const sequences=new Map<string,{kind:string;pages:{index:number;pending:boolean;offset:unknown;limit:unknown;total:unknown;count:number}[]}>()
+  for(const pointer of fields.keys()) {
+    const marker=/^(\/([^/]+)(?:\/(\d+))?)\/(more|next_cursor)$/.exec(pointer)
+    if(!marker)continue
+    const [,path,kind,index]=marker
+    if(marker[4]==='next_cursor' && fields.has(path+'/more'))continue
+    const start=path+'/'+pagerdutyWrapper(kind)+'/'
+    const items=records.filter(row=>row.kind===kind && row.location.pointer?.startsWith(start))
+    const pending=fields.get(path+'/more')===true || fields.get(path+'/next_cursor')!=null
+    const parentKind=parentKinds[kind]
+    const parents=new Set(items.map(row=>{
+      const v=row.payload as Source['data']
+      return v._parent?.id??v.schedule_id??v.incident?.id??v.service?.id
+    }).filter(Boolean))
+    const owner=fields.get(path+'/schedule_id')??fields.get(path+'/scheduleId')??(parents.size===1?[...parents][0]:undefined)
+    // An unbound response can only establish its own completeness. A later
+    // page for an unknown (or different) parent cannot finish its sequence.
+    const key=JSON.stringify([kind,parentKind?owner??path:null])
+    const sequence=sequences.get(key)??{kind,pages:[]}
+    sequence.pages.push({index:Number(index??0),pending,offset:fields.get(path+'/offset'),
+      limit:fields.get(path+'/limit'),total:fields.get(path+'/total'),count:items.length})
+    sequences.set(key,sequence)
   }
-  for(const [kind,page] of lastPages)if(page.pending)
-    fail(`Incomplete PagerDuty ${kind} pagination. Save the remaining list pages before adopting workspace records.`)
+  for(const {kind,pages} of sequences.values()) {
+    pages.sort((a,b)=>a.index-b.index)
+    const count=pages.reduce((sum,page)=>sum+page.count,0)
+    if(pages.some((page,i)=>page.pending!==(i<pages.length-1) ||
+      page.offset!==undefined && page.offset!==(i?Number(pages[i-1].offset)+Number(pages[i-1].limit):0) ||
+      page.pending && page.limit!==undefined && page.count!==page.limit || page.total!=null && page.total!==count))
+      fail(`Incomplete PagerDuty ${kind} pagination. Save the remaining list pages with their parent bindings before adopting workspace records.`)
+  }
 }
 export function accountProposal(records:SourceRecord[], state:State, existing:Schedule[], actor:Member, at:string) {
   const rows:Source[]=records.map(row=>({kind:row.kind,id:row.sourceId,data:row.payload as Source['data']}))
-  requireCompleteUnboundLists(rows)
+  requireCompleteUnboundLists(records)
   const of=(kind:string)=>rows.filter(row=>row.kind===kind)
   const differences:Difference[]=[], applied:Record<string,number>=Object.create(null)
   const note=(r:Source,field:string,reason:string)=>differences.push({kind:r.kind,id:r.id,field,reason})
@@ -70,7 +91,7 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
     const eligible = !deleted.has(r.id) && (u.active===undefined || u.active===true) && !['deleted','suspended','disabled'].includes(u.status)
     const confirmed = u.invitation_sent===false || (directory==='active' && u.invitation_sent===undefined)
     const permitted = !directory || directory === 'active'
-    if(!permitted) note(r,'scim_users','Directory activity is '+directory+'. Profile and subscriptions remain inactive.')
+    if(!permitted) note(r,'activity','Source activity is '+directory+'. Profile and subscriptions remain inactive.')
     const member=add(state.members,{id:nativeId(r.id),name:available?name:name.slice(0,96-r.id.length)+' ('+r.id+')',
       role:role??'viewer',active:!!role && eligible && confirmed && permitted})
     if(state.members.filter(m=>m.name===member.name).length>1) fail('Conflicting workspace name for '+r.id,409)
@@ -89,8 +110,12 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
     const rosterIds=roster.map(m=>m.data.user.id)
     if(new Set(rosterIds).size!==rosterIds.length) fail('Duplicate team membership for '+r.id)
     const userTeams=users.filter(u=>u.data.teams?.some((t:any)=>t.id===r.id)).map(u=>u.id)
-    if(roster.length && userTeams.some(id=>!rosterIds.includes(id))) fail('Conflicting team membership for '+r.id)
-    const current=roster.length?rosterIds:userTeams
+    // Response-level bindings (including empty lists) are retained with their parent.
+    const hasRoster=roster.length>0 || (r.data._pdEnvelope??[]).some(([key,value]:[string,unknown])=>
+      key.endsWith('/pointer') && typeof value==='string' && /^\/(?:members|team_members)(?:\/\d+)?$/.test(value))
+    if(hasRoster && users.some(u=>Array.isArray(u.data.teams) && rosterIds.includes(u.id)!==userTeams.includes(u.id)))
+      fail('Conflicting team membership for '+r.id)
+    const current=hasRoster?rosterIds:userTeams
     for(const m of roster) carry(m,['user','role'])
     add(state.teams??=[],{id:nativeId(r.id),name:r.data.name,visibility:'public',revision:1,active:true,
       members:current.map(id=>nativeId(id)),managers:roster.filter(m=>m.data.role==='manager'&&members.get(m.data.user.id)?.active).map(m=>nativeId(m.data.user.id))})

@@ -6,6 +6,7 @@ import { loadSnapshot, planRow } from '../modules/import-kit/src/door/store'
 import { DoorError } from '../modules/import-kit/src/door/protocol'
 import type { DoorRequest } from '../modules/import-kit/src/door/types'
 import type { D1Sql } from '../modules/import-kit/src/d1/types'
+import { mailbox } from './rotations'
 import { accountProposal } from './pagerduty-account'
 
 /** Publish an explicit owner-reviewed native edit after the ordinary file
@@ -34,20 +35,20 @@ export async function adoptPagerDutyAccount(read:DoorRequest, db:D1Database, aut
   const check=async()=>{if(!await db.prepare('SELECT 1 WHERE '+guard).bind(...params()).first())
     fail('Reconcile the current completed import as its administrator before adopting workspace records',409)}
   await check()
-  const {saved,jobId}=await (async()=>{
+  const saved=await (async()=>{
     try{
       const row=await planRow(read,input.planId as string)
-      return {saved:await loadSnapshot(read,row),jobId:row.job_id}
+      return await loadSnapshot(read,row)
     }
     catch(e){if(e instanceof DoorError) fail(e.code,e.status);throw e}
   })()
   const snap=await pagingSnapshot(db)
   const marker='pd-account:'+saved.bundleSha256
-  if(snap.workspace.audit.some(entry=>entry.id===marker)) {
+  if(snap.workspace.audit.some(entry=>entry.id===marker && entry.kind==='pagerduty-account-adopted')) {
     await check()
     return {alreadyAdopted:true,source:saved.sourceCount}
   }
-  const workspaceFingerprint=sha256(canonicalJson([saved.id,actor.id,input.reviewedFingerprint,snap.workspace.revision,snap.revision,'pagerduty-account-v1']))
+  const workspaceFingerprint=sha256(canonicalJson([saved.id,actor.id,input.reviewedFingerprint,snap.workspace.revision,snap.revision,'pagerduty-account-v2']))
   if(publish && workspaceFingerprint!==input.workspaceFingerprint) fail('Workspace changed since adoption preview. Review it again.',409)
   const at=new Date().toISOString()
   const proposal=accountProposal(saved.plan.source.records,snap.workspace,snap.archive.schedules,actor,at)
@@ -56,6 +57,13 @@ export async function adoptPagerDutyAccount(read:DoorRequest, db:D1Database, aut
   bound({...snap.archive,schedules:[...snap.archive.schedules,...proposal.schedules],policies:[...snap.archive.policies,...proposal.escalations]})
   snap.workspace.audit.push({id:marker,at,actor:actor.id,kind:'pagerduty-account-adopted',text:'Adopted the reviewed PagerDuty workspace.'})
   checkWorkspaceSize(snap.workspace)
+  const inventory=new Map(saved.records.filter(r=>r.kind==='users').map(r=>[r.sourceId,r.targets]))
+  const links=saved.plan.source.records.filter(r=>r.kind==='users').map(user=>{
+    const email=mailbox((user.payload as {email:string}).email)
+    const target=inventory.get(user.sourceId)?.find(t=>t.kind==='user' && t.id===email)
+    if(!target) fail('Imported identity differs from the reviewed user '+user.sourceId,409)
+    return {email,sourceId:user.sourceId,ownerPlan:target.ownerPlanId,identity:target.sourceIdentity}
+  })
   if(!publish){await check();return {...proposal.receipt,workspaceFingerprint}}
   const token=crypto.randomUUID(),gate='EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND write_token=?)'
   const results=await db.batch([
@@ -65,10 +73,17 @@ export async function adoptPagerDutyAccount(read:DoorRequest, db:D1Database, aut
     db.prepare('UPDATE workspace_control SET revision=revision+1,write_token=? WHERE id=1 AND '+gate).bind(token,token),
     ...workspaceRows(db,snap.workspace,token),
     ...proposal.schedules.map(s=>putSchedule(db,s,token)),...proposal.escalations.map(p=>putPolicy(db,p,token)),
-    // Guarded undo on either transport recognizes the adopted native profiles.
-    db.prepare(`UPDATE move_in_objects SET revision=?,data=json_set(data,'$.adopted',json_object('memberId','pagerduty:'||json_extract(data,'$.sourceId')))
-      WHERE kind='user' AND EXISTS(SELECT 1 FROM ik_provenance p WHERE p.job_id=? AND p.reversed=0
-      AND p.target_kind='user' AND p.target_id=move_in_objects.id) AND ${gate}`).bind('account-'+token,jobId,token),
+    // Bind every adopted profile to the exact retained target, including profiles
+    // a catch-up inherited. Losing any binding rolls back the native writes too.
+    db.prepare(`UPDATE move_in_objects AS u SET revision=?,data=json_set(data,'$.adopted',json_object('memberId','pagerduty:'||json_extract(data,'$.sourceId')))
+      WHERE u.kind='user' AND EXISTS(SELECT 1 FROM json_each(?) link
+        JOIN ik_door_plans d ON d.id=json_extract(link.value,'$.ownerPlan') AND d.namespace='pagerduty' AND d.installation_id=?
+        JOIN ik_provenance p ON p.job_id=d.job_id AND p.destination='oncall' AND p.reversed=0
+        WHERE p.target_kind='user' AND p.target_id=u.id AND p.source_identity=json_extract(link.value,'$.identity')
+        AND u.id=json_extract(link.value,'$.email') AND json_extract(u.data,'$.sourceId')=json_extract(link.value,'$.sourceId')
+        AND u.revision=json_extract(p.record_json,'$.appliedRevision')) AND ${gate}`).bind('account-'+token,JSON.stringify(links),read.access.installationId,token),
+    db.prepare(`INSERT INTO ik_d1_assertions(ok) SELECT changes()=? WHERE ${gate}`).bind(links.length,token),
+    db.prepare('DELETE FROM ik_d1_assertions WHERE '+gate).bind(token),
   ])
   if(results[0].meta.changes!==1) fail('Workspace, import or administrator changed. Review adoption again.',409)
   return {...proposal.receipt,alreadyAdopted:false}

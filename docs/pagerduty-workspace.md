@@ -29,7 +29,7 @@ The fixture uses the public [PagerDuty REST schema](https://github.com/PagerDuty
 
 ## Field disposition
 
-This table covers the fields in the fixture and the supported transformations. An administrator can inspect retained source fields in **Move in → Saved PagerDuty account → Load saved account**. A native count includes represented relationships such as an audit deletion, team membership or override. Input and native counts therefore describe different things.
+This table covers the fields in the fixture and the supported transformations. The administrator who applied the import can inspect retained source fields in **Move in → Saved PagerDuty account → Load saved account**. A native count includes represented relationships such as an audit deletion, team membership or override. Input and native counts therefore describe different things.
 
 | Source | Workspace representation | Retained source fields and limits |
 | --- | --- | --- |

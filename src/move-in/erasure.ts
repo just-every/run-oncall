@@ -125,10 +125,18 @@ export async function eraseImportedPerson(ctx: D1ImportContext, email: string, s
   if (applied?.adopted?.memberId) fail('This imported profile was adopted. Erase the workspace member with the linked import identity to remove both copies.',409)
   if (applied?.sourceId !== undefined) ids.add(String(applied.sourceId))
   const mailOf = (record: any) => { try { return String(record.email ?? record.username ?? record.userName ?? '').trim().toLowerCase() } catch { return '' } }
-  await relatedSelection(ctx, { source(record) { if (['users','scim_users'].includes(record.kind) && mailOf(record.payload) === email) ids.add(String((record.payload as any).id ?? record.sourceId)); return false } })
+  let directoryMatch=false
+  await relatedSelection(ctx, { source(record) {
+    if (mailOf(record.payload)===email) {
+      if (record.kind==='users') ids.add(String((record.payload as any).id ?? record.sourceId))
+      // Provisioning IDs do not identify REST users or targets of routing references.
+      if (record.kind==='scim_users') directoryMatch=true
+    }
+    return false
+  } })
   // Door custody (an unplanned upload or a plan awaiting approval) counts as pending too: the erasure withdraws those bundles whole.
   const held = await inDoorCustody(db as unknown as D1Database, email, ids)
-  const pending = ids.size > 0 || held
+  const pending = ids.size > 0 || directoryMatch || held
   if (!user && !pending) fail('No imported person has that email', 404)
   const { erasure, portability } = await services(db)
   const native = user ? await erasure.nativeStatements('move-in-person', { kind: 'user', id: email }) : null

@@ -1,5 +1,5 @@
 import { fail } from '../family/response-operations/domain'
-import type { DoorRequest } from '../modules/import-kit/src/door/types'
+import type { DoorPlanRow, DoorRequest } from '../modules/import-kit/src/door/types'
 
 export const snapshotHeld = (plan: string) =>
  `EXISTS(SELECT 1 FROM ik_door_plan_chunks WHERE plan_id=${plan})`
@@ -43,4 +43,11 @@ export async function clearCheckedLineage({options:{database},access:{installati
   SELECT l.id FROM lineage l JOIN ik_door_plans p ON p.id=l.id JOIN ik_jobs j ON j.id=p.job_id
   WHERE j.state='completed' AND ${snapshotHeld('l.id')}
  ) AND (${authority.sql})`).bind(planId,installationId,namespace,installationId,namespace,...authority.params??[])])
+}
+
+/** The audit marker commits with native adoption even if the head inherited every user. */
+export function allowAccountUndo(plan: DoorPlanRow) {
+ return plan.namespace==='pagerduty'
+  ? {sql:"NOT EXISTS(SELECT 1 FROM oc_audit WHERE id=? AND json_extract(data,'$.kind')='pagerduty-account-adopted')",params:['pd-account:'+plan.bundle_sha256]}
+  : undefined
 }
