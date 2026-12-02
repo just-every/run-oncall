@@ -66,6 +66,8 @@ export function StatusPanel({actor, state}: {actor: Member; state?: State | null
       {service.notices.length > 0 && <div aria-label="Recorded impact obligations"><h4>Recorded impact obligations</h4>{service.notices.map((record: any) => <p key={record.id}>{record.businessName} · {record.phase?`impact ${record.phase} · `:''}{record.derivedStatus} · {record.channel} · {record.state} · no sender · non-automatic. {record.approvedUpdate === null && 'No approved update is available.'}</p>)}</div>}
       {canManageBusinessStatus(actor, service) && <details><summary>Manage internal status</summary>
         {admin && state && <StatusAudience service={service} actorId={actor.id} members={state.members} onServices={receiveServices}/>}
+        {!!service.subscriptions?.length&&<details><summary>Member subscriptions ({service.subscriptions.length})</summary>
+          <ul>{service.subscriptions.map((s:{member:string;channel:string;active:boolean})=><li key={s.member}>{state?.members.find(m=>m.id===s.member)?.name??s.member} · {s.channel} · {s.active?'subscribed':'unsubscribed'}</li>)}</ul></details>}
         <ManualStatus service={service} busy={busy} save={save}/>
         {state && <Form inlineValidation busy={busy} label="Subscribe member" onSubmit={data => save({...data,action:'subscribe',id:service.id,revision:service.revision,active:data.active==='true'})}>
           <Field name="member" label="Subscriber">{state.members.filter(member => member.active && (member.role !== 'stakeholder' || service.audience.includes(member.id))).map(member => <option key={member.id} value={member.id}>{member.name}</option>)}</Field>

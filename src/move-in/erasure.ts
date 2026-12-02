@@ -122,6 +122,7 @@ export async function eraseImportedPerson(ctx: D1ImportContext, email: string, s
   const user = await db.prepare("SELECT data FROM move_in_objects WHERE kind='user' AND id=?").bind(email).first<{ data: string }>()
   // The vendor ids the person goes by in retained source records, applied or still pending.
   const ids = new Set<string>(), applied = user ? JSON.parse(user.data) : null
+  if (applied?.adopted?.memberId) fail('This imported profile was adopted. Erase the workspace member with the linked import identity to remove both copies.',409)
   if (applied?.sourceId !== undefined) ids.add(String(applied.sourceId))
   const mailOf = (record: any) => { try { return String(record.email ?? record.username ?? '').trim().toLowerCase() } catch { return '' } }
   await relatedSelection(ctx, { source(record) { if (record.kind === 'users' && mailOf(record.payload) === email) ids.add(String((record.payload as any).id ?? record.sourceId)); return false } })

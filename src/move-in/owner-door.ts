@@ -1,3 +1,4 @@
+import { adoptPagerDutyAccount } from './account-adoption'
 import {vendorName,vendorNames} from './vendor-formats'
 import { preview as previewResponse } from '../modules/import-kit/src/door/planning'
 import { auditIdentity } from '../audit-store'
@@ -141,6 +142,10 @@ export async function ownerImport(c: any): Promise<Response> {
   return response
  }
  const read = reader(db, vendor as Vendor, actor.id)
+ if (action==='account-preview'||action==='account-adopt'||action==='account-records') {
+  if(request.method!=='POST') return answer({error:'Use POST'},405)
+  return answer(await adoptPagerDutyAccount(read,db,session,actor,input,action))
+ }
  if (action === 'plan') {
   // Every refusal this preview names takes the file with it.
   const refuse = async (fault: Fault) => { await withdrawUpload(db, session, vendor, input?.uploadId); return refusal(fault) }

@@ -152,6 +152,10 @@ The same reviewed file door now inventories [Splunk](docs/move-in.md#splunk-save
 
 The callback uses PKCE and the installation’s two optional settings, seals a token with AES-GCM under `SESSION_SECRET` with label `oncall-move-in-token-v1`, and lands on `/settings/move-in?connected=pagerduty`. The HttpOnly, SameSite=Lax cookie is scoped to `/api/move-in/` for at most ten minutes. Encrypted, archive-excluded consent leases let the existing minute task revoke abandoned connections starting at eight minutes. A completed read revokes and clears custody. Provider outages cannot establish successful revocation: the app names the failure and the minute task discards expired custody, with manual app revocation at PagerDuty as the recovery.
 
+## Adopt a PagerDuty workspace
+
+After reconciling a paused account import, an administrator can adopt its people, recorded contact preferences, teams, rotas, services, maintenance windows, incidents and status subscriptions into the working installation. A local agent can run the same reviewed operation from a file and receive counts and per-record differences. [Agent command, field mapping and timed rehearsal](docs/pagerduty-workspace.md)
+
 ## PagerDuty account files from the owner's tooling
 
 The saved-file door additionally reads PagerDuty `services` with embedded
@@ -162,7 +166,7 @@ produced**. The shipped downloadable exporter and in-app read still collect only
 users, schedules, overrides and escalation policies, with schedule comparison
 timelines. Their code and OAuth scopes are unchanged.
 
-Every source object, including each embedded integration, has one review
+During paused import, every source object, including each embedded integration, has one review
 decision and retained provenance. Phone/SMS country code plus national digits
 become unverified E.164 contacts; malformed or ambiguous methods are named, and
 email, push and notification rules remain notes. No imported contact satisfies

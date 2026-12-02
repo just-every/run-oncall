@@ -1,3 +1,4 @@
+import { AccountAdoption } from './AccountAdoption'
 import {useEffect,useState,useRef} from 'react'
 import {createPortal} from 'react-dom'
 import {FailureLine,useActionFailure,hasChangeBase} from '../app/FailureLine'
@@ -147,6 +148,7 @@ export function MoveIn({admin,connect,request}:{admin:boolean;connect:boolean;re
    setJob(result);await refreshAfterSave();return result
   },{retryInput:hasPlan||Boolean(selected?.id)})
  }} undo={()=>setConfirmUndo(true)}/>
+ {job?.vendor==='pagerduty'&&job.door&&!job.checkOnly&&job.state==='completed'&&!job.needsCheck&&!job.checkUnavailable&&<AccountAdoption key={job.door.planId} planId={job.door.planId} fingerprint={job.door.fingerprint} refresh={refreshAfterSave}/>}
  {confirmUndo&&<InlineConfirm action="Confirm undo" keep="Keep this import" busy={busy} onCancel={()=>setConfirmUndo(false)} onConfirm={()=>{
   const selected=job
   const hasPlan=Boolean(selected?.door?.planId)

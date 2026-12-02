@@ -5,7 +5,8 @@ import type {Vendor} from './source'
 /** True when the zone's UTC offset differs anywhere between the two instants. */
 export function crossesOffsetChange(zone:string,from:string,to:string) {
  const start=Date.parse(from),end=Date.parse(to),step=Math.max(3*3600e3,Math.ceil((end-start)/5000))
- const offset=(at:number)=>new Intl.DateTimeFormat('en-US',{timeZone:zone,timeZoneName:'longOffset'}).formatToParts(at).find(p=>p.type==='timeZoneName')?.value
+ const formatter=new Intl.DateTimeFormat('en-US',{timeZone:zone,timeZoneName:'longOffset'})
+ const offset=(at:number)=>formatter.formatToParts(at).find(p=>p.type==='timeZoneName')?.value
  const first=offset(start)
  for(let at=start+step;at<end;at+=step)if(offset(at)!==first)return true
  return offset(end)!==first

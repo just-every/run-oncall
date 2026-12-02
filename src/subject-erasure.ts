@@ -194,6 +194,7 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
    if(input.identitiesReviewed!==true||!Array.isArray(input.importedPeople)||input.importedPeople.some((v:unknown)=>typeof v!=='string')||new Set(input.importedPeople).size!==input.importedPeople.length)fail('Review and select this member’s retained imported identities',409)
    const people=(await db.prepare("SELECT id,data FROM move_in_objects WHERE kind='user'").all<{id:string;data:string}>()).results
    const aliases=new Set<string>(input.importedPeople)
+   for(const person of people)if(JSON.parse(person.data).adopted?.memberId===id)aliases.add(person.id)
    if([...aliases].some(mail=>!people.some(p=>p.id===mail)))fail('An imported identity changed; reload and review',409)
    if(people.some(p=>p.id.toLowerCase()===member.name.toLowerCase()&&!aliases.has(p.id)))fail('Select the retained imported identity matching this member before erasing',409)
    // A native email also fences pending/unapplied copies, even when no user target was applied.

@@ -1,3 +1,4 @@
+import { explainNativeEdit } from './native-check'
 import { verifyImportGrant } from '../modules/import-kit/src/door/grants'
 import type { DoorRequest } from '../modules/import-kit/src/door/types'
 import { sourceRefusal, withdrawUpload } from './saved-file-refusals'
@@ -72,7 +73,8 @@ export async function importDoorResponse(request: Request, env: Bindings): Promi
  }
  const attempt = typeof planId === 'string' ? importAttempt(env.DB, { planId }) : undefined
  const door = createImportDoorHandler({ database: attempt?.database ?? env.DB, targets, claim, installationId: IMPORT_DOOR_KEY, ownerPrincipalId: owner.id,
-  destination: 'oncall', format: 'json', limits: DOOR_LIMITS, onReconciled:clearCheckedLineage, async source(namespace) {
+  destination: 'oncall', format: 'json', limits: DOOR_LIMITS, onReconciled:clearCheckedLineage,
+  explainNativeEdit:(row,provenance,inherited)=>row.revision.startsWith('account-')?explainNativeEdit(row,provenance,inherited):undefined, async source(namespace) {
    const listed = importSource(namespace)
    if (!listed) return null
    // The kit calls this resolver only after signature, action and origin binding.

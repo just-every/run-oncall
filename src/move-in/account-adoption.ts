@@ -1,0 +1,85 @@
+import { fail, type Member } from '../family/response-operations/domain'
+import { pagingSnapshot, putSchedule, putPolicy, bound } from '../paging-store'
+import { workspaceRows, checkWorkspaceSize } from '../workspace-store'
+import { sha256, canonicalJson } from '../modules/import-kit/src/provenance/identity'
+import { loadSnapshot, planRow } from '../modules/import-kit/src/door/store'
+import { DoorError } from '../modules/import-kit/src/door/protocol'
+import type { DoorRequest } from '../modules/import-kit/src/door/types'
+import type { D1Sql } from '../modules/import-kit/src/d1/types'
+import { accountProposal } from './pagerduty-account'
+
+/** Publish an explicit owner-reviewed native edit after the ordinary file
+ * import. A single guarded batch commits both workspace and scheduling state. */
+export async function adoptPagerDutyAccount(read:DoorRequest, db:D1Database, authority:D1Sql, actor:Member,
+  input:Record<string,unknown>|undefined, action:'account-preview'|'account-adopt'|'account-records') {
+  const publish=action==='account-adopt'
+  if(typeof input?.planId!=='string' || typeof input.reviewedFingerprint!=='string' ||
+    Object.keys(input).some(key=>!['planId','reviewedFingerprint',...(action==='account-records'?['kind','id']:['workspaceFingerprint'])].includes(key)))
+    fail('Supply the reviewed PagerDuty plan and fingerprint')
+  if(read.access.namespace!=='pagerduty') fail('Workspace adoption requires a PagerDuty saved export')
+  const completed=`EXISTS(SELECT 1 FROM ik_door_plans p JOIN ik_jobs j ON j.id=p.job_id
+    JOIN ik_door_namespaces n ON n.installation_id=p.installation_id AND n.namespace=p.namespace
+    WHERE p.id=? AND p.installation_id=? AND p.namespace='pagerduty' AND n.head_id=p.id AND n.pending_id IS NULL
+    AND p.fingerprint=? AND j.principal_id=? AND j.state='completed' AND j.destination='oncall'
+    AND EXISTS(SELECT 1 FROM ik_door_plan_chunks WHERE plan_id=p.id)
+    AND NOT EXISTS(SELECT 1 FROM move_in_previews WHERE plan_id=p.id))`
+  // The owner can inspect the real workspace conversion while the file is
+  // still a pending preview. Only a checked completed head can publish it.
+  const pending=`EXISTS(SELECT 1 FROM ik_door_plans p JOIN move_in_previews v ON v.plan_id=p.id
+    JOIN ik_door_namespaces n ON n.pending_id=p.id WHERE p.id=? AND p.installation_id=?
+    AND p.namespace='pagerduty' AND p.fingerprint=? AND p.job_id IS NULL
+    AND EXISTS(SELECT 1 FROM ik_door_plan_chunks WHERE plan_id=p.id))`
+  const guard=`((${completed})${publish?'':' OR '+pending}) AND (${authority.sql})`
+  const params=[input.planId,read.access.installationId,input.reviewedFingerprint,actor.id,...(publish?[]:[input.planId,read.access.installationId,input.reviewedFingerprint]),...authority.params??[]]
+  const check=async()=>{if(!await db.prepare('SELECT 1 WHERE '+guard).bind(...params).first())
+    fail('Reconcile the current completed import as its administrator before adopting workspace records',409)}
+  await check()
+  const saved=await (async()=>{
+    try{return await loadSnapshot(read,await planRow(read,input.planId as string))}
+    catch(e){if(e instanceof DoorError) fail(e.code,e.status);throw e}
+  })()
+  if(action==='account-records') {
+    const records=saved.plan.source.records
+    const row=records.find(r=>r.kind===input.kind&&r.sourceId===input.id)
+    if(input.id!==undefined&&!row)fail('Unknown source record',404)
+    // Project only the original leaves belonging to this record. The parser
+    // also attaches bound children and export packaging for private custody.
+    const fields=row?(row.payload as any)._pdFields.map((pointer:string)=>{
+      const path=pointer.slice(row.location.pointer!.length+1).split('/').map(p=>p.replaceAll('~1','/').replaceAll('~0','~'))
+      return {field:path.join('.'),value:path.reduce((v,key)=>v[key],row.payload as any)}
+    }):undefined
+    await check()
+    return {records:records.map(r=>({kind:r.kind,id:r.sourceId})),fields}
+  }
+  const snap=await pagingSnapshot(db)
+  const marker='pd-account:'+saved.bundleSha256
+  if(snap.workspace.audit.some(entry=>entry.id===marker)) {
+    await check()
+    return {alreadyAdopted:true,source:saved.sourceCount}
+  }
+  const workspaceFingerprint=sha256(canonicalJson([input.reviewedFingerprint,snap.workspace.revision,snap.revision,'pagerduty-account-v1']))
+  if(publish && workspaceFingerprint!==input.workspaceFingerprint) fail('Workspace changed since adoption preview. Review it again.',409)
+  const at=new Date().toISOString()
+  const proposal=accountProposal(saved.plan.source.records,snap.workspace,snap.archive.schedules,actor,at)
+  if(proposal.escalations.some(policy=>snap.archive.policies.some(existing=>existing.service===policy.service)))
+    fail('Existing escalation policy on an imported service',409)
+  bound({...snap.archive,schedules:[...snap.archive.schedules,...proposal.schedules],policies:[...snap.archive.policies,...proposal.escalations]})
+  snap.workspace.audit.push({id:marker,at,actor:actor.id,kind:'pagerduty-account-adopted',text:'Adopted the reviewed PagerDuty workspace.'})
+  checkWorkspaceSize(snap.workspace)
+  if(!publish){await check();return {...proposal.receipt,workspaceFingerprint}}
+  const token=crypto.randomUUID(),gate='EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND write_token=?)'
+  const results=await db.batch([
+    db.prepare(`UPDATE paging_control SET revision=revision+1,write_token=? WHERE id=1 AND revision=?
+      AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?) AND ${guard}`)
+      .bind(token,snap.revision,snap.workspace.revision,...params),
+    db.prepare('UPDATE workspace_control SET revision=revision+1,write_token=? WHERE id=1 AND '+gate).bind(token,token),
+    ...workspaceRows(db,snap.workspace,token),
+    ...proposal.schedules.map(s=>putSchedule(db,s,token)),...proposal.escalations.map(p=>putPolicy(db,p,token)),
+    // Guarded undo on either transport recognizes the adopted native profiles.
+    db.prepare(`UPDATE move_in_objects SET revision=?,data=json_set(data,'$.adopted',json_object('memberId','pagerduty:'||json_extract(data,'$.sourceId')))
+      WHERE kind='user' AND EXISTS(SELECT 1 FROM ik_provenance p WHERE p.job_id=? AND p.reversed=0
+      AND p.target_kind='user' AND p.target_id=move_in_objects.id) AND ${gate}`).bind('account-'+token,(await planRow(read,saved.id)).job_id,token),
+  ])
+  if(results[0].meta.changes!==1) fail('Workspace, import or administrator changed. Review adoption again.',409)
+  return {...proposal.receipt,alreadyAdopted:false}
+}

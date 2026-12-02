@@ -5,7 +5,7 @@ const escape=(key:string)=>key.replaceAll('~','~0').replaceAll('/','~1')
 const referenceKinds:Record<string,string>={user:'users',schedule:'schedules',escalation_policy:'escalation_policies',team:'teams',service:'services',incident:'incidents',event_orchestration:'event_orchestrations'}
 const accountKinds=new Set(['services','integrations','teams','incidents','maintenance_windows','business_services','event_orchestrations'])
 type Binding={pointer:string;parentKind:string;parentId:string}
-const parentKinds:Record<string,string>={contact_methods:'users',notification_rules:'users',overrides:'schedules',integrations:'services',log_entries:'incidents',subscribers:'business_services',orchestration_routers:'event_orchestrations'}
+const parentKinds:Record<string,string>={members:'teams',contact_methods:'users',notification_rules:'users',overrides:'schedules',integrations:'services',log_entries:'incidents',subscribers:'business_services',orchestration_routers:'event_orchestrations'}
 
 const reportKeys=new Set(['_pdFields','_pdEnvelope','_pdRootEmpty'])
 /** Keep conversion inputs, including bound children, in the catch-up hash.
@@ -30,7 +30,7 @@ function pages(value:any,bindings:Map<string,Binding>) {
  for(const [kind,responses] of Object.entries(value)) {
   if(kind==='_bindings')continue
   const grouped=new Map<string,any[]>()
-  const wrapper=kind==='event_orchestrations'?'orchestrations':kind==='automation_actions'?'actions':kind
+  const wrapper=kind==='audit_records'?'records':kind==='event_orchestrations'?'orchestrations':kind==='automation_actions'?'actions':kind
   const parentKind=parentKinds[kind]
   for(const [index,page] of (Array.isArray(responses)?responses:[responses]).entries()) {
    if(!page||typeof page!=='object')continue
@@ -80,7 +80,7 @@ export function pagerdutyRecords(input:ParsedRecord[],savedBindings?:unknown,ori
  for(const row of input) {
   if(!row.payload||Array.isArray(row.payload)||typeof row.payload!=='object')fail(`PagerDuty ${row.kind} at ${row.pointer} must be a complete object detail`)
   row.payload={...row.payload}
-  if(bound&&!['subscribers','orchestration_routers'].includes(row.kind)&&(typeof (row.payload as any).id!=='string'||!(row.payload as any).id.trim()))fail(`PagerDuty ${row.kind} at ${row.pointer} has no source id; save the full object detail`)
+  if(bound&&!['members','subscribers','orchestration_routers'].includes(row.kind)&&(typeof (row.payload as any).id!=='string'||!(row.payload as any).id.trim()))fail(`PagerDuty ${row.kind} at ${row.pointer} has no source id; save the full object detail`)
   if(bound&&row.kind==='orchestration_routers'&&!(row.payload as any).parent?.id)fail(`PagerDuty router at ${row.pointer} has no original parent identity; save the full router detail`)
   const binding=byPointer.get(row.pointer??'')
   if(bound&&parentKinds[row.kind]&&!binding)fail(`PagerDuty ${row.kind} at ${row.pointer} is missing its separate parent binding`)
@@ -89,6 +89,11 @@ export function pagerdutyRecords(input:ParsedRecord[],savedBindings?:unknown,ori
    const value=row.payload as any
    if((value.service?.id??value.parent?.id??value.schedule_id??value._parent?.id??value._service?.id??binding.parentId)!==binding.parentId)fail(`PagerDuty ${row.kind} at ${row.pointer} contradicts its parent binding`)
    value._pdParent={kind:binding.parentKind,id:binding.parentId,...(binding.parentKind==='users'?{type:'user_reference'}:{})}
+   if(row.kind==='members') {
+    if(value.user?.type!=='user_reference'||typeof value.user.id!=='string')fail('PagerDuty team members require a user reference')
+    row.sourceId=binding.parentId+':'+value.user.id
+   }
+   if(row.kind==='log_entries'&&value.incident?.id!==undefined&&value.incident.id!==binding.parentId)fail('PagerDuty log entry contradicts its incident binding')
    if(row.kind==='overrides')value._parent??={id:binding.parentId}
    if(row.kind==='integrations')value._service??={id:binding.parentId,type:'service_reference'}
    if(row.kind==='orchestration_routers')row.sourceId=String(value.parent?.id??binding.parentId)

@@ -33,6 +33,7 @@ function entries(vendor:Vendor,kind:string,body:any,pointer:string):Entry[] {
  else if(vendor==='splunk'&&Array.isArray(body[kind]))at=`${pointer}/${escape(kind)}`,items=body[kind]
  else if(vendor==='splunk'&&kind==='oncall'&&Array.isArray(body.teamsOnCall))at=`${pointer}/teamsOnCall`,items=body.teamsOnCall
  else if(vendor==='opsgenie'&&body.data!==undefined)at=`${pointer}/data`,items=body.data
+ else if(vendor==='pagerduty'&&kind==='audit_records'&&Array.isArray(body.records))at=`${pointer}/records`,items=body.records
  else if(vendor==='pagerduty'&&kind==='event_orchestrations'&&Array.isArray(body.orchestrations))at=`${pointer}/orchestrations`,items=body.orchestrations
  else if(vendor==='pagerduty'&&kind==='event_orchestrations'&&body.orchestration&&typeof body.orchestration==='object')at=`${pointer}/orchestration`,items=body.orchestration
  else if(vendor==='pagerduty'&&kind==='automation_actions'&&Array.isArray(body.actions))at=`${pointer}/actions`,items=body.actions

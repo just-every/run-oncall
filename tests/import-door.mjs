@@ -1179,3 +1179,4 @@ try {
 } finally {await w.close()}
 
 }
+await (await import('./pagerduty-workspace.mjs')).pagerDutyWorkspace()
