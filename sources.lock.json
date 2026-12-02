@@ -7028,7 +7028,7 @@
       "executable": false
     },
     "tests/import-door.mjs": {
-      "sha256": "e1692ab7d42ec09d94bcf8f29f60766a405aef4febdc6053677eb45b61272b95",
+      "sha256": "4875825ff3d2c0aed2bafcfc627a2ed2ba9b9cfd0d162327d88c7b8e07713f2e",
       "executable": false
     },
     "tests/initialize-agent-owner.mjs": {

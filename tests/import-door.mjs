@@ -325,6 +325,9 @@ async function meridianAccountFlow({w,req,door,ok}) {
  },0)]))
  assert.deepEqual(plan.counts.byKind,counts)
  assert.equal(plan.summary.sourceRecords,485)
+ const privateTeam=ok(await door.call('pagerduty','account-preview',{planId:plan.planId,reviewedFingerprint:plan.fingerprint}),400)
+ assert.match(privateTeam.error,/private or its visibility is unknown/)
+ assert.deepEqual(ok(await req('/api/state')),native,'private teams stay out of the public workspace')
  assert.deepEqual(ok(await account()),{planId:null},'the completed account excludes a pending preview')
  assert.deepEqual(await objects(),before)
  const job=ok(await door.apply('pagerduty',plan)).job
