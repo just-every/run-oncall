@@ -7000,7 +7000,7 @@
       "executable": false
     },
     "tests/mail-off.mjs": {
-      "sha256": "b3025ae87d8f23a2c5c9a6170a28e12254597f8ed31b681b9415caff910601ab",
+      "sha256": "1742a85ecfc4d9f9f4e597d9eea1e47c1f46b700767fa74b20cf57b70bfd2d6f",
       "executable": false
     },
     "tests/member-coordination-browser.mjs": {
@@ -7096,7 +7096,7 @@
       "executable": false
     },
     "tests/oncall-agent-flow.mjs": {
-      "sha256": "da414c8c77de516df55b6c718e540badb51cd1e4ce2b5cacf7c0e5e44f58a79e",
+      "sha256": "a7822b6a5efee5f6ae4f84f431981d4c9faecc47a39241739904f36eefe58694",
       "executable": false
     },
     "tests/oncall-agent-incident-replay.mjs": {

@@ -59,7 +59,7 @@ export async function mailOffJourney() {
  const packaging=JSON.parse(await readFile('scripts/delivery/base/packaging.json','utf8'))
  assert.deepEqual(await deploymentSpec(root,packaging.artifact.specInputs),JSON.parse(await readFile('management/integration/deployment-spec.json','utf8')),'managed packaging must match the native source plan')
  assert.match(planned.stdout+planned.stderr,/Outbound email is off/)
- assert.match(planned.stdout+planned.stderr,/rer signin/)
+ assert.match(planned.stdout+planned.stderr,/rer(?:\.mjs)? signin`? for the production environment/)
  assert.match(planned.stdout+planned.stderr,/nothing was changed remotely/)
  for(const selected of [{MAIL_PROVIDER:'sendgrid'}, {...off,MAIL_API_KEY:'synthetic-oncall-1'}]) {
   const refused=spawnSync(process.execPath,['node_modules/@runeditrun/rer/global/rer.mjs','deploy','--dry-run','--non-interactive'],{env:{...cleanEnv,...selected},encoding:'utf8',timeout:30000})

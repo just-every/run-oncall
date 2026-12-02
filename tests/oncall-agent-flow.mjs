@@ -1009,6 +1009,10 @@ const runtime=await agentRuntime({clock:null});
 const code=answer=>answer.result?._meta?.['com.runeditrun/error']?.code??answer.body?.error?.data?.code;
 try{
  const {tool,mcp,http,adopt}=runtime;
+ const unbound=await tool('oncall.services.read',{id:'agent-service'});
+ assert.equal(unbound.status,401,'No Business token is admitted before a signed envelope binds the Business');
+ assert.match(unbound.headers.get('www-authenticate')??'',/resource_metadata=/);
+ assert.equal((await adopt(null)).status,200);
  assert.equal(code(await tool('oncall.services.read',{id:'agent-service'})),'policy_unset');
  assert.equal((await adopt()).status,200);
  const listing=await mcp('tools/list');
