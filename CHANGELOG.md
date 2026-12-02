@@ -1,3 +1,13 @@
+# 0.5.49 · 2026-12-02
+
+- Pins rer 0.2.175 so an authorized Business agent can use `rer signin --as` for first-run sign-in.
+- Refreshes Oncall’s agent door. Signed agent calls require the first Business policy binding before they can proceed.
+- This release adds no database migrations. For hosted rollback, redeploy 0.5.48 from its original deployment checkout with the same environment and private settings.
+
+### Upgrade from 0.5.48
+
+Fetch and check out the published `v0.5.49` tag. Restart local development with `rer dev --host localhost`, or redeploy using `rer deploy --environment ENVIRONMENT --env-file PRIVATE_FILE`. For rollback, redeploy 0.5.48 from the original deployment checkout with the same environment and private settings.
+
 # 0.5.48 · 2026-12-01
 
 - Security fixes from the 1 December access-control review. A workspace administrator can no longer set a workspace password for the installation owner or any member linked to an operator account, and owner-only agent controls now need the owner's own email-link session.
