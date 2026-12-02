@@ -1668,7 +1668,7 @@
       "executable": false
     },
     "scripts/installer/access.mjs": {
-      "sha256": "5c5f73034c92331283ce802752ac502487146de6ad38204b20dd8059ae04293d",
+      "sha256": "47dd9dd1f6840c6bd248a258835ec15f03c99a64a37100e9f0731f5aa780cd0a",
       "executable": false
     },
     "scripts/installer/archive-policy.mjs": {
@@ -1772,7 +1772,7 @@
       "executable": false
     },
     "src/agent-door/business.ts": {
-      "sha256": "e1dfcdb4aa611d6bd346ff318a4e154fcba38d4e2de155cfcad4ac16450d74ed",
+      "sha256": "fab22404c77cd49e26225f3279250d782b57c79f191859bc2a6af948be371d70",
       "executable": false
     },
     "src/agent-door/coordination-summary.ts": {
@@ -7252,7 +7252,7 @@
       "executable": false
     },
     "tests/transfer.mjs": {
-      "sha256": "ae2fe08e128f97b6144a0a68c3d89fb9de18f8fac4e431dac6bcae1bff8251f5",
+      "sha256": "60285f6d7874dc8aeb57a9a4feecf2f51dce2f467379c342bcd080d4eca68a10",
       "executable": false
     },
     "tests/triage-time-fixture.mjs": {

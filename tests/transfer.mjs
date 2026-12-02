@@ -278,10 +278,13 @@ try{
  await m.command(provision);
  assert.deepEqual(installed(),prepared,'Repeated setup retains identities and first content');
  const privateAnswers=await readFile(answers,'utf8');
- const conflict={...JSON.parse(privateAnswers),ONCALL_MEMBERS:JSON.stringify([{...responder,role:'admin'}])};
+ const unsolicited={name:'Uncommitted setup login',role:'admin',password:randomBytes(24).toString('base64url')};
+ const conflict={...JSON.parse(privateAnswers),ONCALL_MEMBERS:JSON.stringify([unsolicited,{...responder,role:'admin'}])};
  await writeFile(answers,JSON.stringify(conflict),{mode:0o600});
  assert.match(await m.command(provision,4),/existing workspace login has different access/);
  assert.deepEqual(installed(),prepared,'Refused collision preserves the existing workspace');
+ assert.equal(sql("SELECT count(*) AS n FROM oc_members WHERE json_extract(data,'$.name')='Uncommitted setup login'")[0].n,0,
+  'A refused setup must not create accounts before checking existing access');
  await writeFile(answers,privateAnswers,{mode:0o600});
  for(const file of ['.dev.vars','.seed/installer/setup-answers.json','src/first-run.json','src/branding.json'])
   assert.ok(!(await readFile(file,'utf8')).includes(responder.password),'Private member password absent from '+file);
@@ -955,12 +958,15 @@ assert.ok(ok(await req('/api/state')).apiOutbox.some(o=>o.incident===machineOper
   {id:'cedar-staff',email:'staff@cedar.example',name:'Staff member',role:'member',invite:1},
   {id:'cedar-admin',email:'admin@cedar.example',name:'Company administrator',role:'admin',invite:1},
  ]
- const firstRoster=await business.pushRoster('mapped-owner@example.test',roster,1)
+ const legacyRoster=roster.map(({id,...entry})=>entry)
+ const unresolved=await business.pushRoster('mapped-owner@example.test',legacyRoster,1)
+ assert.ok(unresolved.team.every(row=>row.state==='conflict'))
+ const firstRoster=await business.pushRoster('mapped-owner@example.test',roster,2)
  assert.deepEqual(firstRoster.team.map(row=>[row.email,row.state]).sort(),[['admin@cedar.example','conflict'],['staff@cedar.example','active']])
  assert.equal(sql("SELECT operator_id FROM bs_team WHERE business_id='cedar-staff'")[0].operator_id,staff.id)
  assert.equal(sql("SELECT operator_id FROM bs_team WHERE business_id='cedar-admin'")[0].operator_id,null)
  assert.equal(sql("SELECT count(*) AS n FROM bs_audit WHERE action='person-linked'")[0].n,1)
- await business.pushRoster('mapped-owner@example.test',roster,2)
+ await business.pushRoster('mapped-owner@example.test',roster,3)
  assert.equal(sql("SELECT count(*) AS n FROM bs_audit WHERE action='person-linked'")[0].n,1)
  console.log('Claim retry selected the exact archived administrator. Signed roster linked the configured responder without an owner session, preserved a role conflict and replayed without duplicating the link.')
  await m.close()

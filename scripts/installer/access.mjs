@@ -35,6 +35,16 @@ export async function prepareWorkspaceAccess({root, origin, vars, ownerClaimed, 
   if (!cookie) throw refuse('Local sign-in did not issue a session.');
   return {cookie};
  }
+ async function verifyExisting(member) {
+  // An exact retry must prove the original login and role.
+  const retry = check(await request('/api/login', {name:member.name, password:member.password}), '/api/login', 200);
+  const teammate = session(retry);
+  try {
+   const current = (await retry.json()).member;
+   if (current.name !== member.name || current.role !== member.role || current.active !== true)
+    throw refuse('The existing workspace login has different access.');
+  } finally { check(await request('/api/logout', {}, teammate), '/api/logout', 200); }
+ }
  const login = await request('/auth/local/cli-session', {}, {'x-rer-local-cli':localCliProof(vars.SESSION_SECRET)});
  const owner = session(check(login, '/auth/local/cli-session', 303));
  try {
@@ -53,18 +63,26 @@ export async function prepareWorkspaceAccess({root, origin, vars, ownerClaimed, 
     }, owner), '/api/identity-link', 200);
    }
   }
+  if (!members.length) return;
+  const state = await check(await request('/api/state', undefined, owner), '/api/state', 200).json();
+  const existing = new Map(state.members.map(member => [member.name, member]));
+  const pending = [];
+  // Check every known collision before creating accounts for this setup run.
   for (const member of members) {
+   const current = existing.get(member.name);
+   if (!current) {
+    pending.push(member);
+    continue;
+   }
+   if (current.role !== member.role || current.active !== true)
+    throw refuse('The existing workspace login has different access.');
+   await verifyExisting(member);
+  }
+  for (const member of pending) {
    const created = await request('/api/members', member, owner);
    if (created.status === 201) continue;
    check(created, '/api/members', 409);
-   // An exact retry must prove the original login and role. Never reset credentials here.
-   const retry = check(await request('/api/login', {name:member.name, password:member.password}), '/api/login', 200);
-   const teammate = session(retry);
-   try {
-    const current = (await retry.json()).member;
-    if (current.name !== member.name || current.role !== member.role || current.active !== true)
-     throw refuse('The existing workspace login has different access.');
-   } finally { check(await request('/api/logout', {}, teammate), '/api/logout', 200); }
+   await verifyExisting(member);
   }
  } finally { check(await request('/auth/signout', {}, owner), '/auth/signout', 204); }
 }

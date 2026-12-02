@@ -73,11 +73,11 @@ function oncallTeam(env: Bindings): TeamAdapter {
         if (member?.id && !prior?.operatorId && (!storedRow || storedRow.state === 'conflict' && !storedRow.operatorId)
           && selected?.eligible && selected.id !== owner.id && !bound.has(selected.id)
           && compatibleBusinessRole(member.role, (JSON.parse(selected.data) as NativeMember).role)) {
-          // An owner can choose a different account without changing the settings
-          // revision. Recheck both sides of this pair before replacing the roster.
+          // Recheck both sides of the pair. A legacy conflict without a signed
+          // person ID has no native binding and can accept the new exact ID.
           assert(`(${authority}) AND EXISTS(SELECT 1 FROM oc_members m WHERE m.id=? AND m.data=? AND ${localEligibility})
             AND NOT EXISTS(SELECT 1 FROM bs_team WHERE (business_id=? OR email=?)
-              AND (operator_id IS NOT NULL OR business_id IS NOT ? OR state<>'conflict'))`,
+              AND (operator_id IS NOT NULL OR (business_id IS NOT NULL AND business_id<>?) OR state<>'conflict'))`,
             [...authorityArgs, selected.id, selected.data, member.id, member.email, member.id])
           statements.push(env.DB.prepare("INSERT INTO bs_audit(actor,action,changed_at) VALUES(?,'person-linked',?)")
             .bind(owner.id,new Date().toISOString()))
