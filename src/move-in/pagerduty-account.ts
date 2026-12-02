@@ -12,8 +12,26 @@ const contactTypes=new Map<string,Contact['type']>([['email_contact_method','ema
 const roles = new Map<string,Role>([['owner','admin'],['admin','admin'],['user','responder'],['observer','viewer'],['read_only_user','viewer']])
 type Difference = {kind:string;id:string;field:string;reason:string}
 type Source = {kind:string;id:string;data:Record<string,any>}
+// Read original envelope fields so this check also protects plans saved by
+// older versions of the file door. Bound lists were checked per parent.
+function requireCompleteUnboundLists(rows:Source[]) {
+  const fields=rows.flatMap(row=>(row.data._pdEnvelope??[]) as [string,unknown][])
+  if(fields.some(([pointer])=>pointer==='/_bindings'||pointer.startsWith('/_bindings/')))return
+  const lastPages=new Map<string,{index:number;pending:boolean}>()
+  for(const [pointer,value] of fields) {
+    const page=/^\/([^/]+)(?:\/(\d+))?\/(more|next_cursor)$/.exec(pointer)
+    if(!page)continue
+    const [,kind,index,marker]=page,ordinal=Number(index??0),previous=lastPages.get(kind)
+    const pending=marker==='more'?value===true:value!==null
+    if(!previous || ordinal>previous.index)lastPages.set(kind,{index:ordinal,pending})
+    else if(ordinal===previous.index && pending)previous.pending=true
+  }
+  for(const [kind,page] of lastPages)if(page.pending)
+    fail(`Incomplete PagerDuty ${kind} pagination. Save the remaining list pages before adopting workspace records.`)
+}
 export function accountProposal(records:SourceRecord[], state:State, existing:Schedule[], actor:Member, at:string) {
   const rows:Source[]=records.map(row=>({kind:row.kind,id:row.sourceId,data:row.payload as Source['data']}))
+  requireCompleteUnboundLists(rows)
   const of=(kind:string)=>rows.filter(row=>row.kind===kind)
   const differences:Difference[]=[], applied:Record<string,number>=Object.create(null)
   const note=(r:Source,field:string,reason:string)=>differences.push({kind:r.kind,id:r.id,field,reason})

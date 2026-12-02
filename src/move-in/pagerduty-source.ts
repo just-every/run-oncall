@@ -8,6 +8,8 @@ const accountKinds=new Set(['services','integrations','teams','incidents','maint
 type Binding={pointer:string;parentKind:string;parentId:string}
 const parentKinds:Record<string,string>={members:'teams',contact_methods:'users',notification_rules:'users',status_update_notification_rules:'users',overrides:'schedules',integrations:'services',log_entries:'incidents',subscribers:'business_services',incident_subscribers:'incidents',team_members:'teams',orchestration_routers:'event_orchestrations'}
 const wrappers:Record<string,string>={audit_records:'records',event_orchestrations:'orchestrations',automation_actions:'actions',scim_users:'Resources',incident_subscribers:'subscribers',team_members:'members'}
+// The documented single-detail key of each PagerDuty list response.
+export const pagerdutyDetail:Record<string,string>={users:'user',schedules:'schedule',escalation_policies:'escalation_policy',overrides:'override',services:'service',integrations:'integration',teams:'team',incidents:'incident',maintenance_windows:'maintenance_window',business_services:'business_service',event_orchestrations:'orchestration_path',orchestration_routers:'orchestration_path',contact_methods:'contact_method',notification_rules:'notification_rule',status_update_notification_rules:'status_update_notification_rule',log_entries:'log_entry',automation_actions:'action'}
 export const pagerdutyWrapper=(kind:string)=>Object.hasOwn(wrappers,kind)?wrappers[kind]:kind
 
 const reportKeys=new Set(['_pdFields','_pdEnvelope','_pdRootEmpty'])
@@ -35,6 +37,10 @@ function pages(value:any,bindings:Map<string,Binding>,bound:boolean) {
   const grouped=new Map<string,any[]>()
   const wrapper=pagerdutyWrapper(kind)
   const parentKind=parentKinds[kind]
+  // The original saved-file door stages mixed list/detail exports, even when
+  // the last list page advertised more. Details do not prove a complete list.
+  const mixedDetails=!bound && Array.isArray(responses) && responses.some(response=>
+   typeof response?.[pagerdutyDetail[kind]]?.id==='string')
   // Older scheduling exports keep scoped detail without endpoint bindings.
   // Validate top-level list pagination even when that packaging is absent.
   if(parentKind && !bound)continue
@@ -77,7 +83,7 @@ function pages(value:any,bindings:Map<string,Binding>,bound:boolean) {
   for(const group of grouped.values())for(const [index,page] of group.entries()) {
    const prior=group[index-1],last=index===group.length-1
    if(kind==='scim_users'&&(page.startIndex!==(prior?prior.startIndex+prior.itemsPerPage:1)||page.totalResults!==totalItems(group)||!page.itemsPerPage&&!last))fail('Incomplete PagerDuty SCIM pagination; save every Users response in order')
-   if(Object.hasOwn(page,'more')&&(page.offset!==(prior?prior.offset+prior.limit:0)||page.more===last||page.total!==undefined&&page.total!==null&&(!Number.isSafeInteger(page.total)||page.total<0)))fail(`Incomplete PagerDuty ${kind} pagination; missing, repeated or out-of-order pages. Nothing was imported.`)
+   if(Object.hasOwn(page,'more')&&(page.offset!==(prior?prior.offset+prior.limit:0)||(page.more===last && !(last && mixedDetails))||page.total!==undefined&&page.total!==null&&(!Number.isSafeInteger(page.total)||page.total<0)))fail(`Incomplete PagerDuty ${kind} pagination; missing, repeated or out-of-order pages. Nothing was imported.`)
    if(Object.hasOwn(page,'next_cursor')&&((page.next_cursor===null)!==last||page.next_cursor!==null&&group.slice(0,index).some(p=>p.next_cursor===page.next_cursor)))fail(`Incomplete PagerDuty ${kind} cursor pagination; save all pages. Nothing was imported.`)
    if(Object.hasOwn(page,'more')&&(page.more&&page[wrapper].length!==page.limit||page.total!==undefined&&page.total!==null&&page.total!==totalItems(group)))fail(`Incomplete PagerDuty ${kind} pagination; page counts do not reconcile with the saved total. Nothing was imported.`)
   }

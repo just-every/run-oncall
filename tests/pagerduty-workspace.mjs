@@ -17,6 +17,10 @@ export async function pagerDutyWorkspace() {
     const truncated=await door.preview('pagerduty',Buffer.from(JSON.stringify({users:[source.users[0]]})))
     assert.equal(truncated.status,400)
     assert.match(truncated.value.error,/pagination/)
+    const mixed=ok(await door.preview('pagerduty',await readFile('tests/fixtures/pagerduty-account.json')))
+    const incomplete=ok(await call('account-preview',{planId:mixed.planId,reviewedFingerprint:mixed.fingerprint}),400)
+    assert.match(incomplete.error,/Incomplete PagerDuty users pagination/)
+    ok(await call('discard',{planId:mixed.planId}))
     const broken=structuredClone(source);broken.users[0].users[1].id=broken.users[0].users[0].id
     assert.ok((await door.preview('pagerduty',Buffer.from(JSON.stringify(broken)))).status>=400)
     // The clock and roster used for adoption must match those the workspace actually serves.

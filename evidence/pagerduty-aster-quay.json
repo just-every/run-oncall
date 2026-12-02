@@ -42,11 +42,11 @@
     "business_services": 1
   },
   "seconds": {
-    "localDevReady": 65,
-    "dryRun": 4.554,
-    "adopt": 33.093,
-    "repeat": 2.284,
-    "devStartThroughFreshBrowserChecks": 146
+    "localDevReady": 30,
+    "dryRun": 2.723,
+    "adopt": 33.731,
+    "repeat": 1.987,
+    "devStartThroughFreshBrowserChecks": 105
   },
   "people": {
     "active": 34,

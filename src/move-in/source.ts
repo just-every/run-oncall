@@ -1,13 +1,11 @@
 import { readFileSource } from '../modules/import-kit/src/readers/file'
 import type { Json, ParsedRecord } from '../modules/import-kit/src/types'
-import { pagerdutyRecords, pagerdutyWrapper } from './pagerduty-source'
+import { pagerdutyDetail as detail, pagerdutyRecords, pagerdutyWrapper } from './pagerduty-source'
 import { fail } from '../family/response-operations/domain'
 
 import {isVendor, type Vendor} from './vendor-formats'
 export type {Vendor} from './vendor-formats'
 
-// The documented single-detail key of each PagerDuty list response.
-const detail:Record<string,string>={users:'user',schedules:'schedule',escalation_policies:'escalation_policy',overrides:'override',services:'service',integrations:'integration',teams:'team',incidents:'incident',maintenance_windows:'maintenance_window',business_services:'business_service',event_orchestrations:'orchestration_path',orchestration_routers:'orchestration_path',contact_methods:'contact_method',notification_rules:'notification_rule',status_update_notification_rules:'status_update_notification_rule',log_entries:'log_entry',automation_actions:'action'}
 // Oncall never accepts a key, token or signing secret, even where the kit's own check would keep it as retained metadata.
 const credentialKey=/^(?:password|passwd|secret|token|credentials?|authorization|cookie)$|(?:api|access|auth|integration|routing|service|signing|private|client|refresh|session)[_-]?(?:key|secret|token)$|^webhook[_-]?(?:url|secret)$|(?:http|web)[_-]?cal[_-]?url$/i
 const escape=(key:string)=>key.replaceAll('~','~0').replaceAll('/','~1')
