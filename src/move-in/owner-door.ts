@@ -169,7 +169,8 @@ export async function ownerImport(c: any): Promise<Response> {
   return refusal(new Refusal(413,`The saved export is ${input.totalBytes} bytes, above the ${DOOR_LIMITS.maxBytes}-byte (512 KiB) limit; narrow the export and preview again. Nothing was imported or truncated.`,'SOURCE_BYTE_LIMIT'))
  const attempt = action === 'apply' && typeof input?.planId === 'string' ? importAttempt(base, { planId: input.planId }) : undefined
  const db = (attempt?.database ?? base) as D1Database
- const session = adminSession(c.get('sessionDigest'), actor.id)
+ const currentSession = () => adminSession(c.get('sessionDigest'), actor.id)
+ const session = currentSession()
  // Reconcile uses the saved job's custody identity with the current admin's live session.
  const checkOwner = action === 'reconcile' && typeof input?.planId === 'string'
   ? await db.prepare(`SELECT j.principal_id FROM ik_door_plans p JOIN ik_jobs j ON j.id=p.job_id
@@ -190,7 +191,7 @@ export async function ownerImport(c: any): Promise<Response> {
   if(new URL(request.url).origin!==origin || request.headers.get('Origin')!==origin) return answer({error:'origin_required'},403)
   if(request.method!=='POST') return answer({error:'Use POST'},405)
   if(action==='account') return vendor==='pagerduty'?readPagerDutyAccount(c,input):answer({error:'unknown_import_source'},400)
-  return answer(await adoptPagerDutyAccount(read,db,session,actor,input,action))
+  return answer(await adoptPagerDutyAccount(read,db,currentSession,actor,input,action))
  }
  if (action === 'plan') {
   // Every refusal this preview names takes the file with it.

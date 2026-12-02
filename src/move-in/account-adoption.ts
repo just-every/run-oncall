@@ -10,7 +10,7 @@ import { accountProposal } from './pagerduty-account'
 
 /** Publish an explicit owner-reviewed native edit after the ordinary file
  * import. A single guarded batch commits both workspace and scheduling state. */
-export async function adoptPagerDutyAccount(read:DoorRequest, db:D1Database, authority:D1Sql, actor:Member,
+export async function adoptPagerDutyAccount(read:DoorRequest, db:D1Database, authority:()=>D1Sql, actor:Member,
   input:Record<string,unknown>|undefined, action:'account-preview'|'account-adopt') {
   const publish=action==='account-adopt'
   if(typeof input?.planId!=='string' || typeof input.reviewedFingerprint!=='string' ||
@@ -26,16 +26,19 @@ export async function adoptPagerDutyAccount(read:DoorRequest, db:D1Database, aut
   // The owner can inspect the real workspace conversion while the file is
   // still a pending preview. Only a checked completed head can publish it.
   const pending=`EXISTS(SELECT 1 FROM ik_door_plans p JOIN move_in_previews v ON v.plan_id=p.id
-    JOIN ik_door_namespaces n ON n.pending_id=p.id WHERE p.id=? AND p.installation_id=?
+    JOIN ik_door_namespaces n ON n.pending_id=p.id AND n.installation_id=p.installation_id AND n.namespace=p.namespace WHERE p.id=? AND p.installation_id=?
     AND p.namespace='pagerduty' AND p.fingerprint=? AND p.job_id IS NULL
     AND EXISTS(SELECT 1 FROM ik_door_plan_chunks WHERE plan_id=p.id))`
-  const guard=`((${completed})${publish?'':' OR '+pending}) AND (${authority.sql})`
-  const params=[input.planId,read.access.installationId,input.reviewedFingerprint,actor.id,...(publish?[]:[input.planId,read.access.installationId,input.reviewedFingerprint]),...authority.params??[]]
-  const check=async()=>{if(!await db.prepare('SELECT 1 WHERE '+guard).bind(...params).first())
+  const guard=`((${completed})${publish?'':' OR '+pending}) AND (${authority().sql})`
+  const params=()=>[input.planId,read.access.installationId,input.reviewedFingerprint,actor.id,...(publish?[]:[input.planId,read.access.installationId,input.reviewedFingerprint]),...authority().params??[]]
+  const check=async()=>{if(!await db.prepare('SELECT 1 WHERE '+guard).bind(...params()).first())
     fail('Reconcile the current completed import as its administrator before adopting workspace records',409)}
   await check()
-  const saved=await (async()=>{
-    try{return await loadSnapshot(read,await planRow(read,input.planId as string))}
+  const {saved,jobId}=await (async()=>{
+    try{
+      const row=await planRow(read,input.planId as string)
+      return {saved:await loadSnapshot(read,row),jobId:row.job_id}
+    }
     catch(e){if(e instanceof DoorError) fail(e.code,e.status);throw e}
   })()
   const snap=await pagingSnapshot(db)
@@ -58,14 +61,14 @@ export async function adoptPagerDutyAccount(read:DoorRequest, db:D1Database, aut
   const results=await db.batch([
     db.prepare(`UPDATE paging_control SET revision=revision+1,write_token=? WHERE id=1 AND revision=?
       AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?) AND ${guard}`)
-      .bind(token,snap.revision,snap.workspace.revision,...params),
+      .bind(token,snap.revision,snap.workspace.revision,...params()),
     db.prepare('UPDATE workspace_control SET revision=revision+1,write_token=? WHERE id=1 AND '+gate).bind(token,token),
     ...workspaceRows(db,snap.workspace,token),
     ...proposal.schedules.map(s=>putSchedule(db,s,token)),...proposal.escalations.map(p=>putPolicy(db,p,token)),
     // Guarded undo on either transport recognizes the adopted native profiles.
     db.prepare(`UPDATE move_in_objects SET revision=?,data=json_set(data,'$.adopted',json_object('memberId','pagerduty:'||json_extract(data,'$.sourceId')))
       WHERE kind='user' AND EXISTS(SELECT 1 FROM ik_provenance p WHERE p.job_id=? AND p.reversed=0
-      AND p.target_kind='user' AND p.target_id=move_in_objects.id) AND ${gate}`).bind('account-'+token,(await planRow(read,saved.id)).job_id,token),
+      AND p.target_kind='user' AND p.target_id=move_in_objects.id) AND ${gate}`).bind('account-'+token,jobId,token),
   ])
   if(results[0].meta.changes!==1) fail('Workspace, import or administrator changed. Review adoption again.',409)
   return {...proposal.receipt,alreadyAdopted:false}
