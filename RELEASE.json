@@ -1,11 +1,11 @@
 {
-  "version": "0.5.52",
+  "version": "0.5.53",
   "date": "2026-12-03",
-  "publicReleaseNotes": "- Hosted smoke checks verify Oncall’s configured sender with one message to the installation owner.",
+  "publicReleaseNotes": "- Pins rer 0.2.188 so the hosted demo Worker bundles its mail validation dependency.\n- Runs the installation and portable recovery journeys in parallel so each can finish within its verification budget.",
   "contractChanges": {},
   "extensionPointChanges": [],
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Apply v0.5.52 with the existing deployment settings. To roll back, redeploy v0.5.51 with the same database.",
-  "previousVersion": "0.5.51"
+  "agentUpdateInstructions": "Apply v0.5.53 with the existing deployment settings. To roll back, redeploy the previous working tag with the same database.",
+  "previousVersion": "0.5.52"
 }
