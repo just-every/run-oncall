@@ -160,7 +160,7 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "a6b8bc7bb392b38f55c19048d687f55969d49a68f45c4c729c2217727d568952",
+      "sha256": "9c594a90d2b51f269dbb1c11d4449a7da991f200f0e2dfdc93dff7c67e13a3f7",
       "executable": false
     },
     "BRAND.md": {
@@ -769,6 +769,10 @@
     },
     "migrations/core/0174_spend_budgets_and_session_cookie.sql": {
       "sha256": "89bf091ca926b438b4c72e7f04b577d6dd0a18ec21d1f0ce9a7cc50175235cc5",
+      "executable": false
+    },
+    "migrations/core/0175_owner_mailboxes.sql": {
+      "sha256": "5f3c2150c47fe1388a4682a4ad690d4849e86efcaad50e06415558ed3e4da3f9",
       "executable": false
     },
     "MOVE-IN.md": {
@@ -5007,6 +5011,10 @@
       "sha256": "110642000c26401426790371d1a0aed4016f75c2446c1d67ab54e6753e8d38aa",
       "executable": false
     },
+    "src/modules/operator-auth/accounts/owner-mailbox.mjs": {
+      "sha256": "898cbd4175793aa194dbb76e78e3449bd3139782759efdce8a74dc8e5ca36ee1",
+      "executable": false
+    },
     "src/modules/operator-auth/accounts/owner-signin.mjs": {
       "sha256": "20a538bf6b343edc3209718174f63f7b2015d98f64c19fe5b5f878e02e83b3a0",
       "executable": false
@@ -5049,6 +5057,10 @@
     },
     "src/modules/operator-auth/accounts/schema/operator-auth.sql": {
       "sha256": "e4cf66f7258c5b85876c16f18fb78fe3c9bd998244634ee267bb921403d01912",
+      "executable": false
+    },
+    "src/modules/operator-auth/accounts/schema/owner-mailboxes.sql": {
+      "sha256": "5f3c2150c47fe1388a4682a4ad690d4849e86efcaad50e06415558ed3e4da3f9",
       "executable": false
     },
     "src/modules/operator-auth/accounts/schema/owner-signin.sql": {
@@ -5324,7 +5336,7 @@
       "executable": false
     },
     "src/modules/operator-auth/mail-proof.mjs": {
-      "sha256": "c2bf6e6957af50d079ecb379e8733649b6bf5469b081bc16502b933748ea3e09",
+      "sha256": "826fab48e86ad25cf736c81dbe3be7c965259229fc6e7f793ca5779b3d4a93e2",
       "executable": false
     },
     "src/modules/operator-auth/owner-signin-grant.mjs": {
