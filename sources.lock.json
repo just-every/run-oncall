@@ -1776,7 +1776,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "5a1d4cd2bdc4f029853c702e75e0b2fb35b0c552b7e8cf635d2b056a8819b7ed",
+      "sha256": "231e15dbea95314e7749af299dc9216bfaca51cb935554da72272739208865b0",
       "executable": false
     },
     "src/agent-door/alert-tools.ts": {
