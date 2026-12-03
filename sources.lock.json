@@ -6928,7 +6928,7 @@
       "executable": false
     },
     "tests/agent-door.mjs": {
-      "sha256": "d4fd2ddc51466ba2e96457c45e4c91fb10f7ec3b167fc2ca8c6b29882d89a48c",
+      "sha256": "4dc1fb9bd3a88e928ca2d3cf5e914427b0a9ac6628d8392cd2eecdb84bb322ab",
       "executable": false
     },
     "tests/agent-policy-fixture.mjs": {
