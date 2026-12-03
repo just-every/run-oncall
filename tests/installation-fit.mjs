@@ -97,10 +97,14 @@ export async function installationNaming() {
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   const branding=JSON.parse(await readFile('src/branding.json','utf8')),initial=branding.name?.trim()||'Oncall';
   // Nothing is named in storage yet: every door uses the setup brand or product.
+  await page.goto(worker.origin+'/');
+  await expect(page.locator('.door-card .lockup [data-rer-name]')).toHaveText(initial);
+  await expect(page.locator('.door-card .line')).toContainText(initial);
+  await expect(page).toHaveTitle(initial);
   for(const path of ['/signin','/signin/local']){
    await page.goto(worker.origin+path);
    await expect(page.locator(path==='/signin'?'.rer-themed .brand [data-rer-name]':'.oc-header .oc-wordmark [data-installation-name]')).toHaveText(initial);
-   await expect(page).toHaveTitle(initial==='Oncall'?'Oncall':`${initial} · Oncall`);
+   await expect(page).toHaveTitle(initial);
    await expect(page.locator('.oc-door-board')).toHaveCount(0);
   }
   assert.equal((await worker.request('/api/installation',{name:'Unauthorized name'})).status,401);
@@ -135,16 +139,25 @@ export async function installationNaming() {
   await worker.request('/api/logout',{},viewer.cookie);
   assert.equal((await worker.request('/api/installation',{name:'Revoked change'},viewer.cookie)).status,401);
   const fresh=await browser.newContext({viewport:{width:1440,height:1000},extraHTTPHeaders:{connection:'close'}}),colleague=await fresh.newPage();
+  await colleague.goto(worker.origin+'/');
+  await expect(colleague.locator('.door-card .lockup [data-rer-name]')).toHaveText(renamed);
+  await expect(colleague).toHaveTitle(renamed);
+  await screenshot(colleague,'lobby');
   for(const path of ['/signin','/signin/local']){
    await colleague.goto(worker.origin+path);
    await expect(colleague.locator(path==='/signin'?'.rer-themed .brand [data-rer-name]':'.oc-door-card [data-installation-name]')).toHaveText(renamed);
-   await expect(colleague).toHaveTitle(`${renamed} · Oncall`);
+   if(path==='/signin')await expect(colleague.locator('h1')).toHaveText(`Sign in to ${renamed}`);
+   await expect(colleague).toHaveTitle(renamed);
    await expect(colleague.locator('.oc-door-board')).toHaveCount(0);
    await screenshot(colleague,path==='/signin'?'signin':'signin-local');
   }
+  await colleague.goto(worker.origin+'/auth/confirm?token=invalid-brand-check');
+  await expect(colleague.locator('.rer-themed .brand [data-rer-name]')).toHaveText(renamed);
+  await expect(colleague).toHaveTitle(renamed);
+  await colleague.goto(worker.origin+'/signin/local');
   await worker.stop();await worker.start();await colleague.reload();
   await expect(colleague.locator('.oc-door-card [data-installation-name]')).toHaveText(renamed);
-  await expect(colleague).toHaveTitle(`${renamed} · Oncall`);
+  await expect(colleague).toHaveTitle(renamed);
   assert.deepEqual(errors,[],'installation naming has no browser errors');
   if(process.env.ONCALL_BROWSER_EVIDENCE)await writeFile(`${directory}/installation-name-receipt.json`,JSON.stringify({observedAt:new Date().toISOString(),setupName:initial,savedName:renamed,setupCompletedAtClaim:true,settingsRename:true,freshColleagueDoors:['/signin','/signin/local'],sampleRotas:0,persistedAfterRestart:true,anonymousRefused:true,viewerRefused:true,revokedRefused:true,assertionWidth:1440,screenshotWidths:[1440,390],browserErrors:errors},null,2)+'\n');
   console.log('PASS installation naming: setup -> General -> fresh sign-in doors -> restart; unauthorized changes refused');

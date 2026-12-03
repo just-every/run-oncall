@@ -1,4 +1,4 @@
-import { checkedInstallationName, installationNameRead, savedInstallationName, type InstallationDocumentRead, type InstallationNameRow } from './brand/installation';
+import { checkedInstallationName, installationNameRead, resolvedInstallationName, savedInstallationName, type InstallationDocumentRead, type InstallationNameRow } from './brand/installation';
 import { businessSettings } from './agent-door/business';
 import { auditIdentity } from './audit-store'
 import { createOwnerClaimHandler } from './modules/owner-claim/index.mjs'
@@ -169,7 +169,14 @@ export async function authResponse(request: Request, original: Bindings, documen
   }
   const settings=await importSettingsResponse(request,env)
   if(settings)return rejectedResponse(request,settings)
-  let response = await createAuthHandler(operatorAuth(env))(request)
+  let auth = operatorAuth(env)
+  if (['/auth/confirm', '/auth/owner-signin'].includes(url.pathname) && ['GET', 'HEAD'].includes(request.method)) {
+   const read = await installationNameRead(env.DB).first<InstallationNameRow>()
+   if (!read) throw new Error('Installation name unavailable')
+   document.branding = read
+   auth = { ...auth, presentation: { ...auth.presentation, productName: resolvedInstallationName(read) } }
+  }
+  let response = await createAuthHandler(auth)(request)
   if (url.pathname === '/auth/bootstrap' && (response?.status === 303 ||
     response?.status === 409 && (await response.clone().json<{error:string}>()).error === 'already_initialized')) {
    response = await finishProvisioning(env, response)

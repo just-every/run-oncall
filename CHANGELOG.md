@@ -1,3 +1,7 @@
+# Unreleased
+
+- The signed-out Lobby and sign-in pages show the same saved installation name as the workspace.
+
 # 0.5.50 · 2026-12-03
 
 - Oncall opens on the prepared rota after an agent sets up the company. Setup creates supplied services and runbooks, gives the owner the first shift in the company's time zone, and prepares requested responder logins. Paging starts off.

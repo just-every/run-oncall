@@ -160,7 +160,7 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "f1d1c0f22b758b608b0a133fc8e14014e94d062e6db4ae9eae052e900ad698fe",
+      "sha256": "12d6ab2ef79bb85e0a7732c8f5211f7ea29ace93849d2ab90e9242addb117a12",
       "executable": false
     },
     "BRAND.md": {
@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "cc996f13600ebe9a1f46a29f6c89f414aecd10ccb7868e029f4b1a90d02c7bc9",
+      "sha256": "e429ee6411280c9a09d88fc47eb3d93433528fccdae5a1942cc809d4839a450a",
       "executable": false
     },
     "CLAUDE.md": {
@@ -2064,7 +2064,7 @@
       "executable": false
     },
     "src/application.ts": {
-      "sha256": "e42cff61b298caf8ea674b7c1661ddefdf6951a282950ea47381503e37cbeef3",
+      "sha256": "9865fc506cd67ad9ec56809b7dfbe50ae3be4d0571c79d5ac470d6b6ed5a47c9",
       "executable": false
     },
     "src/archive/archive-settings.css": {
@@ -2104,7 +2104,7 @@
       "executable": false
     },
     "src/auth.server.ts": {
-      "sha256": "6c2946202b2405611ef6bcedba284ba12a39e38bfb328c80184a7819584eedd7",
+      "sha256": "7b3d44049f0fb0101667958d395c54e9a5b06dea97ffdbd59a238808e48992ef",
       "executable": false
     },
     "src/automation/api.ts": {
@@ -2220,11 +2220,11 @@
       "executable": false
     },
     "src/base/identity.ts": {
-      "sha256": "0bc7faa1ce3d7fe3839a6a68135160be45387b052e4699dc7b45d13f67cb2106",
+      "sha256": "0b34cd2db7c683818ddd9f6d02de5a507b7ccd508a32688c8ed0a333fb18407e",
       "executable": false
     },
     "src/base/lobby.ts": {
-      "sha256": "0838a4d0a68bda0c28797924d6a95ef4be6d79b837624b99a01af1a366170ccb",
+      "sha256": "82f4683239e7dca256a030ed31facdd583a9db2dd0d4e25866da3c492054bca4",
       "executable": false
     },
     "src/base/page-style.ts": {
@@ -2292,7 +2292,7 @@
       "executable": false
     },
     "src/brand/installation.ts": {
-      "sha256": "27f49d92f23c7c249d42be0ab529cc04ae22e93669dc03060981455e44edac03",
+      "sha256": "ed0b3c8d5c5df1ebed406e64b9db4c66c773e0a91e70b2f7773311ca1d890ca6",
       "executable": false
     },
     "src/brand/tokens.css": {
@@ -3040,7 +3040,7 @@
       "executable": false
     },
     "src/landing/LocalDoor.tsx": {
-      "sha256": "a6517a99fd327cf6336c3a6c57b512b8eb9f95b04401e55dc91a7e92c441086b",
+      "sha256": "ed954a3b635aa6a648023781a7af39a14f31f0531bde03ca70c66ef1fe8728ed",
       "executable": false
     },
     "src/landing/Mark.tsx": {
@@ -6436,7 +6436,7 @@
       "executable": false
     },
     "src/routes/signin.local.tsx": {
-      "sha256": "b9ef05d02e68e7f06528088228376d8b80f9aeabfc23d28ff5584769b93a0f0a",
+      "sha256": "1959e796b333c6c9d8ff0b0873ad8727c3b2cf210e3d1c0adee23552bd2606d0",
       "executable": false
     },
     "src/routes/status.tsx": {
@@ -7080,7 +7080,7 @@
       "executable": false
     },
     "tests/installation-fit.mjs": {
-      "sha256": "712101003343ccdb2f689db6a9e787641248183df51f716e796f2e986f03a841",
+      "sha256": "1d6fb5baed1c0ef4f2e33035231972b95181c7513c39cb9feddef26b55834e1b",
       "executable": false
     },
     "tests/intake.mjs": {

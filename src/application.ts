@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { installationDocument, installationNameRead, type InstallationDocumentRead, type InstallationNameRow } from './brand/installation';
+import { installationDocument, installationNameRead, resolvedInstallationName, type InstallationDocumentRead, type InstallationNameRow } from './brand/installation';
 import {lobbyPaths} from './app/lobbyPaths';
 import {isWorkspacePath, workspaceAddress} from './app/paths';
 import {subscriptionResponse} from './schedule-coordination/feed';
@@ -84,11 +84,13 @@ export default withDemo({
     const apiFetch = async (target: Request) => (await import('./api')).api.fetch(target, env);
     const lobby=async()=>{
       const root=new Request(new URL('/',request.url),{method:request.method,headers:request.headers});
-      const response=await lobbyResponse(root,bindings,identity,async db => {
+      const lobbyIdentity = { ...identity };
+      const response=await lobbyResponse(root,bindings,lobbyIdentity,async db => {
         const read = await installationNameRead(db, ', EXISTS(SELECT 1 FROM oa_bootstrap WHERE singleton=1) AS claimed')
           .first<InstallationNameRow & {claimed: number}>();
         if (!read) throw new Error('Installation claim state unavailable');
         document.branding = read;
+        lobbyIdentity.deployment = resolvedInstallationName(read);
         return !!read.claimed;
       });
       return response ? lobbyPaths(response, documentStatus) : response;

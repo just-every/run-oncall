@@ -3151,9 +3151,9 @@
     {
       "path": "src/base/identity.ts",
       "originPath": "foundation/runtime/identity.ts",
-      "revision": "88032f29ab14a8d2f9a976acacce12b6172a7e77",
+      "revision": "b22ff03a2b283e9775cd16d93c8cb13e1b1f2205",
       "files": {
-        "src/base/identity.ts": "0bc7faa1ce3d7fe3839a6a68135160be45387b052e4699dc7b45d13f67cb2106"
+        "src/base/identity.ts": "0b34cd2db7c683818ddd9f6d02de5a507b7ccd508a32688c8ed0a333fb18407e"
       },
       "modes": {
         "src/base/identity.ts": "100644"
@@ -3165,9 +3165,9 @@
     {
       "path": "src/base/lobby.ts",
       "originPath": "foundation/runtime/lobby.ts",
-      "revision": "88032f29ab14a8d2f9a976acacce12b6172a7e77",
+      "revision": "b22ff03a2b283e9775cd16d93c8cb13e1b1f2205",
       "files": {
-        "src/base/lobby.ts": "0838a4d0a68bda0c28797924d6a95ef4be6d79b837624b99a01af1a366170ccb"
+        "src/base/lobby.ts": "82f4683239e7dca256a030ed31facdd583a9db2dd0d4e25866da3c492054bca4"
       },
       "modes": {
         "src/base/lobby.ts": "100644"

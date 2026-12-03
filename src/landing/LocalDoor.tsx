@@ -22,7 +22,7 @@ export function LocalDoor() {
         <HydrationUnit><section className="oc-door-copy" aria-labelledby="oc-door-title">
           <h1 id="oc-door-title">{restoring ? "Open your restored workspace" : w.setup ? "Create your response workspace" : "Sign in"}</h1>
           <p className="oc-door-line">
-            {restoring ? "Your installation owner is signed in. Choose which administrator in the archive is you; this gives your owner account access to the restored team and data." : w.setup ? "Choose a name and a password for the first administrator." : "Use the name and password from your Oncall workspace."}
+            {restoring ? "Your installation owner is signed in. Choose which administrator in the archive is you; this gives your owner account access to the restored team and data." : w.setup ? "Choose a name and a password for the first administrator." : "Use the name and password you use for this workspace."}
           </p>
           <p className="oc-door-links"><a href="/signin">Owner email sign-in</a></p>
           {!restoring && <div className="oc-door-card">
