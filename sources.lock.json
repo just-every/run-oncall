@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "47956f0c424ac66b35956dd3a72d08ff74b5a77c4e80fabd9532ae628be934d7",
+      "sha256": "62476a0380270b7fa401891e77736f5bc4ea626f6e951cdd0f29a3d4aab9f1d3",
       "executable": false
     },
     "CLAUDE.md": {
@@ -280,7 +280,7 @@
       "executable": false
     },
     "docs/pagerduty-workspace.md": {
-      "sha256": "173c2482e2a833e0e8da05cc0f594fcb193f5d6f1fbe56e57a7c4f59ee905db9",
+      "sha256": "3e14aa4bf63e4cfa4da479faa1fdf6276ad2a4a00fef0530db2661d42d0a97d4",
       "executable": false
     },
     "docs/paging.md": {
@@ -437,6 +437,18 @@
     },
     "evidence/pagerduty-aster-quay.json": {
       "sha256": "aa5b07fb692b237796becba61cd354304524ac29d6a799d5c256a33cfd40eb72",
+      "executable": false
+    },
+    "evidence/pagerduty-synthetic-erasure-receipt.json": {
+      "sha256": "6e259d45ba4907ab3dd985d87168a603c6b49b94933b8d6fd4a253e17e67e7c8",
+      "executable": false
+    },
+    "evidence/pagerduty-synthetic-receipt.json": {
+      "sha256": "ffa561c27da7e9cdea99eb3a6aa4115299865a278d10f0a263307d0601d2b99e",
+      "executable": false
+    },
+    "evidence/pagerduty-synthetic-report.json": {
+      "sha256": "762a60776906880a92b56ee3b569a3fa9a618ee0a8d41d9284bd6924184e7d22",
       "executable": false
     },
     "HANDOFF-STAGE.md": {
@@ -888,7 +900,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "0b2639cc575a172e1809f08cf259026185e58e2b2c77828b841ab92e2b947ba8",
+      "sha256": "1723771572ddba73ccd7d78147045eace2479d53046e8090889ad2059da48a8e",
       "executable": false
     },
     "RELEASE.md": {
@@ -5744,7 +5756,7 @@
       "executable": false
     },
     "src/move-in/account-adoption.ts": {
-      "sha256": "5268541ae21cc6fa5c3fd8a5df1285594ae4ba92863221172b672e8508192351",
+      "sha256": "b712ee739cafbe415dc1828675d6e166bae06d349d3eb3a18d0c9f598bc1b31d",
       "executable": false
     },
     "src/move-in/AccountAdoption.tsx": {
@@ -5876,7 +5888,7 @@
       "executable": false
     },
     "src/move-in/pagerduty-account.ts": {
-      "sha256": "e50ee3184bae7722d13b0314b4179bcef0a26d16ff891640e1e363b8abc7321e",
+      "sha256": "fdf6fed5429a3c7f42254646a00c1e58f2518205a3f4604921ff7c5c3ada6b04",
       "executable": false
     },
     "src/move-in/pagerduty-activity.ts": {
@@ -5896,7 +5908,7 @@
       "executable": false
     },
     "src/move-in/pagerduty-people.ts": {
-      "sha256": "510f9e4cc6fbfe4a7cf17ccba42dd2ee7cbf7157a060797142f134b99a52241a",
+      "sha256": "2e624cf4a2a07d585cdda05f7f25ea2a0b6a31452dc1b3a2ebf04ed0607426da",
       "executable": false
     },
     "src/move-in/pagerduty-saved-account.ts": {
@@ -7292,7 +7304,7 @@
       "executable": false
     },
     "tests/pagerduty-workspace.mjs": {
-      "sha256": "b5183231b01da888c5af7126f4ff40289dec3823614ed41097f90f73c99d33ca",
+      "sha256": "9ad8f27484e9fce54cde22b60d4185b9db63dec1ad2089488b25a6a76e5fdc3e",
       "executable": false
     },
     "tests/paging-response-flow.mjs": {

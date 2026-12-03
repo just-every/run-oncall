@@ -44,12 +44,13 @@ export async function adoptPagerDutyAccount(read:DoorRequest, db:D1Database, aut
     catch(e){if(e instanceof DoorError) fail(e.code,e.status);throw e}
   })()
   const snap=await pagingSnapshot(db)
-  const people=await reviewPeople(db,saved.plan.source.records,snap.workspace,input.peopleLinks)
+  // A replay answers before the links are checked again: a member linked by the adoption may since have been removed.
   const marker='pd-account:'+saved.bundleSha256
   if(snap.workspace.audit.some(entry=>entry.id===marker && entry.kind==='pagerduty-account-adopted')) {
     await check()
     return {alreadyAdopted:true,source:saved.sourceCount}
   }
+  const people=await reviewPeople(db,saved.plan.source.records,snap.workspace,input.peopleLinks)
   const workspaceFingerprint=sha256(canonicalJson([saved.id,actor.id,input.reviewedFingerprint,snap.workspace.revision,snap.revision,people.peopleLinks,'pagerduty-account-v3']))
   if(publish && workspaceFingerprint!==input.workspaceFingerprint) fail('Workspace changed since adoption preview. Review it again.',409)
   const at=new Date().toISOString()

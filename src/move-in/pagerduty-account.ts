@@ -7,7 +7,7 @@ import type { SourceRecord } from '../modules/import-kit/src/types'
 import { parentKinds, pagerdutyWrapper } from './pagerduty-source'
 import { mailbox } from './rotations'
 import { adoptCoverage, nativeId } from './pagerduty-coverage'
-import type { PersonLinks } from './pagerduty-people'
+import { sourceStanding, type PersonLinks } from './pagerduty-people'
 
 const incidentStates=new Map<string,Incident['state']>([['triggered','declared'],['acknowledged','acknowledged'],['resolved','resolved']])
 const contactTypes=new Map<string,Contact['type']>([['email_contact_method','email'],['sms_contact_method','sms'],['phone_contact_method','phone']])
@@ -73,11 +73,10 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
   }
   const users=of('users'),members=new Map<string,Member>()
   let createdUsers=0
-  const deleted = new Set<string>()
+  const standing = sourceStanding(records)
   for(const r of of('audit_records')) if(r.data.action==='delete' && r.data.root_resource?.type==='user_reference') {
-    if(users.some(user=>user.id===r.data.root_resource.id)){
-      deleted.add(r.data.root_resource.id);carry(r,['id','action','root_resource'])
-    }else retain(r,'Deletion history for a former user. No REST profile remains to adopt.')
+    if(users.some(user=>user.id===r.data.root_resource.id)) carry(r,['id','action','root_resource'])
+    else retain(r,'Deletion history for a former user. No REST profile remains to adopt.')
   }
   if(!users.length) fail('Include full PagerDuty user details before adopting a workspace')
   const emails=new Set<string>()
@@ -88,6 +87,8 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
     emails.add(email)
     const u=r.data,role=roles.get(u.role),name=text(u.name,'PagerDuty user name',100)
     const linked = state.members.find(m=>m.id===peopleLinks[r.id])
+    const {eligible,confirmed,permitted,current} = standing.get(r.id)!
+    if(linked && !current) fail('PagerDuty user '+r.id+' is deleted, deactivated or has not accepted an invitation, so it cannot be linked to Oncall member '+linked.id+'. Remove its person link.')
     if(linked) {
       members.set(r.id,linked)
       carry(r,['id','name','role','invitation_sent','teams','contact_methods','notification_rules'])
@@ -95,9 +96,6 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
     }
     const available = !state.members.some(m=>m.name===name)
     const directory = u._pdActivity?.state
-    const eligible = !deleted.has(r.id) && (u.active===undefined || u.active===true) && !['deleted','suspended','disabled'].includes(u.status)
-    const confirmed = u.invitation_sent===false || (directory==='active' && u.invitation_sent===undefined)
-    const permitted = !directory || directory === 'active'
     if(!permitted) note(r,'activity','Source activity is '+directory+'. Profile and subscriptions remain inactive.')
     const member=add(state.members,{id:nativeId(r.id),name:available?name:name.slice(0,96-r.id.length)+' ('+r.id+')',
       role:role??'viewer',active:!!role && eligible && confirmed && permitted})

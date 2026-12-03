@@ -2,6 +2,7 @@
 
 - Link PagerDuty people to existing Oncall members and hold imported notification rules until those members turn them on.
 - Run the PagerDuty move through the scoped Business agent door. The local move script includes the refusal reason.
+- Refuse a person link for a deleted, deactivated or uninvited PagerDuty user, and never propose one member for two PagerDuty users. A replayed adoption answers `alreadyAdopted` even after a linked member is removed.
 
 # 0.5.54 · 2026-12-03
 

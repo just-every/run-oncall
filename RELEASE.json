@@ -6,6 +6,6 @@
   "extensionPointChanges": [],
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Apply v0.5.55 with the existing deployment settings. Restore the pre-move archive to roll back an adopted PagerDuty account.",
+  "agentUpdateInstructions": "Apply v0.5.55 with the existing deployment settings. To roll back before any PagerDuty account adoption, redeploy v0.5.54 with the same database. After an adoption, restore the pre-move archive instead: v0.5.54 and earlier treat held imported notification rules as on and would page with them.",
   "previousVersion": "0.5.54"
 }

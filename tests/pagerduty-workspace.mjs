@@ -40,6 +40,9 @@ export async function pagerDutyWorkspace() {
     shifted.users.flatMap(p=>p.users).find(u=>u.id===responder).invitation_sent=true
     const unsafe=ok(await door.preview('pagerduty',Buffer.from(JSON.stringify(shifted))))
     const gaps=ok(await call('account-preview',{planId:unsafe.planId,reviewedFingerprint:unsafe.fingerprint})).differences
+    // A person PagerDuty still holds as invited cannot carry their coverage onto an active member.
+    const uninvited=ok(await call('account-preview',{planId:unsafe.planId,reviewedFingerprint:unsafe.fingerprint,peopleLinks:{[responder]:ownerId}}),400)
+    assert.ok(uninvited.error.includes(responder)&&uninvited.error.includes('has not accepted an invitation'))
     assert.ok(gaps.some(g=>g.id==='PRT0002'&&g.reason.includes('final coverage differs')))
     assert.ok(gaps.some(g=>g.id==='PRT0003'&&g.reason.includes('minute precision')))
     ok(await call('discard',{planId:unsafe.planId}))
