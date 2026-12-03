@@ -1,3 +1,13 @@
+# 0.5.50 · 2026-12-03
+
+- Oncall opens on the prepared rota after an agent sets up the company. Setup creates supplied services and runbooks, gives the owner the first shift in the company's time zone, and prepares requested responder logins. Paging starts off.
+- Preserves saved PagerDuty account records, team visibility and directory deletion history during move-in.
+- Pins rer 0.2.182 so optional archive and Business roster mappings can be omitted when deploying.
+
+### Upgrade from 0.5.49
+
+Fetch and check out the published `v0.5.50` tag. Restart local development with `rer dev --host localhost`, or redeploy using `rer deploy --environment ENVIRONMENT --env-file PRIVATE_FILE`. For rollback, redeploy 0.5.49 from the original deployment checkout with the same environment and private settings.
+
 # 0.5.49 · 2026-12-02
 
 - Pins rer 0.2.175 so an authorized Business agent can use `rer signin --as` for first-run sign-in.
