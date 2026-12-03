@@ -6,7 +6,7 @@
   "toolchain": {
     "id": "runeditrun/edition-authoring",
     "version": "1.1.0",
-    "sha256": "3aae0151097531470467da142f7ead1207d547a97c92a00631cac0b891b7f096"
+    "sha256": "51457b17637deadbaecbf3b8bad8363ddf99f73776968c64efc39d93c7e62bc9"
   },
   "components": [
     {
@@ -160,7 +160,7 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "77de5c64bd84de8a327835d04967091824ad302ad99cfab39e87fb39d35352cb",
+      "sha256": "a6b8bc7bb392b38f55c19048d687f55969d49a68f45c4c729c2217727d568952",
       "executable": false
     },
     "BRAND.md": {
@@ -456,7 +456,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "2acdc9ee0dfd3df16286a0ce4213ea0e47bafc1db7e740bd30b84ff0d3e543f5",
+      "sha256": "61c6632ef54da1f50c82ea532567d75d6fcd4d8d59750081f3a0324df1e57499",
       "executable": false
     },
     "migrations/core/0001_initial.sql": {
@@ -5000,7 +5000,7 @@
       "executable": false
     },
     "src/modules/operator-auth/accounts/oa.mjs": {
-      "sha256": "8d7f6cbf75b15b9926696778219386bb8b5b89ce788a1571055eef1a08e2e721",
+      "sha256": "5cd9f0485b771297d3c9988984c374f62ca7348735917222490459f8322a4745",
       "executable": false
     },
     "src/modules/operator-auth/accounts/one-click.mjs": {
@@ -5080,7 +5080,7 @@
       "executable": false
     },
     "src/modules/operator-auth/accounts/store.mjs": {
-      "sha256": "02d1ac1dcd483196bcbdb76a09a86971f3c88944abafa7871007501aa7df3cc4",
+      "sha256": "41ea536cacfd0048b438f59d9ac92a5785d7006799a7daef6190ae2ff1b40340",
       "executable": false
     },
     "src/modules/operator-auth/branding.mjs": {
@@ -5324,7 +5324,7 @@
       "executable": false
     },
     "src/modules/operator-auth/mail-proof.mjs": {
-      "sha256": "4bf929a0aa18164536df7d7608dc6f8c3c7b3cf1b9f424cdb598aaff39fb617e",
+      "sha256": "c2bf6e6957af50d079ecb379e8733649b6bf5469b081bc16502b933748ea3e09",
       "executable": false
     },
     "src/modules/operator-auth/owner-signin-grant.mjs": {
@@ -5392,7 +5392,7 @@
       "executable": false
     },
     "src/modules/operator-auth/service.mjs": {
-      "sha256": "1d95203c9b0a1b6a1d80f3eea30b0a35fe1ac81cc4483d90a53221c44b173f80",
+      "sha256": "edaa6354a1cb9100a0e2c34a69a0f633047dbb2a0ed08335518bb69353c1d840",
       "executable": false
     },
     "src/modules/operator-auth/signin/index.d.mts": {
