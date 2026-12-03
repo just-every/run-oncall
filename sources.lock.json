@@ -1760,7 +1760,7 @@
       "executable": false
     },
     "scripts/verify-shards.json": {
-      "sha256": "926017b73a50e9b2b976eb1e6df6227471d9f9d411f4cd1e98ae127d4cbfeeb7",
+      "sha256": "fe10cfe8b84b0f060c826b2d0718ddebb809f4505a528fc5942b987b940a262e",
       "executable": false
     },
     "scripts/write-agent-surface.mjs": {
