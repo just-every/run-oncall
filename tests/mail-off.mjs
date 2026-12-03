@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises'
+import {mkdtemp,mkdir,readFile,realpath,writeFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {randomBytes,randomUUID} from 'node:crypto'
@@ -71,7 +71,7 @@ export async function mailOffJourney() {
  const runtime=await localWorker({...bindings(off),MAIL_FROM:'',AUTH_ORIGIN:origin,OWNER_EMAIL:'synthetic-oncall-owner@example.test',SETUP_TOKEN:setupToken},{requestOrigin:origin,outboundLedger:true})
  const request=(path,data,cookie='')=>fetch(runtime.origin+path,{method:data===undefined?'GET':'POST',headers:{host:new URL(origin).host,origin,'content-type':'application/json',cookie,'CF-Connecting-IP':'192.0.2.10'},...(data===undefined?{}:{body:JSON.stringify(data)}),redirect:'manual'})
  const json=async(path,data,cookie='',status=200)=>{const r=await request(path,data,cookie);assert.equal(r.status,status,path);return status===204?null:r.json()}
- const directory=await mkdtemp(join(tmpdir(),'oncall-mail-off-'))
+ const directory=await realpath(await mkdtemp(join(tmpdir(),'oncall-mail-off-')))
  let browser
  try {
   const bootstrap=await request('/auth/bootstrap',{token:setupToken,displayName:'Synthetic mail-off owner'})
