@@ -1,3 +1,7 @@
+# 0.5.54 · 2026-12-03
+
+- Hosted smoke uses a signed owner-mail endpoint. Production managed-relay verification requires a durable Base identity claim for the current owner.
+
 # 0.5.53 · 2026-12-03
 
 - Pins rer 0.2.188 so the hosted demo Worker bundles its mail validation dependency.

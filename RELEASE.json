@@ -1,11 +1,11 @@
 {
-  "version": "0.5.53",
+  "version": "0.5.54",
   "date": "2026-12-03",
-  "publicReleaseNotes": "- Pins rer 0.2.188 so the hosted demo Worker bundles its mail validation dependency.\n- Runs the installation and portable recovery journeys in parallel so each can finish within its verification budget.",
+  "publicReleaseNotes": "Hosted smoke uses a signed owner-mail endpoint. Production managed-relay verification requires a durable Base identity claim for the current owner.",
   "contractChanges": {},
   "extensionPointChanges": [],
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Apply v0.5.53 with the existing deployment settings. To roll back, redeploy the previous working tag with the same database.",
-  "previousVersion": "0.5.52"
+  "agentUpdateInstructions": "Apply v0.5.54 with the existing deployment settings. To roll back, redeploy the previous working tag with the same database.",
+  "previousVersion": "0.5.53"
 }
