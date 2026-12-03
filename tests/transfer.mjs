@@ -256,6 +256,12 @@ export async function managedSeed(bindings={}){
 
 const fetch=(url,input={})=>globalThis.fetch(url,{...input,headers:{...input.headers,connection:'close'}})
 
+const transferPart=process.env.ONCALL_TRANSFER_PART??'all'
+if(!['all','install','portable'].includes(transferPart))throw Error(`Unknown transfer part: ${transferPart}`)
+if(transferPart!=='all'&&process.env.ONCALL_TRANSFER_JOURNEY)throw Error('Choose a transfer part or focused journey, not both')
+const runInstall=transferPart==='all'||transferPart==='install'
+const runPortable=(transferPart==='all'||transferPart==='portable')&&process.env.ONCALL_TRANSFER_JOURNEY!=='installation-fit'
+
 const m=await managedSeed({INBOUND_EMAIL_DOMAIN:'inbound.example.test'}),ok=(r,status=200)=>{assert.equal(r.status,status,JSON.stringify(r.value));return r.value}
 const business=transferDoor(m)
 const statements=command=>fixtureDatabase('.wrangler/state',command)
@@ -263,10 +269,120 @@ const sql=command=>statements(command)[0]
 await mkdir('.rer/local',{recursive:true,mode:0o700});await mkdir('exports',{recursive:true,mode:0o700})
 const answers='.rer/local/transfer-answers.json',archive='exports/transfer-proof.rer',corrupt='exports/transfer-corrupt.rer',invalidRecords='exports/transfer-invalid-records.rer',later='exports/transfer-later.rer'
 await writeFile(answers,JSON.stringify({OWNER_EMAIL:'transfer-owner@example.test'}),{mode:0o600})
+async function buildAndDeployDryRun() {
+ // Build through the pinned root command with real private fixture settings.
+ // Removing prepared output makes setup's build or a copied build insufficient.
+ const privateBuildValues=['synthetic-oncall-180','synthetic-oncall-181',await readDevKey(process.cwd())]
+ const privateBuildFiles=['.dev.vars','.dev.vars.previous']
+ for(const [index,path] of privateBuildFiles.entries())await appendFile(path,'\nONCALL_BUILD_PRIVATE='+privateBuildValues[index]+'\n',{mode:0o600})
+ const privateBuildBefore=await Promise.all(privateBuildFiles.map(async path=>({bytes:await readFile(path),mode:(await lstat(path)).mode&0o777})))
+ await rm('dist',{recursive:true,force:true})
+ const buildOutput=await m.command(['build','--non-interactive'])
+ assert.match(buildOutput,/dist\/server\/index\.js/,'the explicit build reports its emitted production Worker')
+ assert.ok((await readFile('dist/server/index.js')).length>0,'the build emits a nonempty production Worker')
+ const builtFiles=(await readdir('dist',{recursive:true,withFileTypes:true})).filter(entry=>entry.isFile()).map(entry=>join(entry.parentPath,entry.name))
+ assert.ok(builtFiles.some(path=>path.includes(join('dist','client','assets'))&&path.endsWith('.js')),'the build emits production client assets')
+ assert.ok(privateBuildValues.every(Boolean),'the installed fixture has private settings and a development key to exclude')
+ assert.ok(privateBuildValues.every(value=>!buildOutput.includes(value)),'successful build output does not disclose private fixture values or the development key')
+ for(const path of builtFiles){
+  assert.ok(!/(?:^|\/)(?:\.dev\.vars(?:\.[^/]*)?|\.env(?:\.[^/]*)?|[^/]+\.env)$/.test(path),'production output contains no private settings file')
+  const bytes=await readFile(path)
+  assert.ok(!bytes.includes('rer-dev-layer:local-only-never-deploy'),'production output contains no development identity layer')
+  assert.ok(privateBuildValues.every(value=>!bytes.includes(value)),'production output excludes private fixture values and the development key')
+ }
+ for(const [index,path] of privateBuildFiles.entries()){
+  assert.ok((await readFile(path)).equals(privateBuildBefore[index].bytes),'the build restores private fixture settings byte for byte')
+  assert.equal((await lstat(path)).mode&0o777,privateBuildBefore[index].mode,'the build preserves private settings permissions')
+ }
+ console.log('PROBE OC-018 build: pinned rer build after removing dist -> exit 0, production Worker and client assets, no dev identity or private settings, exact settings restoration')
+ await m.preview();await m.close()
+ console.log('Managed production preview refuses anonymous state and carries no dev identity')
+ // The pinned owner adapter plans locally. No account or mail authority is
+ // supplied, and both managed runtimes have exited before this public command.
+ const offlineDeployEnv=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/(?:CLOUDFLARE|^CF_|MAIL|SMTP|SENDGRID|RESEND|POSTMARK|^AWS_|^SES_|^GH_TOKEN$|^GITHUB_TOKEN$|^RER_CLOUD_)/i.test(name)))
+ Object.assign(offlineDeployEnv,{CI:'true',RER_SERVER_JOURNEY:'1',WRANGLER_SEND_METRICS:'false'})
+ delete offlineDeployEnv.RER_LOCAL_OPERATION
+ await assert.rejects(lstat('.rer/deploy'),{code:'ENOENT'},'the disposable installation has no deployment record before planning')
+ const deploySecretNames=new Set(JSON.parse(await readFile('deploy.json','utf8')).secrets.flatMap(({binding,environment})=>[binding,environment]))
+ const publicEnums=new Map(JSON.parse(await readFile('rer-setup.json','utf8')).fields.filter(field=>field.kind==='select').map(field=>[field.name,new Set(field.options.map(option=>option.value))]))
+ const privateDeployValues=[...privateBuildValues,...privateBuildBefore.flatMap(({bytes})=>bytes.toString('utf8').split('\n').flatMap(line=>{
+  const match=/^([A-Z_][A-Z0-9_]*)=(.*)$/.exec(line)
+  if(!match||!deploySecretNames.has(match[1])||!match[2])return []
+  const value=match[2].startsWith('"')?JSON.parse(match[2]):match[2]
+  // A declared enum such as the local mail mode is public configuration,
+  // present in executable provider selection too; it is not a private sentinel.
+  // Keep every sender, key, token and unknown value in the exclusion check.
+  return publicEnums.get(match[1])?.has(value)?[]:[value]
+ }))]
+ const dryRunOutput=await m.command(['deploy','--environment','production','--dry-run','--non-interactive'],0,offlineDeployEnv)
+ assert.match(dryRunOutput,/deploy: local dry run complete; no credentials were needed, no Cloudflare requests were made and nothing was changed remotely\. Target secrets and remote readiness were not checked\./,'the public command completes its local-only plan without provider authority')
+ await assert.rejects(lstat('.rer/deploy'),{code:'ENOENT'},'a local plan creates no deployment record')
+ assert.ok(privateDeployValues.every(value=>!dryRunOutput.includes(value)),'dry-run output discloses no private fixture settings or development key')
+ assert.ok(!dryRunOutput.includes('rer-dev-layer:local-only-never-deploy'),'dry-run output contains no development identity layer')
+ const plannedFiles=(await readdir('dist',{recursive:true,withFileTypes:true})).filter(entry=>entry.isFile()).map(entry=>join(entry.parentPath,entry.name))
+ assert.ok(plannedFiles.includes(join('dist','server','index.js')),'the local plan emits the production Worker')
+ assert.ok(plannedFiles.some(path=>path.includes(join('dist','client','assets'))&&path.endsWith('.js')),'the local plan emits production client assets')
+ for(const path of plannedFiles){
+  assert.ok(!/(?:^|\/)(?:\.dev\.vars(?:\.[^/]*)?|\.env(?:\.[^/]*)?|[^/]+\.env)$/.test(path),'dry-run artifacts contain no private settings file')
+  const bytes=await readFile(path)
+  assert.ok(!bytes.includes('rer-dev-layer:local-only-never-deploy'),'dry-run artifacts contain no development identity layer')
+  assert.ok(privateDeployValues.every(value=>!bytes.includes(value)),'dry-run artifacts exclude private fixture values and the development key')
+ }
+ for(const [index,path] of privateBuildFiles.entries()){
+  assert.ok((await readFile(path)).equals(privateBuildBefore[index].bytes),'the dry run restores private fixture settings byte for byte')
+  assert.equal((await lstat(path)).mode&0o777,privateBuildBefore[index].mode,'the dry run preserves private settings permissions')
+ }
+ console.log('PROBE OC-018 deploy dry-run: stopped dev and preview, no Cloudflare or mail credentials -> exit 0, local-only completion, no deployment record, clean production artifacts and exact private settings restoration')
+}
+async function restoreClaimAndRoster(archivedAdminId) {
+ // A company-supplied exact administrator ID binds an inactive archive during
+ // provisioning. The preceding restore still exercises the manual selection door.
+ await mkdir('.rer/local',{recursive:true,mode:0o700})
+ const restoreAnswers=async (id,peopleLinks=[])=>writeFile(answers,JSON.stringify({OWNER_EMAIL:'mapped-owner@example.test',displayName:'Mapped lead',
+   company:{name:'Restored Operations',restoreAdministratorId:id,peopleLinks}}),{mode:0o600})
+ const restoreSetup=['setup','--answers',answers,'--port',String(m.port),'--non-interactive']
+ await restoreAnswers('absent-archived-administrator')
+ assert.match(await m.command(restoreSetup,1),/restore_administrator_unavailable/)
+ assert.equal(sql('SELECT count(*) AS n FROM operator_members')[0].n,0)
+ await restoreAnswers(archivedAdminId)
+ await m.command(restoreSetup)
+ assert.equal(sql('SELECT member_id FROM operator_members')[0]?.member_id,archivedAdminId)
+ assert.equal(sql('SELECT COUNT(*) AS n FROM oa_first_run')[0].n,1)
+ await m.start()
+ const mappedCookie=await m.owner(),mapped=ok(await m.request('/api/session',undefined,mappedCookie))
+ assert.equal(mapped.member.id,archivedAdminId)
+ assert.equal(mapped.member.name,'Mapped lead')
+ assert.equal((await m.request('/api/identity-link',{confirm:true,adminMapping:archivedAdminId},mappedCookie)).status,409)
+ const staff=ok(await m.request('/api/members',{name:'Cedar staff',role:'responder',password:randomBytes(32).toString('hex')},mappedCookie),201)
+ const reader=ok(await m.request('/api/members',{name:'Cedar viewer',role:'viewer',password:randomBytes(32).toString('hex')},mappedCookie),201)
+ await m.close()
+ await restoreAnswers(archivedAdminId,[{businessId:'cedar-staff',memberId:staff.id},{businessId:'cedar-admin',memberId:reader.id}])
+ await m.command(restoreSetup)
+ await business.pairRoster()
+ await m.startHttp()
+ const roster=[
+  {id:'cedar-staff',email:'staff@cedar.example',name:'Staff member',role:'member',invite:1},
+  {id:'cedar-admin',email:'admin@cedar.example',name:'Company administrator',role:'admin',invite:1},
+ ]
+ const legacyRoster=roster.map(({id,...entry})=>entry)
+ const unresolved=await business.pushRoster('mapped-owner@example.test',legacyRoster,1)
+ assert.ok(unresolved.team.every(row=>row.state==='conflict'))
+ const firstRoster=await business.pushRoster('mapped-owner@example.test',roster,2)
+ assert.deepEqual(firstRoster.team.map(row=>[row.email,row.state]).sort(),[['admin@cedar.example','conflict'],['staff@cedar.example','active']])
+ assert.equal(sql("SELECT operator_id FROM bs_team WHERE business_id='cedar-staff'")[0].operator_id,staff.id)
+ assert.equal(sql("SELECT operator_id FROM bs_team WHERE business_id='cedar-admin'")[0].operator_id,null)
+ assert.equal(sql("SELECT count(*) AS n FROM bs_audit WHERE action='person-linked'")[0].n,1)
+ await business.pushRoster('mapped-owner@example.test',roster,3)
+ assert.equal(sql("SELECT count(*) AS n FROM bs_audit WHERE action='person-linked'")[0].n,1)
+ console.log('Claim retry selected the exact archived administrator. Signed roster linked the configured responder without an owner session, preserved a role conflict and replayed without duplicating the link.')
+ await m.close()
+}
 try{
+ const provision=['setup','--answers',answers,'--port',String(m.port),'--non-interactive'];
+ let cookie,req=(path,input)=>m.request(path,input,cookie),member;
+ if(runInstall){
  await installationNaming();
  const responder=await localMailChoiceRefusal(m,answers);
- const provision=['setup','--answers',answers,'--port',String(m.port),'--non-interactive'];
  await m.command(provision);
  // The stopped setup has already committed the owner, configured rota and teammate.
  const installed=()=>sql(`SELECT o.display_name AS owner,l.member_id AS ownerId,s.id AS service,r.id AS rota,t.id AS teammate
@@ -301,7 +417,7 @@ try{
  const visible=ok(await m.request('/api/state',undefined,responderLogin.cookie));
  assert.equal(visible.services.find(s=>s.id===prepared[0].service).name,'Telemetry desk');
  ok(await m.request('/api/logout',{},responderLogin.cookie));
- let cookie=await m.owner(),req=(path,input)=>m.request(path,input,cookie),member=ok(await req('/api/session')).member
+ cookie=await m.owner();member=ok(await req('/api/session')).member
  assert.equal(member.name,'Mara Field')
  const initial=ok(await req('/api/state')).services
  assert.equal(initial.length,1)
@@ -362,9 +478,28 @@ try{
  }
  if(process.env.ONCALL_TRANSFER_JOURNEY==='installation-fit'){
   console.log('PASS installation-fit: public setup refusal, corrected setup, runnable dev, signed-in fallback and built preview identity');
+ }else if(transferPart==='install'){
+  console.log('PROBE OC-018 native restore: Settings archive replacement -> build -> preview private owner link in the same browser -> mapped workspace without administrator selection')
+  await buildAndDeployDryRun()
+  await m.command(['export','--output',archive,'--non-interactive'])
+  await m.command(['reset','--yes','--non-interactive'])
+  await m.command(['import','--input',archive,'--yes','--non-interactive'])
+  await restoreClaimAndRoster(member.id)
+  await m.command(['reset','--yes','--non-interactive'])
+  console.log('PASS transfer-install: installation naming, setup refusals, local passkey, native restore preview, private-clean build/deploy dry-run and archived administrator claim/roster linking')
+ }
+ }
+ if(runPortable){
+ if(!runInstall){
+  await writeFile(answers,JSON.stringify({OWNER_EMAIL:'transfer-owner@example.test',displayName:'Maya Chen',MAIL_PROVIDER:'development',
+   company:{name:'Example Operations',timeZone:'America/Denver',services:[{name:'Telemetry desk',runbook:['Inspect the service dashboard']}]}}),{mode:0o600})
+  await m.command(provision)
+  await business.configure()
+  await m.start();cookie=await m.owner();member=ok(await req('/api/session')).member
  }else{
- await m.start();cookie=await m.owner()
- console.log('PROBE OC-018 native restore: Settings archive replacement -> build -> preview private owner link in the same browser -> mapped workspace without administrator selection')
+  await m.start();cookie=await m.owner()
+  console.log('PROBE OC-018 native restore: Settings archive replacement -> build -> preview private owner link in the same browser -> mapped workspace without administrator selection')
+ }
  ok(await req('/api/command',{type:'service',id:'transfer',name:'Transfer service',environment:'production',owner:member.id,runbook:['Retain this instruction'],pager:''}))
  ok(await req('/api/command',{type:'service',id:'upstream',name:'Upstream service',environment:'production',owner:null,runbook:[],pager:''}))
  const portableTeam=ok(await req('/api/teams',{id:'synthetic-oncall-145',name:'synthetic-oncall-145',visibility:'public',active:true,revision:0,members:[member.id],managers:[member.id]}));
@@ -645,69 +780,7 @@ assert.ok(ok(await req('/api/state')).apiOutbox.some(o=>o.incident===machineOper
   await cleanCheck();
  }
  console.log('PROBE BASE-AGENT-006 point 5 CLI restoration: exact original declaration restored -> pinned rer check exit 0');
- // Build through the pinned root command with real private fixture settings.
- // Removing prepared output makes setup's build or a copied build insufficient.
- const privateBuildValues=['synthetic-oncall-180','synthetic-oncall-181',await readDevKey(process.cwd())]
- const privateBuildFiles=['.dev.vars','.dev.vars.previous']
- for(const [index,path] of privateBuildFiles.entries())await appendFile(path,'\nONCALL_BUILD_PRIVATE='+privateBuildValues[index]+'\n',{mode:0o600})
- const privateBuildBefore=await Promise.all(privateBuildFiles.map(async path=>({bytes:await readFile(path),mode:(await lstat(path)).mode&0o777})))
- await rm('dist',{recursive:true,force:true})
- const buildOutput=await m.command(['build','--non-interactive'])
- assert.match(buildOutput,/dist\/server\/index\.js/,'the explicit build reports its emitted production Worker')
- assert.ok((await readFile('dist/server/index.js')).length>0,'the build emits a nonempty production Worker')
- const builtFiles=(await readdir('dist',{recursive:true,withFileTypes:true})).filter(entry=>entry.isFile()).map(entry=>join(entry.parentPath,entry.name))
- assert.ok(builtFiles.some(path=>path.includes(join('dist','client','assets'))&&path.endsWith('.js')),'the build emits production client assets')
- assert.ok(privateBuildValues.every(Boolean),'the installed fixture has private settings and a development key to exclude')
- assert.ok(privateBuildValues.every(value=>!buildOutput.includes(value)),'successful build output does not disclose private fixture values or the development key')
- for(const path of builtFiles){
-  assert.ok(!/(?:^|\/)(?:\.dev\.vars(?:\.[^/]*)?|\.env(?:\.[^/]*)?|[^/]+\.env)$/.test(path),'production output contains no private settings file')
-  const bytes=await readFile(path)
-  assert.ok(!bytes.includes('rer-dev-layer:local-only-never-deploy'),'production output contains no development identity layer')
-  assert.ok(privateBuildValues.every(value=>!bytes.includes(value)),'production output excludes private fixture values and the development key')
- }
- for(const [index,path] of privateBuildFiles.entries()){
-  assert.ok((await readFile(path)).equals(privateBuildBefore[index].bytes),'the build restores private fixture settings byte for byte')
-  assert.equal((await lstat(path)).mode&0o777,privateBuildBefore[index].mode,'the build preserves private settings permissions')
- }
- console.log('PROBE OC-018 build: pinned rer build after removing dist -> exit 0, production Worker and client assets, no dev identity or private settings, exact settings restoration')
- await m.preview();await m.close()
- console.log('Managed production preview refuses anonymous state and carries no dev identity')
- // The pinned owner adapter plans locally. No account or mail authority is
- // supplied, and both managed runtimes have exited before this public command.
- const offlineDeployEnv=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/(?:CLOUDFLARE|^CF_|MAIL|SMTP|SENDGRID|RESEND|POSTMARK|^AWS_|^SES_|^GH_TOKEN$|^GITHUB_TOKEN$|^RER_CLOUD_)/i.test(name)))
- Object.assign(offlineDeployEnv,{CI:'true',RER_SERVER_JOURNEY:'1',WRANGLER_SEND_METRICS:'false'})
- delete offlineDeployEnv.RER_LOCAL_OPERATION
- await assert.rejects(lstat('.rer/deploy'),{code:'ENOENT'},'the disposable installation has no deployment record before planning')
- const deploySecretNames=new Set(JSON.parse(await readFile('deploy.json','utf8')).secrets.flatMap(({binding,environment})=>[binding,environment]))
- const publicEnums=new Map(JSON.parse(await readFile('rer-setup.json','utf8')).fields.filter(field=>field.kind==='select').map(field=>[field.name,new Set(field.options.map(option=>option.value))]))
- const privateDeployValues=[...privateBuildValues,...privateBuildBefore.flatMap(({bytes})=>bytes.toString('utf8').split('\n').flatMap(line=>{
-  const match=/^([A-Z_][A-Z0-9_]*)=(.*)$/.exec(line)
-  if(!match||!deploySecretNames.has(match[1])||!match[2])return []
-  const value=match[2].startsWith('"')?JSON.parse(match[2]):match[2]
-  // A declared enum such as the local mail mode is public configuration,
-  // present in executable provider selection too; it is not a private sentinel.
-  // Keep every sender, key, token and unknown value in the exclusion check.
-  return publicEnums.get(match[1])?.has(value)?[]:[value]
- }))]
- const dryRunOutput=await m.command(['deploy','--environment','production','--dry-run','--non-interactive'],0,offlineDeployEnv)
- assert.match(dryRunOutput,/deploy: local dry run complete; no credentials were needed, no Cloudflare requests were made and nothing was changed remotely\. Target secrets and remote readiness were not checked\./,'the public command completes its local-only plan without provider authority')
- await assert.rejects(lstat('.rer/deploy'),{code:'ENOENT'},'a local plan creates no deployment record')
- assert.ok(privateDeployValues.every(value=>!dryRunOutput.includes(value)),'dry-run output discloses no private fixture settings or development key')
- assert.ok(!dryRunOutput.includes('rer-dev-layer:local-only-never-deploy'),'dry-run output contains no development identity layer')
- const plannedFiles=(await readdir('dist',{recursive:true,withFileTypes:true})).filter(entry=>entry.isFile()).map(entry=>join(entry.parentPath,entry.name))
- assert.ok(plannedFiles.includes(join('dist','server','index.js')),'the local plan emits the production Worker')
- assert.ok(plannedFiles.some(path=>path.includes(join('dist','client','assets'))&&path.endsWith('.js')),'the local plan emits production client assets')
- for(const path of plannedFiles){
-  assert.ok(!/(?:^|\/)(?:\.dev\.vars(?:\.[^/]*)?|\.env(?:\.[^/]*)?|[^/]+\.env)$/.test(path),'dry-run artifacts contain no private settings file')
-  const bytes=await readFile(path)
-  assert.ok(!bytes.includes('rer-dev-layer:local-only-never-deploy'),'dry-run artifacts contain no development identity layer')
-  assert.ok(privateDeployValues.every(value=>!bytes.includes(value)),'dry-run artifacts exclude private fixture values and the development key')
- }
- for(const [index,path] of privateBuildFiles.entries()){
-  assert.ok((await readFile(path)).equals(privateBuildBefore[index].bytes),'the dry run restores private fixture settings byte for byte')
-  assert.equal((await lstat(path)).mode&0o777,privateBuildBefore[index].mode,'the dry run preserves private settings permissions')
- }
- console.log('PROBE OC-018 deploy dry-run: stopped dev and preview, no Cloudflare or mail credentials -> exit 0, local-only completion, no deployment record, clean production artifacts and exact private settings restoration')
+ if(transferPart==='all')await buildAndDeployDryRun()
  business.captureAgents(sql)
  await m.command(['export','--output',archive,'--non-interactive'])
  const exportedArchive=await readFile(archive)
@@ -929,47 +1002,7 @@ assert.ok(ok(await req('/api/state')).apiOutbox.some(o=>o.incident===machineOper
  const retainedWorkflows=sql('SELECT data FROM oc_incidents').map(row=>JSON.parse(row.data))
  for(const id of [incident.id,portableMergeTarget.id,portableMergeSource.id,portableSplit.id])assert.deepEqual(retainedWorkflows.find(i=>i.id===id),prior.incidents.find(i=>i.id===id),'OC-050 templates, completed checklists, merge aliases and split provenance survive portable restore and erasure')
  console.log('PASS OC-050 transfer: full template snapshots with completed checklist attribution and merged/split provenance survive checkpoint, portable inactive restore, erasure and current archive import without replay or authority. Paging remains OFF.')
- // A company-supplied exact administrator ID binds an inactive archive during
- // provisioning. The preceding restore still exercises the manual selection door.
- await mkdir('.rer/local',{recursive:true,mode:0o700})
- const restoreAnswers=async (id,peopleLinks=[])=>writeFile(answers,JSON.stringify({OWNER_EMAIL:'mapped-owner@example.test',displayName:'Mapped lead',
-   company:{name:'Restored Operations',restoreAdministratorId:id,peopleLinks}}),{mode:0o600})
- const restoreSetup=['setup','--answers',answers,'--port',String(m.port),'--non-interactive']
- await restoreAnswers('absent-archived-administrator')
- assert.match(await m.command(restoreSetup,1),/restore_administrator_unavailable/)
- assert.equal(sql('SELECT count(*) AS n FROM operator_members')[0].n,0)
- await restoreAnswers(member.id)
- await m.command(restoreSetup)
- assert.equal(sql('SELECT member_id FROM operator_members')[0]?.member_id,member.id)
- assert.equal(sql('SELECT COUNT(*) AS n FROM oa_first_run')[0].n,1)
- await m.start()
- const mappedCookie=await m.owner(),mapped=ok(await m.request('/api/session',undefined,mappedCookie))
- assert.equal(mapped.member.id,member.id)
- assert.equal(mapped.member.name,'Mapped lead')
- assert.equal((await m.request('/api/identity-link',{confirm:true,adminMapping:member.id},mappedCookie)).status,409)
- const staff=ok(await m.request('/api/members',{name:'Cedar staff',role:'responder',password:randomBytes(32).toString('hex')},mappedCookie),201)
- const reader=ok(await m.request('/api/members',{name:'Cedar viewer',role:'viewer',password:randomBytes(32).toString('hex')},mappedCookie),201)
- await m.close()
- await restoreAnswers(member.id,[{businessId:'cedar-staff',memberId:staff.id},{businessId:'cedar-admin',memberId:reader.id}])
- await m.command(restoreSetup)
- await business.pairRoster()
- await m.startHttp()
- const roster=[
-  {id:'cedar-staff',email:'staff@cedar.example',name:'Staff member',role:'member',invite:1},
-  {id:'cedar-admin',email:'admin@cedar.example',name:'Company administrator',role:'admin',invite:1},
- ]
- const legacyRoster=roster.map(({id,...entry})=>entry)
- const unresolved=await business.pushRoster('mapped-owner@example.test',legacyRoster,1)
- assert.ok(unresolved.team.every(row=>row.state==='conflict'))
- const firstRoster=await business.pushRoster('mapped-owner@example.test',roster,2)
- assert.deepEqual(firstRoster.team.map(row=>[row.email,row.state]).sort(),[['admin@cedar.example','conflict'],['staff@cedar.example','active']])
- assert.equal(sql("SELECT operator_id FROM bs_team WHERE business_id='cedar-staff'")[0].operator_id,staff.id)
- assert.equal(sql("SELECT operator_id FROM bs_team WHERE business_id='cedar-admin'")[0].operator_id,null)
- assert.equal(sql("SELECT count(*) AS n FROM bs_audit WHERE action='person-linked'")[0].n,1)
- await business.pushRoster('mapped-owner@example.test',roster,3)
- assert.equal(sql("SELECT count(*) AS n FROM bs_audit WHERE action='person-linked'")[0].n,1)
- console.log('Claim retry selected the exact archived administrator. Signed roster linked the configured responder without an owner session, preserved a role conflict and replayed without duplicating the link.')
- await m.close()
+ if(transferPart==='all')await restoreClaimAndRoster(member.id)
  await m.command(['reset','--yes','--non-interactive'])
  await recordHealthOutcome('local','tests/transfer.mjs: managed installation transfer',{
   commands:m.commandOutcomes,

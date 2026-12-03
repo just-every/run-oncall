@@ -1760,7 +1760,7 @@
       "executable": false
     },
     "scripts/verify-shards.json": {
-      "sha256": "fe10cfe8b84b0f060c826b2d0718ddebb809f4505a528fc5942b987b940a262e",
+      "sha256": "20a899286c55284745a94fbb6c923177ccb7098a6128d0af6de429e1006ffbfb",
       "executable": false
     },
     "scripts/write-agent-surface.mjs": {
@@ -7332,7 +7332,7 @@
       "executable": false
     },
     "tests/transfer.mjs": {
-      "sha256": "60285f6d7874dc8aeb57a9a4feecf2f51dce2f467379c342bcd080d4eca68a10",
+      "sha256": "0521c2ba139d72c0599f799f73128c2af247e617cce0f586b0700b2185337d35",
       "executable": false
     },
     "tests/triage-time-fixture.mjs": {

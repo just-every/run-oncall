@@ -39,8 +39,21 @@
       }
     ],
     "hosted": [],
+    "transfer-install": [
+      {
+        "file": "tests/transfer.mjs",
+        "env": {
+          "ONCALL_TRANSFER_PART": "install"
+        }
+      }
+    ],
     "transfer": [
-      "tests/transfer.mjs"
+      {
+        "file": "tests/transfer.mjs",
+        "env": {
+          "ONCALL_TRANSFER_PART": "portable"
+        }
+      }
     ],
     "changes": [
       "tests/append-only-merge.mjs",
@@ -96,6 +109,7 @@
     "browser",
     "member-browser",
     "browser-settings",
+    "transfer-install",
     "transfer",
     "agent-browser"
   ],
@@ -143,6 +157,15 @@
       "lanes": [
         "browser-settings",
         "agent-browser"
+      ],
+      "browser": true,
+      "hosted": false,
+      "timeout": 15
+    },
+    {
+      "name": "transfer-install",
+      "lanes": [
+        "transfer-install"
       ],
       "browser": true,
       "hosted": false,
