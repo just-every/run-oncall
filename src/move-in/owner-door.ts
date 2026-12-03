@@ -7,7 +7,7 @@ import { loadSnapshot, planRow } from '../modules/import-kit/src/door/store'
 import type { DoorRequest } from '../modules/import-kit/src/door/types'
 import type { D1Sql } from '../modules/import-kit/src/d1/types'
 import type { ImportPlan } from '../modules/import-kit/src/types'
-import { runtimeBindings } from '../auth.server'
+import { runtimeBindings, type Bindings } from '../auth.server'
 import { Fault, type Member } from '../family/response-operations/domain'
 import { DOOR_LIMITS, importSource } from './door'
 import { IMPORT_DOOR_KEY } from './door-key'
@@ -157,8 +157,22 @@ async function readPagerDutyAccount(c: any, input: Record<string, unknown> | und
 
 /** POST /api/operator/import/{uploads,plan,apply,status,reconcile,undo} with X-Import-Source naming a listed vendor. */
 export async function ownerImport(c: any): Promise<Response> {
- const request: Request = c.req.raw, actor: Member = c.get('actor'), base: D1Database = c.env.DB
- if (new URL(request.url).pathname === PREFIX + 'pending') return pendingReview(c)
+ const request: Request = c.req.raw, actor: Member = c.get('actor')
+ const action = new URL(request.url).pathname.slice(PREFIX.length)
+ if (action === 'pending') return pendingReview(c)
+ if (action === 'account') {
+  const origin=runtimeBindings(c.env).AUTH_ORIGIN
+  if(new URL(request.url).origin!==origin || request.headers.get('Origin')!==origin) return answer({error:'origin_required'},403)
+  if(request.method!=='POST') return answer({error:'Use POST'},405)
+  return request.headers.get('X-Import-Source')==='pagerduty'
+   ?readPagerDutyAccount(c,await body(request)):answer({error:'unknown_import_source'},400)
+ }
+ return runImport(request,c.env,actor,()=>adminSession(c.get('sessionDigest'),actor.id))
+}
+
+/** Shared import workflow. The browser and agent mounts supply independent live authority. */
+export async function runImport(request:Request, env:Bindings, actor:Member, authority:()=>D1Sql, agent = false):Promise<Response> {
+ const base=env.DB
  const vendor = request.headers.get('X-Import-Source') ?? '', source = importSource(vendor)
  if (!source) return answer({ error: 'unknown_import_source' }, 400)
  if (actor.role !== 'admin') return answer({ error: 'Current admin required' }, 403)
@@ -170,16 +184,15 @@ export async function ownerImport(c: any): Promise<Response> {
   return refusal(new Refusal(413,`The saved export is ${input.totalBytes} bytes, above the ${DOOR_LIMITS.maxBytes}-byte (512 KiB) limit; narrow the export and preview again. Nothing was imported or truncated.`,'SOURCE_BYTE_LIMIT'))
  const attempt = action === 'apply' && typeof input?.planId === 'string' ? importAttempt(base, { planId: input.planId }) : undefined
  const db = (attempt?.database ?? base) as D1Database
- const currentSession = () => adminSession(c.get('sessionDigest'), actor.id)
- const session = currentSession()
+ const session = authority()
  // Reconcile uses the saved job's custody identity with the current admin's live session.
- const checkOwner = action === 'reconcile' && typeof input?.planId === 'string'
+ const checkOwner = !agent && action === 'reconcile' && typeof input?.planId === 'string'
   ? await db.prepare(`SELECT j.principal_id FROM ik_door_plans p JOIN ik_jobs j ON j.id=p.job_id
     WHERE p.id=? AND p.installation_id=? AND p.namespace=? AND j.destination='oncall'`)
     .bind(input.planId, IMPORT_DOOR_KEY, vendor).first<{principal_id:string}>()
   : null
  const door = createImportOperatorHandler({ database: db, targets, destination: 'oncall', format: 'json', limits: DOOR_LIMITS, ownerPrincipalId: checkOwner?.principal_id ?? actor.id,
-  installationId: IMPORT_DOOR_KEY, appOrigin: runtimeBindings(c.env).AUTH_ORIGIN, ownerEmail: await approver(db, actor), namespace: vendor,
+  installationId: IMPORT_DOOR_KEY, appOrigin: runtimeBindings(env).AUTH_ORIGIN, ownerEmail: await approver(db, actor), namespace: vendor,
   authorize: async () => session, reconciliationDetails, explainNativeEdit, allowUndo:allowAccountUndo, onReconciled:clearCheckedLineage, ...source })
  const send = async (sent: Request) => {
   const response = (await door(sent)) ?? answer({ error: 'not_found' }, 404)
@@ -187,12 +200,12 @@ export async function ownerImport(c: any): Promise<Response> {
   return response
  }
  const read = reader(db, vendor as Vendor, actor.id)
- if (action==='account'||action==='account-preview'||action==='account-adopt') {
-  const origin=runtimeBindings(c.env).AUTH_ORIGIN
+ if (action==='account-preview'||action==='account-adopt') {
+  const origin=runtimeBindings(env).AUTH_ORIGIN
   if(new URL(request.url).origin!==origin || request.headers.get('Origin')!==origin) return answer({error:'origin_required'},403)
   if(request.method!=='POST') return answer({error:'Use POST'},405)
-  if(action==='account') return vendor==='pagerduty'?readPagerDutyAccount(c,input):answer({error:'unknown_import_source'},400)
-  return answer(await adoptPagerDutyAccount(read,db,currentSession,actor,input,action))
+  try { return answer(await adoptPagerDutyAccount(read,db,authority,actor,input,action)) }
+  catch(error) { if(error instanceof Fault)return refusal(error);throw error }
  }
  if (action === 'plan') {
   // Every refusal this preview names takes the file with it.
@@ -238,7 +251,7 @@ export async function ownerImport(c: any): Promise<Response> {
   const plan = await response.json() as { planId: string }
   // Only a plan this preview created is the screen's own; repeating a pending plan's file (Business's, say) adopts nothing.
   if (plan.planId !== before) await db.prepare(`INSERT OR IGNORE INTO move_in_previews(plan_id) SELECT id FROM ik_door_plans WHERE id=? AND job_id IS NULL
-   AND NOT EXISTS(SELECT 1 FROM ik_jobs WHERE operation_key='door:'||?)`).bind(plan.planId, plan.planId).run()
+   AND NOT EXISTS(SELECT 1 FROM ik_jobs WHERE operation_key='door:'||?) AND (${session.sql})`).bind(plan.planId, plan.planId,...session.params??[]).run()
   const snapshot = await loadSnapshot(read, await planRow(read, plan.planId))
   return answer(await reviewAnswer(db, vendor, actor.id, snapshot, plan))
  }

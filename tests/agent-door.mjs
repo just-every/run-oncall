@@ -104,7 +104,7 @@ async function adoption() {
  // Business stop through the seed's own native session and signed public doors.
  const {agentRuntime} = await import('./agent-door-runtime.mjs');
  const {signJws,seconds} = await import('../src/modules/agent-door/conformance/crypto.mjs');
- const {randomUUID} = await import('node:crypto');
+ const {createHash,randomUUID} = await import('node:crypto');
  const runtime = await agentRuntime();
  try {
   await checkAgentArtifacts(runtime.db,oncallAgentArtifacts);
@@ -133,6 +133,29 @@ async function adoption() {
    const {approval}=await (await held.http('/agents/api/approvals/'+handle.id)).json();
    return {path:'/agents/api/approvals/'+handle.id,choice:{revision:approval.revision,summary_sha256:approval.summary_sha256},id:handle.id};
   };
+  const {previewSavedFile}=await import('../scripts/move-pagerduty.mjs');
+  const fixture=JSON.parse(await readFile('tests/fixtures/pagerduty-aster-quay.json','utf8'));
+  const source={...fixture.users[0].users[0],teams:[],contact_methods:[],notification_rules:[]};
+  const bytes=Buffer.from(JSON.stringify({users:[{users:[source],offset:0,limit:1,total:1,more:false}]}));
+  const digest=createHash('sha256').update(bytes).digest('hex');
+  const args={action:'uploads',input:{name:'pagerduty.json',totalBytes:bytes.length,totalChunks:1,index:0,
+   bundleSha256:digest,chunkSha256:digest,base64:bytes.toString('base64')},idempotency_key:randomUUID()};
+  const pendingUpload=await held.tool('oncall.imports.pagerduty',args);
+  const uploadApproval=pendingUpload.result?._meta?.['com.runeditrun/approval'];
+  assert.ok(uploadApproval);
+  await previewSavedFile(async(action,input)=>{
+   const response=await held.request(held.origin+'/api/operator/import/'+action,{method:'POST',
+    headers:{Origin:held.origin,Cookie:held.cookie,'Content-Type':'application/json','X-Import-Source':'pagerduty'},body:JSON.stringify(input)});
+   assert.equal(response.status,200);
+   return response.json();
+  },bytes,'pagerduty.json');
+  const erased=await held.http('/api/move-in/erase',{email:source.email,confirmation:'erase '+source.email});
+  assert.equal(erased.status,200);
+  const replayed=await held.tool('oncall.imports.pagerduty',args);
+  assert.equal(replayed.result?._meta?.['com.runeditrun/error']?.code,'subject_erased');
+  const retired=await (await held.http('/agents/api/approvals/'+uploadApproval.id)).json();
+  assert.equal(retired.approval.code,'subject_erased');
+  console.log('PASS PagerDuty upload approval expires with erased import custody');
   const running=await hold(),tagged=await hold(),legacy=await hold();
   const principal=async id=>JSON.parse((await held.db.prepare('SELECT saved FROM agent_door_approvals WHERE id=?').bind(id).first()).saved).principal;
   assert.equal((await principal(tagged.id)).source,'business');

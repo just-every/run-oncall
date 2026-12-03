@@ -39,6 +39,6 @@ export function MemberRow({nameEditor, onlyAdmin, adminReason, member, admin, ro
       </div>
       <div className="team-member-feedback">{accessFeedback}</div>
     </> : null}
-    {!member.erased&&<PersonNotifications member={member.id} editable={admin||actor.id===member.id}/>}
+    {!member.erased&&<PersonNotifications member={member.id} editable={admin||actor.id===member.id} ownRules={actor.id===member.id}/>}
   </article>;
 }

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { completeSavedImport, previewSavedFile } from '../scripts/move-pagerduty.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 
 const errorCode = answer => answer.result?._meta?.['com.runeditrun/error']?.code ?? answer.body?.error?.data?.code ?? answer.message?.error?.data?.code;
@@ -27,6 +29,27 @@ export default async function journey({ request, origin, cookie, fixtures, tool 
   const owner = (await http('/api/workspace')).body.member;
   const responder = current.members.find(member => member.role === 'responder' && member.active);
   assert.ok(owner?.role === 'admin' && responder, 'Native owner and active responder fixtures must exist');
+
+  const source = await readFile('tests/fixtures/pagerduty-aster-quay.json');
+  const sourceId = JSON.parse(source).users[0].users[0].id;
+  const ownerImport = (action, input) => call('imports.pagerduty', {action, input}, true);
+  const forbiddenImport = await tool('oncall.imports.pagerduty', {
+    action:'plan', input:{uploadId:randomUUID()}, idempotency_key:randomUUID(),
+  }, {client:'receipts'});
+  assert.equal(errorCode(forbiddenImport), 'insufficient_scope');
+  const plan = await previewSavedFile(ownerImport, source, 'pagerduty-aster-quay.json');
+  const base = {planId:plan.planId, reviewedFingerprint:plan.fingerprint, peopleLinks:{[sourceId]:owner.id}};
+  const workspace = await ownerImport('account-preview',base);
+  assert.deepEqual(workspace.people.find(person=>person.pagerdutyUserId===sourceId).member,{id:owner.id,name:owner.name});
+  await completeSavedImport(ownerImport, plan);
+  assert.equal((await ownerImport('reconcile',{planId:plan.planId})).ok,true);
+  const adopted = await ownerImport('account-adopt',{...base,workspaceFingerprint:workspace.workspaceFingerprint});
+  assert.equal(adopted.alreadyAdopted,false);
+  current = await state();
+  assert.deepEqual(current.members.find(member=>member.id===owner.id),owner);
+  assert.ok(!current.members.some(member=>member.id==='pagerduty:'+sourceId));
+  const prefs = (await http('/api/members/'+owner.id+'/notification-rules')).body;
+  assert.ok(prefs.rules.length && prefs.rules.every(rule=>rule.enabled===false));
   const services = await call('services.read', { id: 'agent-service' });
   assert.equal(services.data[0]?.id, 'agent-service');
   const generation=services.data[0].alertGenerations.find(row=>row.generation==='agent-monitor-generation');

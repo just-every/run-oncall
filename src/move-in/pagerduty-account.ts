@@ -1,5 +1,5 @@
 import { Fault, fail, text, validateArchive, type Incident, type Member, type Role, type State } from '../family/response-operations/domain'
-import { writeNotificationRules, type Contact, type NotificationRule } from '../family/response-operations/on-call-notifications/rules'
+import { notificationRulesView, writeNotificationRules, type Contact, type NotificationRule } from '../family/response-operations/on-call-notifications/rules'
 import { validatePolicy, type EscalationPolicy } from '../family/response-operations/escalation'
 import { scheduleServices, type Schedule } from '../family/response-operations/schedules'
 import { derivedStatus } from '../business-status/model'
@@ -7,6 +7,7 @@ import type { SourceRecord } from '../modules/import-kit/src/types'
 import { parentKinds, pagerdutyWrapper } from './pagerduty-source'
 import { mailbox } from './rotations'
 import { adoptCoverage, nativeId } from './pagerduty-coverage'
+import type { PersonLinks } from './pagerduty-people'
 
 const incidentStates=new Map<string,Incident['state']>([['triggered','declared'],['acknowledged','acknowledged'],['resolved','resolved']])
 const contactTypes=new Map<string,Contact['type']>([['email_contact_method','email'],['sms_contact_method','sms'],['phone_contact_method','phone']])
@@ -50,7 +51,7 @@ function requireCompleteUnboundLists(records:SourceRecord[]) {
       fail(`Incomplete PagerDuty ${kind} pagination. Save the remaining list pages with their parent bindings before adopting workspace records.`)
   }
 }
-export function accountProposal(records:SourceRecord[], state:State, existing:Schedule[], actor:Member, at:string) {
+export function accountProposal(records:SourceRecord[], state:State, existing:Schedule[], actor:Member, at:string, peopleLinks:PersonLinks) {
   const rows:Source[]=records.map(row=>({kind:row.kind,id:row.sourceId,data:row.payload as Source['data']}))
   requireCompleteUnboundLists(records)
   const of=(kind:string)=>rows.filter(row=>row.kind===kind)
@@ -64,7 +65,6 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
       note(r,key,'Retained in the saved import. No corresponding workspace field.')
   }
   function retain(r:Source,reason:string) { processed.add(r);note(r,'*',reason) }
-  // Source IDs, never labels or mailboxes, select the receiving native records.
   // A member name doubles as a local login name. Never take over a namesake.
   function add<T extends {id:string}>(list:T[],item:T) {
     if(list.some(other=>other.id===item.id)) fail('Existing native ID '+item.id+'; workspace adoption would overwrite a record',409)
@@ -72,6 +72,7 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
     return item
   }
   const users=of('users'),members=new Map<string,Member>()
+  let createdUsers=0
   const deleted = new Set<string>()
   for(const r of of('audit_records')) if(r.data.action==='delete' && r.data.root_resource?.type==='user_reference') {
     if(users.some(user=>user.id===r.data.root_resource.id)){
@@ -86,6 +87,12 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
     if(emails.has(email)) fail('Duplicate PagerDuty mailbox at user '+r.id+'. Separate the source identities before adoption.')
     emails.add(email)
     const u=r.data,role=roles.get(u.role),name=text(u.name,'PagerDuty user name',100)
+    const linked = state.members.find(m=>m.id===peopleLinks[r.id])
+    if(linked) {
+      members.set(r.id,linked)
+      carry(r,['id','name','role','invitation_sent','teams','contact_methods','notification_rules'])
+      continue
+    }
     const available = !state.members.some(m=>m.name===name)
     const directory = u._pdActivity?.state
     const eligible = !deleted.has(r.id) && (u.active===undefined || u.active===true) && !['deleted','suspended','disabled'].includes(u.status)
@@ -98,8 +105,12 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
     if(!available) note(r,'name','Duplicate display name. Appended the stable source ID.')
     if(!role) note(r,'role','Role scope has no safe equivalent. Inactive viewer profile.')
     if(!confirmed) note(r,'invitation_sent','Outstanding or unknown invitation status. Profile remains inactive.')
+    createdUsers++
     members.set(r.id,member);carry(r,['id','name','role','invitation_sent','teams','contact_methods','notification_rules'])
   }
+  applied.users=createdUsers
+  const memberIds = new Map([...members].map(([source,member])=>[source,member.id]))
+  const memberId = (source:string) => memberIds.get(source) ?? nativeId(source)
   for(const r of of('scim_users')) {
     if(users.some(u=>u.data._pdActivity?.provisioningId===r.id)) carry(r,['id','userName','active'])
     else retain(r,'Directory user has no unique REST identity. No access or subscription was granted.')
@@ -118,7 +129,7 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
     const current=hasRoster?rosterIds:userTeams
     for(const m of roster) carry(m,['user','role'])
     add(state.teams??=[],{id:nativeId(r.id),name:r.data.name,visibility:'public',revision:1,active:true,
-      members:current.map(id=>nativeId(id)),managers:roster.filter(m=>m.data.role==='manager'&&members.get(m.data.user.id)?.active).map(m=>nativeId(m.data.user.id))})
+      members:current.map(memberId),managers:roster.filter(m=>m.data.role==='manager'&&members.get(m.data.user.id)?.active&&['admin','responder'].includes(members.get(m.data.user.id)!.role)).map(m=>memberId(m.data.user.id))})
     carry(r,['id','name','default_role'])
   }
   for(const u of users) {
@@ -145,10 +156,16 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
     for(const r of of('notification_rules').filter(belongs)) {
       const n=r.data
       if(n.type!=='assignment_notification_rule' || !eligible.has(n.contact_method?.id)){retain(r,'Unsupported rule or inactive contact/person. Rule stays in the journal.');continue}
-      rules.push({id:r.id,contact:n.contact_method.id,delayMinutes:n.start_delay_in_minutes,urgency:n.urgency})
+      rules.push({id:r.id,contact:n.contact_method.id,delayMinutes:n.start_delay_in_minutes,urgency:n.urgency,enabled:false})
       carry(r,['id','contact_method','start_delay_in_minutes','urgency'])
+      note(r,'enabled','Held until the member turns them on.')
     }
-    if(contacts.length || rules.length) writeNotificationRules(state,actor,person.id,{revision:0,contacts,rules},at)
+    if(contacts.length || rules.length) {
+      const saved=notificationRulesView(state,person.id)
+      const currentRules=saved.active?saved.rules:saved.rules.map(rule=>({...rule,enabled:false}))
+      writeNotificationRules(state,actor,person.id,{revision:saved.revision,
+        contacts:[...saved.contacts,...contacts],rules:[...currentRules,...rules]},at)
+    }
   }
 
   const services=of('services'), policies=of('escalation_policies'), schedules:Schedule[]=[], escalations:EscalationPolicy[]=[]
@@ -166,7 +183,7 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
     if(!one && allOverrides.some(o=>!parentOf(o))){retain(r,'Unbound override could change this schedule. Include its schedule ID.');continue}
     const overrides=allOverrides.filter(o=>(parentOf(o)??(one?r.id:undefined))===r.id)
     let schedule:Schedule
-    try { schedule=adoptCoverage(r.data,overrides.map(o=>o.data),serviceIds,state) }
+    try { schedule=adoptCoverage(r.data,overrides.map(o=>o.data),serviceIds,state,memberIds) }
     catch(e){if(!(e instanceof Fault)) throw e;retain(r,e.message);continue}
     if(existing.some(s=>s.id===schedule.id || scheduleServices(s).some(id=>serviceIds.includes(id)))) fail('Existing native rota for '+r.id,409)
     if(!r.data.final_schedule?.rendered_schedule_entries?.length) note(r,'final_schedule','No source coverage window supplied. Layer rules adopted without an incumbent comparison.')
@@ -244,5 +261,5 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
   }
   for(const r of rows) if(!processed.has(r)) retain(r,r.kind==='integrations'?'Integration definition stays in Move in. Original credentials and inbound endpoints do not transfer.':'No equivalent workspace record or its parent could not be adopted. Source retained in the journal.')
   validateArchive(state)
-  return {schedules,escalations,receipt:{applied,differences,source:records.length}}
+  return {schedules,escalations,memberIds,receipt:{applied,differences,source:records.length}}
 }

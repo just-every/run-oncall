@@ -1,11 +1,11 @@
 {
-  "version": "0.5.54",
+  "version": "0.5.55",
   "date": "2026-12-03",
-  "publicReleaseNotes": "Hosted smoke uses a signed owner-mail endpoint. Production managed-relay verification requires a durable Base identity claim for the current owner.",
+  "publicReleaseNotes": "PagerDuty workspace moves can link existing members. Imported notification rules start off. The Business agent door can preview and adopt the move.",
   "contractChanges": {},
   "extensionPointChanges": [],
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Apply v0.5.54 with the existing deployment settings. To roll back, redeploy the previous working tag with the same database.",
-  "previousVersion": "0.5.53"
+  "agentUpdateInstructions": "Apply v0.5.55 with the existing deployment settings. Restore the pre-move archive to roll back an adopted PagerDuty account.",
+  "previousVersion": "0.5.54"
 }

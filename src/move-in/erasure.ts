@@ -225,7 +225,7 @@ export async function eraseImportedPerson(ctx: D1ImportContext, email: string, s
   const checkpoint = [...(await portability.redactionStatements()).map(toD1Sql),{sql:syncErasureFences,params:[]}]
   // Every erasure commit drops in-flight transfer copies, which may hold the person; the native erasure already does when there is one.
   const transfers = native ? [] : (await portability.invalidateTransfersStatements()).map(toD1Sql)
-  const agentStatements = await eraseOncallAgentArtifacts(db as unknown as D1Database,secret,[email,...ids,...memberIds],{erasure_id:native?.operationId??crypto.randomUUID(),at:new Date().toISOString()})
+  const agentStatements = await eraseOncallAgentArtifacts(db as unknown as D1Database,secret,[email,...ids,...memberIds],{erasure_id:native?.operationId??crypto.randomUUID(),at:new Date().toISOString()},[],true)
   let entry
   // The immutable audit labels stay, but erasure severs every identity lookup
   // for this imported person in the same commit as their retained records.

@@ -1,3 +1,8 @@
+# 0.5.55 · 2026-12-03
+
+- Link PagerDuty people to existing Oncall members and hold imported notification rules until those members turn them on.
+- Run the PagerDuty move through the scoped Business agent door. The local move script includes the refusal reason.
+
 # 0.5.54 · 2026-12-03
 
 - Hosted smoke uses a signed owner-mail endpoint. Production managed-relay verification requires a durable Base identity claim for the current owner.

@@ -7,7 +7,7 @@ import type {NotificationRules} from '../family/response-operations/on-call-noti
 
 type View=NotificationRules & {revision:number};
 /** Person-owned contact methods and notification rules. */
-export function PersonNotifications({member,editable}:{member:string;editable:boolean}) {
+export function PersonNotifications({member,editable,ownRules}:{member:string;editable:boolean;ownRules:boolean}) {
  const [value,setValue]=useState<View|null>(null),[open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const paging=usePagingChannels();
  const path='/api/members/'+encodeURIComponent(member)+'/notification-rules';
@@ -31,6 +31,8 @@ export function PersonNotifications({member,editable}:{member:string;editable:bo
    <p>Choose email or SMS, the alert urgency and how long to wait after the escalation step begins. Email goes first when both have the same delay. {paging.channels?.email==='owner'&&'Email pages go to the owner’s verified email address.'}</p>
    {!value.rules.length&&<p>No notification rules recorded.</p>}
    {value.rules.map((rule,index)=><fieldset key={rule.id} disabled={!editable||busy}><legend>Rule {index+1}</legend>
+    {rule.enabled!==undefined&&<label><input type="checkbox" checked={rule.enabled} disabled={!ownRules} onChange={event=>change({...value,rules:value.rules.map(r=>r.id===rule.id?{...r,enabled:event.target.checked}:r)})}/> Rule on</label>}
+    {rule.enabled===false&&<p>Held until the member turns it on.</p>}
     <label className="field">Contact<select aria-label="Contact" value={rule.contact} onChange={event=>change({...value,rules:value.rules.map(r=>r.id===rule.id?{...r,contact:event.target.value}:r)})}>{value.contacts.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
     <label className="field">Urgency<select aria-label="Urgency" value={rule.urgency} onChange={event=>change({...value,rules:value.rules.map(r=>r.id===rule.id?{...r,urgency:event.target.value as 'high'|'low'}:r)})}><option value="high">High</option><option value="low">Low</option></select></label>
     <label className="field">Delay in minutes<input required type="number" min={0} max={1440} value={rule.delayMinutes} onChange={event=>change({...value,rules:value.rules.map(r=>r.id===rule.id?{...r,delayMinutes:Number(event.target.value)}:r)})}/></label>

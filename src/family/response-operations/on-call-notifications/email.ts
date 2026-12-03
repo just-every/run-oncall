@@ -79,6 +79,7 @@ async function stillEligible(db: D1Database, {page: {record}, message}: Attempt)
       json_each(n.data,'$.data.rules') r, json_each(n.data,'$.data.contacts') c
     WHERE m.id=? AND json_extract(m.data,'$.active')=1 AND COALESCE(json_extract(m.data,'$.erased'),0)=0
     AND json_extract(m.data,'$.role')<>'stakeholder' AND json_extract(n.data,'$.active')=1
+    AND COALESCE(json_extract(r.value,'$.enabled'),1)=1
     AND json_extract(r.value,'$.id')=? AND json_extract(r.value,'$.urgency')=? AND json_extract(r.value,'$.contact')=?
     AND json_extract(c.value,'$.id')=? AND json_extract(c.value,'$.type')='email'`)
     .bind(record.member, record.rule?.id ?? '', record.rule?.urgency ?? '', record.contact?.id ?? '', record.contact?.id ?? '')

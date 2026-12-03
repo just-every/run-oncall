@@ -16,7 +16,8 @@ export function localImportDoor(page, origin) {
   const result = await response.json().catch(() => ({}))
   if (!response.ok()) {
    const code = [result.code, result.error].find(value => typeof value === 'string' && /^[a-zA-Z0-9_]+$/.test(value))
-   throw Error(`Move-in ${action} returned HTTP ${response.status()}${code ? ` (${code})` : ''}.`)
+   const reason = [result.message, result.error].find(value => typeof value === 'string' && value !== code)
+   throw Error(`Move-in ${action} returned HTTP ${response.status()}${code ? ` (${code})` : ''}.${reason ? ` ${reason}` : ''}`)
   }
   return result
  }
@@ -45,14 +46,14 @@ export async function completeSavedImport(door, plan) {
 
 // Use the signed-in owner's checksummed file door. A digest from the
 // dry run binds the apply to the exact reviewed file across invocations.
-export async function movePagerDuty(page, origin, file, review) {
+export async function movePagerDuty(page, origin, file, review, peopleLinks) {
  const started = performance.now()
  const bytes = await readFile(file), fileSha256 = sha256(bytes)
  if(review && (review.fileSha256!==fileSha256 || review.alreadyAdopted!==true && !/^[a-f0-9]{64}$/.test(review.workspaceFingerprint??'')))
    throw Error('Supply the original workspace preview for this exact file')
  const door = localImportDoor(page, origin)
  const plan = await previewSavedFile(door, bytes, basename(file))
- const base = {planId:plan.planId, reviewedFingerprint:plan.fingerprint}
+ const base = {planId:plan.planId, reviewedFingerprint:plan.fingerprint,peopleLinks:review?.peopleLinks??peopleLinks}
  const receipt = result => ({...result, planId:plan.planId, fileSha256, byKind:plan.counts.byKind, seconds:(performance.now()-started)/1000})
  if(!review) return receipt(await door('account-preview',base))
  if(review.planId!==plan.planId) throw Error('This file has a different import plan. Review it in this installation.')
@@ -86,8 +87,8 @@ export async function openOwner(page, privateUrl) {
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
-  const [file,mode,receiptFile,...extra]=process.argv.slice(2)
-  if(!file || extra.length || !(mode==='--preview' && !receiptFile || mode==='--apply' && receiptFile))throw Error('Usage: node scripts/move-pagerduty.mjs FILE --preview|--apply PREVIEW_JSON (local rer dev owner link on stdin)')
+  const [file,mode,argumentFile,...extra]=process.argv.slice(2)
+  if(!file || extra.length || !(mode==='--preview' || mode==='--apply' && argumentFile))throw Error('Usage: node scripts/move-pagerduty.mjs FILE --preview [PEOPLE_LINKS_JSON] | FILE --apply PREVIEW_JSON (local rer dev owner link on stdin)')
   const lines=createInterface({input:process.stdin,terminal:false})
   let url
   for await(const line of lines) {
@@ -98,8 +99,11 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   const browser=await chromium.launch({executablePath:process.env.ONCALL_CHROMIUM_PATH})
   try {
     const page=await browser.newPage(),origin=await openOwner(page,url)
-    const review=receiptFile?JSON.parse(await readFile(receiptFile,'utf8')):undefined
-    if(receiptFile && (!review || typeof review!=='object')) throw Error('Expected a saved preview receipt')
-    console.log(JSON.stringify(await movePagerDuty(page,origin,file,review),null,2))
+    const argument=argumentFile?JSON.parse(await readFile(argumentFile,'utf8')):undefined
+    if(argumentFile && (!argument || typeof argument!=='object' || Array.isArray(argument))) throw Error('Expected a JSON object')
+    const result=mode==='--preview'
+     ?await movePagerDuty(page,origin,file,undefined,argument)
+     :await movePagerDuty(page,origin,file,argument)
+    console.log(JSON.stringify(result,null,2))
   }finally{await browser.close()}
 }

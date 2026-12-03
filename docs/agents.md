@@ -112,6 +112,7 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 
 | Tool | Scope | Possible risk classes | Computed class checks |
 | --- | --- | --- | --- |
+| `oncall.imports.pagerduty` | `imports:write` | `standard` | `standard`: `tests/agent-door.mjs` (`pagerduty-upload`) |
 | `oncall.imports.read` | `imports:read` | `standard` | `standard`: `tests/agent-door.mjs` (`imports`) |
 
 ### Incidents

@@ -24,9 +24,10 @@ function windowOf(restriction:any) {
 
 /** PagerDuty's last applicable layer wins. Restrictions use local time while
  * elapsed turns advance from rotation_virtual_start, including across DST. */
-export function adoptCoverage(input:any, overrides:any[], services:string[], state:State) {
+export function adoptCoverage(input:any, overrides:any[], services:string[], state:State, ids:Map<string,string>) {
   if (!services.length) fail('No exported service targets this schedule through an escalation policy')
   if (!Array.isArray(input.schedule_layers) || !input.schedule_layers.length) fail('Schedule layer details are missing')
+  const memberId = (id:string) => ids.get(id) ?? nativeId(id)
   const layers = [...input.schedule_layers].reverse().flatMap(layer => {
     if(!layer || typeof layer!=='object') fail('Schedule needs a complete layer detail')
     const allowed=['id','name','start','end','users','rotation_virtual_start','rotation_turn_length_seconds','restrictions','rendered_schedule_entries','rendered_coverage_percentage']
@@ -38,7 +39,7 @@ export function adoptCoverage(input:any, overrides:any[], services:string[], sta
     const anchor=instant(layer.rotation_virtual_start)
     if(Date.parse(anchor)%60000!==0) fail('Native rotation anchors have minute precision. The source anchor falls between minutes.')
     const rotation = {anchorLocal:wall(anchor,'UTC'),periodDays,
-      members:layer.users.map((row:any)=>nativeId(row.user.id)),ambiguity:'reject'}
+      members:layer.users.map((row:any)=>memberId(row.user.id)),ambiguity:'reject'}
     const restrictions = layer.restrictions ?? []
     if (!Array.isArray(restrictions)) fail('Invalid layer restrictions')
     return (restrictions.length ? restrictions : [null]).map((r:any,index:number)=>({
@@ -53,13 +54,12 @@ export function adoptCoverage(input:any, overrides:any[], services:string[], sta
   if(overrides.some(o=>typeof o.user?.id!=='string')) fail('Override needs a person reference')
   const schedule = validateSchedule({id:nativeId(input.id),name:input.name,timezone:input.time_zone,revision:1,
     service:services[0],...(services.length>1?{services}:{}),validFrom:start,validUntil:end,primary:idle,backup:idle,layers,
-    overrides:overrides.map(o=>({id:o.id,role:'primary',member:nativeId(o.user.id),start:instant(o.start),end:instant(o.end)}))},state)
+    overrides:overrides.map(o=>({id:o.id,role:'primary',member:memberId(o.user.id),start:instant(o.start),end:instant(o.end)}))},state)
   const horizon=new Date(Math.min(Date.parse(end??'2100-12-31'),Date.parse(start)+366*86400000)).toISOString()
   const needsOffsetEvidence=crossesOffsetChange(input.time_zone,start,horizon)
   if (needsOffsetEvidence && !input.final_schedule?.rendered_schedule_entries?.length)
     fail('This zone changes offset. Include final schedule entries covering a clock change before adopting.')
   if (input.final_schedule?.rendered_schedule_entries?.length) {
-    const ids = new Map(state.members.filter(person=>person.id.startsWith('pagerduty:')).map(person=>[person.id.slice('pagerduty:'.length),person.id]))
     const result = compare(schedule,'pagerduty',input.final_schedule,ids,state.members)
     if(needsOffsetEvidence && (!result.from || !result.to || !crossesOffsetChange(input.time_zone,result.from,result.to)))
       fail('The saved comparison window does not span a UTC offset change')

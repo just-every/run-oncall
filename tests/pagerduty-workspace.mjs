@@ -7,11 +7,15 @@ export async function pagerDutyWorkspace() {
   const w=await localWorker({},{outboundLedger:true})
   const ok=(r,status=200)=>{assert.equal(r.status,status,r.value?.error??'Unexpected HTTP status');return r.value}
   try {
-    const owner=await w.request('/api/setup',{name:'Quay owner',password:'synthetic-quay-owner-pass'})
+    const ownerName='Élodie Vale'
+    const owner=await w.request('/api/setup',{name:ownerName,password:'synthetic-quay-owner-pass'})
     ok(owner)
     const read=async path=>ok(await w.request(path,undefined,owner.cookie))
     const door=ownerDoor(w,owner.cookie),call=(action,input)=>door.call('pagerduty',action,input)
     const bytes=await readFile('tests/fixtures/pagerduty-aster-quay.json'),source=JSON.parse(bytes)
+    const ownerId=(await read('/api/state')).members.find(m=>m.name===ownerName).id
+    const sourceOwner=source.users[0].users[0].id
+    const peopleLinks={[sourceOwner]:ownerId}
     const viewer=ok(await w.request('/api/members',{name:'Reviewer',role:'viewer',password:'synthetic-quay-read-pass'},owner.cookie),201)
     const limited=await w.request('/api/login',{name:viewer.name,password:'synthetic-quay-read-pass'});ok(limited)
     const truncated=await door.preview('pagerduty',Buffer.from(JSON.stringify({users:[source.users[0]]})))
@@ -40,17 +44,27 @@ export async function pagerDutyWorkspace() {
     assert.ok(gaps.some(g=>g.id==='PRT0003'&&g.reason.includes('minute precision')))
     ok(await call('discard',{planId:unsafe.planId}))
     const plan=ok(await door.preview('pagerduty',bytes)),base={planId:plan.planId,reviewedFingerprint:plan.fingerprint}
-    assert.equal(ok(await call('account-preview',base)).source,plan.items.length)
+    const unmatched=ok(await call('account-preview',base))
+    const linked=ok(await call('account-preview',{...base,peopleLinks}))
+    assert.equal(linked.source,plan.items.length)
+    assert.equal(unmatched.people.find(p=>p.pagerdutyUserId===sourceOwner).member,null)
+    assert.deepEqual(linked.people.find(p=>p.pagerdutyUserId===sourceOwner).member,{id:ownerId,name:ownerName})
+    assert.equal(linked.applied.users,unmatched.applied.users-1)
+    assert.ok(linked.differences.some(d=>d.kind==='notification_rules'&&d.reason.includes('Held until')))
     ok(await door.apply('pagerduty',plan))
     ok(await call('account-preview',base),409)
     assert.ok(ok(await call('reconcile',{planId:plan.planId})).ok)
     const before=await read('/api/state'),priorPaging=await read('/api/paging/state'),ledger=await w.outboundRequests()
-    const preview=ok(await call('account-preview',base)),apply={...base,workspaceFingerprint:preview.workspaceFingerprint}
+    const preview=ok(await call('account-preview',{...base,peopleLinks}))
+    const apply={...base,peopleLinks,workspaceFingerprint:preview.workspaceFingerprint}
+    const badLink=ok(await call('account-adopt',{...apply,peopleLinks:{[sourceOwner]:'removed-member'}}),400)
+    assert.ok(badLink.error.includes('removed-member')&&badLink.error.includes(sourceOwner))
+    ok(await call('account-adopt',{...apply,peopleLinks:{}}),409)
     assert.deepEqual(await read('/api/state'),before)
     ok(await w.request('/api/operator/import/account-adopt',apply,owner.cookie,{'X-Import-Source':'pagerduty',Origin:'https://other.example.org'}),403)
     ok(await door.call('pagerduty','account-adopt',apply,null),401)
     ok(await door.call('pagerduty','account-adopt',apply,limited.cookie),403)
-    const revoked=await w.request('/api/login',{name:'Quay owner',password:'synthetic-quay-owner-pass'});ok(revoked)
+    const revoked=await w.request('/api/login',{name:ownerName,password:'synthetic-quay-owner-pass'});ok(revoked)
     ok(await w.request('/api/logout',{},revoked.cookie))
     ok(await door.call('pagerduty','account-adopt',apply,revoked.cookie),401)
     ok(await call('account-adopt',{...apply,workspaceFingerprint:'0'.repeat(64)}),409)
@@ -63,7 +77,7 @@ export async function pagerDutyWorkspace() {
     assert.equal(results.filter(r=>r.status===200&&r.value.alreadyAdopted===false).length,1)
     assert.ok(results.every(r=>r.status===200||r.status===409))
     const receipt=results.find(r=>r.value.alreadyAdopted===false).value
-    assert.deepEqual(receipt.applied,{users:36,audit_records:1,teams:4,members:36,contact_methods:72,notification_rules:34,services:4,
+    assert.deepEqual(receipt.applied,{users:35,audit_records:1,teams:4,members:36,contact_methods:72,notification_rules:34,services:4,
       schedules:4,overrides:4,escalation_policies:4,maintenance_windows:4,incidents:12,log_entries:32,business_services:1,subscribers:5,relationships:1})
     assert.ok(receipt.differences.some(d=>d.kind==='log_entries'&&d.field==='contexts'))
     const inspected=ok(await call('account',{}))
@@ -74,7 +88,7 @@ export async function pagerDutyWorkspace() {
     w.sql("UPDATE sessions SET expires=0 WHERE member=(SELECT id FROM oc_members WHERE json_extract(data,'$.name')='Reviewer')")
     ok(await door.call('pagerduty','account-adopt',apply,limited.cookie),401)
     const state=await read('/api/state'),paging=await read('/api/paging/state'),status=(await read('/api/status')).services[0]
-    const id=value=>'pagerduty:'+value
+    const id=value=>value===sourceOwner?ownerId:'pagerduty:'+value
     const users=source.users.flatMap(page=>page.users)
     for(const u of users){
       const person=state.members.find(m=>m.id===id(u.id))
@@ -88,7 +102,7 @@ export async function pagerDutyWorkspace() {
     const expected=plan.counts.byKind
     for(const [kind,rows] of Object.entries({users:state.members,teams:state.teams,services:state.services,
       incidents:state.incidents,schedules:paging.schedules,escalation_policies:paging.policies,maintenance_windows:state.policies})){
-      assert.equal(imported(rows).length,expected[kind],kind)
+      assert.equal(imported(rows).length,expected[kind]-(kind==='users'?1:0),kind)
     }
     assert.equal(imported(state.teams).flatMap(t=>t.members).length,expected.members)
     assert.equal(imported(paging.schedules).flatMap(s=>s.overrides).length,expected.overrides)
@@ -98,8 +112,14 @@ export async function pagerDutyWorkspace() {
     assert.equal((await read('/api/status')).services.filter(s=>s.id.startsWith('pagerduty:')).length,expected.business_services)
     assert.equal((await read('/api/move-in/objects')).filter(r=>r.targetKind==='integration').length,expected.integrations)
     let contacts=0,rules=0
-    for(const member of imported(state.members)){
+    assert.ok(!state.members.some(m=>m.id==='pagerduty:'+sourceOwner||m.name===ownerName+' ('+sourceOwner+')'))
+    const retainedOwner=(await read('/api/move-in/objects')).find(row=>row.targetKind==='user'&&row.value.sourceId===sourceOwner)
+    assert.equal(retainedOwner.value.adopted.memberId,ownerId)
+    const ownerRules=await read('/api/members/'+ownerId+'/notification-rules')
+    assert.ok(ownerRules.rules.length)
+    for(const member of [state.members.find(m=>m.id===ownerId),...imported(state.members)]){
       const saved=await read('/api/members/'+member.id+'/notification-rules')
+      assert.ok(saved.rules.every(rule=>rule.enabled===false))
       contacts+=saved.contacts.length;rules+=saved.rules.length
     }
     assert.equal(contacts,expected.contact_methods)
@@ -125,7 +145,7 @@ export async function pagerDutyWorkspace() {
     const prefs=await read('/api/members/'+id('PUS0003')+'/notification-rules')
     const rawContact=source.contact_methods[3].contact_methods[1], rawRule=source.notification_rules[3].notification_rules[0]
     assert.deepEqual(prefs.contacts[1],{id:rawContact.id,type:'sms',label:rawContact.label,address:rawContact.address,countryCode:rawContact.country_code})
-    assert.deepEqual(prefs.rules,[{id:rawRule.id,contact:rawContact.id,urgency:rawRule.urgency,delayMinutes:rawRule.start_delay_in_minutes}])
+    assert.deepEqual(prefs.rules,[{id:rawRule.id,contact:rawContact.id,urgency:rawRule.urgency,delayMinutes:rawRule.start_delay_in_minutes,enabled:false}])
     assert.deepEqual(await read('/api/members/'+id(users.at(-1).id)+'/notification-rules').then(r=>r.rules),[])
     const incident=state.incidents.find(i=>i.id===id('PIC0000')),logs=source.log_entries[0].log_entries
     assert.equal(incident.title,source.incidents[0].incidents[0].title)
@@ -148,6 +168,12 @@ export async function pagerDutyWorkspace() {
     ok(await w.request('/api/login',{name:subscriber.name,password}),401)
     ok(await w.request('/api/password',{member:id(subscriber.id),password},owner.cookie))
     const signedIn=await w.request('/api/login',{name:subscriber.name,password});ok(signedIn)
+    const prefsPath='/api/members/'+id(subscriber.id)+'/notification-rules'
+    const ownPrefs=await read(prefsPath)
+    const enable={revision:ownPrefs.revision,contacts:ownPrefs.contacts,rules:ownPrefs.rules.map((rule,index)=>index===0?{...rule,enabled:true}:rule)}
+    assert.ok(enable.rules.length)
+    ok(await w.request(prefsPath,enable,owner.cookie),403)
+    assert.equal(ok(await w.request(prefsPath,enable,signedIn.cookie)).rules[0].enabled,true)
     const ownStatus=ok(await w.request('/api/status',undefined,signedIn.cookie)).services[0]
     assert.equal(ownStatus.subscription.member,id(subscriber.id))
     assert.equal(ownStatus.subscription.active,true)

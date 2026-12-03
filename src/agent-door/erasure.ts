@@ -42,7 +42,12 @@ const textMention = (table: string, columns: string[]) => `EXISTS(
 const mentions = (table: string, columns: string[]) => `EXISTS(SELECT 1 FROM json_each(?1) subject WHERE
     (subject.type='text' OR subject.type='object') AND ${textMention(table, columns)})`
 const calls = mentions('agent_door_calls', ['key','outcome'])
-const approvals = mentions('agent_door_approvals', ['saved','approvals','result'])
+// A held upload contains opaque chunks outside the parsed import inventory.
+// Withdraw their approval custody when a person is erased, along with the
+// import kit's own unparsed bytes.
+const approvals = `(${mentions('agent_door_approvals', ['saved','approvals','result'])}
+ OR (json_extract(saved,'$.tool')='oncall.imports.pagerduty' AND json_extract(saved,'$.args.action')='uploads'
+ AND EXISTS(SELECT 1 FROM json_each(?1) flags WHERE CASE WHEN flags.type='object' THEN json_extract(flags.value,'$.retireImportUploads') END=1)))`
 const reviews = mentions('agent_door_reviews', ['saved','marked_by'])
 const audits = mentions('agent_door_audit', ['row','evidence'])
 const agents = mentions('agent_door_agents', ['id','name','sponsor','sponsor_name'])
@@ -76,7 +81,7 @@ export const oncallAgentArtifacts: AgentArtifactMap = { artifacts: [
 
 /** Statements join the existing native transaction and its single checkpoint.
  * `members` are native members this transaction erases to their tombstone. */
-export async function eraseOncallAgentArtifacts(db: D1Database, secret: string, values: AgentSubjectValue[], tombstone: { erasure_id: string; at: string }, members: string[] = []) {
+export async function eraseOncallAgentArtifacts(db: D1Database, secret: string, values: AgentSubjectValue[], tombstone: { erasure_id: string; at: string }, members: string[] = [], retireImportUploads = members.length > 0) {
   // Oncall's permanent native audit retains non-person agent display labels.
   // Preserve that existing display contract with a fixed erased-sponsor label,
   // while the released redaction removes the sponsor's id, name and contact.
@@ -88,7 +93,10 @@ export async function eraseOncallAgentArtifacts(db: D1Database, secret: string, 
   const labels = (await db.prepare("SELECT id,json_extract(row,'$.agent.name') AS name FROM agent_door_audit WHERE json_extract(row,'$.sponsor.id') IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify(ids)).all<{ id: string; name: string | null }>()).results
   const statements = await agentErasureStatements({ db, secret, map: oncallAgentArtifacts,
-    subject: { values: JSON.stringify(values.filter(value => typeof value !== 'string' ? value.name.length > 0 : value.length > 0)), members: JSON.stringify(members), policyRefs: JSON.stringify(policyRefs) }, tombstone,
+    subject: { values: JSON.stringify([
+      ...values.filter(value => typeof value !== 'string' ? value.name.length > 0 : value.length > 0),
+      ...(retireImportUploads ? [{ retireImportUploads: true }] : []),
+    ]), members: JSON.stringify(members), policyRefs: JSON.stringify(policyRefs) }, tombstone,
     // The caller already appends its existing redaction checkpoint exactly once.
     checkpoint: async () => [],
   })

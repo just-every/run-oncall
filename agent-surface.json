@@ -253,6 +253,18 @@
       ]
     },
     {
+      "name": "oncall.imports.pagerduty",
+      "scope": "imports:write",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "OC-038",
+        "OC-040"
+      ]
+    },
+    {
       "name": "oncall.imports.read",
       "scope": "imports:read",
       "readOnly": true,
@@ -1813,6 +1825,27 @@
         },
         {
           "class": "sensitive"
+        }
+      ]
+    },
+    {
+      "id": "pagerduty-upload",
+      "tool": "oncall.imports.pagerduty",
+      "args": {
+        "action": "uploads",
+        "input": {
+          "name": "pagerduty-fixture.json",
+          "totalBytes": 12,
+          "totalChunks": 1,
+          "index": 0,
+          "bundleSha256": "adac7b84dc3b7394d8385aa0c65fe27a19915d6ab4b0e0d826d34fb439541d3f",
+          "chunkSha256": "adac7b84dc3b7394d8385aa0c65fe27a19915d6ab4b0e0d826d34fb439541d3f",
+          "base64": "eyJ1c2VycyI6W119"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
         }
       ]
     },

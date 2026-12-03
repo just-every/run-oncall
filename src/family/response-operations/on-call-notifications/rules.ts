@@ -3,7 +3,7 @@ import type {ScheduleRecord} from '../../../schedule-coordination/model.ts';
 
 /** Saved notification destinations and their rule delays. */
 export type Contact = {id:string;type:'email'|'phone'|'sms';label:string;address:string;countryCode:number|null};
-export type NotificationRule = {id:string;contact:string;delayMinutes:number;urgency:'high'|'low'};
+export type NotificationRule = {id:string;contact:string;delayMinutes:number;urgency:'high'|'low';enabled?:boolean};
 export type NotificationRules = {contacts:Contact[];rules:NotificationRule[]};
 export const notificationRulesKind = 'notification-rules';
 const identity = /^[A-Za-z0-9_.:-]{1,100}$/;
@@ -30,12 +30,15 @@ export function validateNotificationRules(input:any):NotificationRules {
   });
   if(new Set(contacts.map(c=>c.id)).size!==contacts.length)fail('Contact IDs must be unique');
   const rules:NotificationRule[] = v.rules.map((raw:any) => {
-    const r = exact(raw,['id','contact','delayMinutes','urgency'],'notification rule');
+    const keys=['id','contact','delayMinutes','urgency'];
+    if(raw && Object.hasOwn(raw,'enabled'))keys.push('enabled');
+    const r = exact(raw,keys,'notification rule');
+    if(keys.includes('enabled')&&typeof r.enabled!=='boolean')fail('Choose whether the notification rule is on');
     if(typeof r.id!=='string'||!identity.test(r.id))fail('Rule ID must be 1–100 letters, digits, _ . : or -');
     if(!contacts.some(c=>c.id===r.contact))fail('Each rule must reference one of this member\'s contacts');
     if(!Number.isSafeInteger(r.delayMinutes)||r.delayMinutes<0||r.delayMinutes>1440)fail('Rule delay must be 0–1440 minutes');
     if(!['high','low'].includes(r.urgency))fail('Rule urgency must be high or low');
-    return {id:r.id,contact:r.contact,delayMinutes:r.delayMinutes,urgency:r.urgency};
+    return {id:r.id,contact:r.contact,delayMinutes:r.delayMinutes,urgency:r.urgency,...(r.enabled===undefined?{}:{enabled:r.enabled})};
   });
   if(new Set(rules.map(r=>r.id)).size!==rules.length)fail('Rule IDs must be unique');
   return {contacts,rules};
@@ -44,11 +47,13 @@ export const notificationRulesRecord = (state:State,member:string):ScheduleRecor
   state.scheduleRecords?.find(r=>r.kind===notificationRulesKind&&r.member===member);
 export function memberNotificationRules(state:State,member:string):NotificationRules {
   const row = notificationRulesRecord(state,member);
-  return row?.active ? row.data as NotificationRules : {contacts:[],rules:[]};
+  if(!row?.active)return {contacts:[],rules:[]};
+  const {contacts,rules}=row.data as NotificationRules;
+  return {contacts,rules:rules.filter(rule=>rule.enabled!==false)};
 }
 export function notificationRulesView(state:State,member:string) {
   const row = notificationRulesRecord(state,member);
-  return {member,revision:row?.revision??0,at:row?.at??null,active:row?.active??false,...structuredClone(row?.data??{contacts:[],rules:[]}),
+  return {member,revision:row?.revision??0,at:row?.at??null,active:row?.active??false,...structuredClone((row?.data as NotificationRules | undefined)??{contacts:[],rules:[]}),
     verified:false};
 }
 /** Person/admin-authored replacement of one member's complete set, bound to its revision. */
@@ -60,6 +65,12 @@ export function writeNotificationRules(state:State,actor:{id:string;role:string;
   const row = notificationRulesRecord(state,member.id);
   if(!Number.isSafeInteger(v.revision)||v.revision!==(row?.revision??0))fail('Notification rules changed; reload and retry',409);
   const data = validateNotificationRules({contacts:v.contacts,rules:v.rules});
+  const held = new Set((row?.data as NotificationRules | undefined)?.rules.filter(rule=>rule.enabled===false).map(rule=>rule.id));
+  for(const rule of data.rules) {
+    if(!held.has(rule.id))continue;
+    if(rule.enabled===true && actor.id!==memberId)fail('Only this member can turn on their held notification rule',403);
+    if(rule.enabled===undefined)rule.enabled=false;
+  }
   if(row){row.data=data;row.revision++;row.at=at;row.active=true;}
   else {
     const records = state.scheduleRecords ??= [];
