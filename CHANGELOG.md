@@ -1,3 +1,9 @@
+# 0.5.57 · 2026-12-03
+
+- Owner deploys carry the optional Business pairing and import-door settings from the deploy environment file or saved deployment settings. Dry runs list the supplied names and withhold their values.
+
+Deploy with rer 0.2.190. This release adds no migrations. To roll back, redeploy v0.5.56 with the same database.
+
 # 0.5.56 · 2026-12-03
 
 - Oncall verifies its managed relay after the installation owner signs in with a verified identity or an emailed sign-in link.
