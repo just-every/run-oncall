@@ -1,11 +1,13 @@
 {
-  "version": "0.5.55",
+  "version": "0.5.56",
   "date": "2026-12-03",
-  "publicReleaseNotes": "PagerDuty workspace moves can link existing members. Imported notification rules start off. The Business agent door can preview and adopt the move.",
+  "publicReleaseNotes": "Oncall verifies its managed relay after the installation owner signs in with a verified identity or an emailed sign-in link.\n\nPagerDuty workspace moves can link existing members. Imported notification rules start off. The Business agent door can preview and adopt the move.\n\nBack up D1 and apply migrations/core/0175_owner_mailboxes.sql before starting Oncall v0.5.56 with rer 0.2.189. To roll back, redeploy the previous working tag with the same database.",
   "contractChanges": {},
   "extensionPointChanges": [],
-  "migrations": [],
+  "migrations": [
+    "0175_owner_mailboxes.sql"
+  ],
   "breaking": false,
-  "agentUpdateInstructions": "Apply v0.5.55 with the existing deployment settings. Restore the pre-move archive to roll back an adopted PagerDuty account.",
-  "previousVersion": "0.5.54"
+  "agentUpdateInstructions": "Back up D1 and apply migrations/core/0175_owner_mailboxes.sql before starting Oncall v0.5.56 with rer 0.2.189. To roll back, redeploy the previous working tag with the same database.",
+  "previousVersion": "0.5.55"
 }
