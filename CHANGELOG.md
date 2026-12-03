@@ -1,6 +1,10 @@
-# Unreleased
+# 0.5.51 · 2026-12-03
 
-- The signed-out Lobby and sign-in pages show the same saved installation name as the workspace.
+- The Lobby, sign-in and invitation pages show the company's saved installation name. An installation with no company name uses Oncall.
+
+### Upgrade from 0.5.50
+
+Fetch and check out the published `v0.5.51` tag. Restart local development with `rer dev --host localhost`, or redeploy with the same environment and private settings. To roll back, redeploy 0.5.50 from its original checkout and keep the existing database.
 
 # 0.5.50 · 2026-12-03
 

@@ -1,11 +1,11 @@
 {
-  "version": "0.5.50",
+  "version": "0.5.51",
   "date": "2026-12-03",
-  "publicReleaseNotes": "- Oncall opens on the prepared rota after an agent sets up the company. Setup creates supplied services and runbooks, gives the owner the first shift in the company's time zone, and prepares requested responder logins. Paging starts off.\n- Preserves saved PagerDuty account records, team visibility and directory deletion history during move-in.\n- Pins rer 0.2.182 so optional archive and Business roster mappings can be omitted when deploying.",
+  "publicReleaseNotes": "- The Lobby, sign-in and invitation pages show the company's saved installation name. An installation with no company name uses Oncall.",
   "contractChanges": {},
   "extensionPointChanges": [],
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Fetch and check out the published `v0.5.50` tag. Restart local development with `rer dev --host localhost`, or redeploy using `rer deploy --environment ENVIRONMENT --env-file PRIVATE_FILE`. For rollback, redeploy 0.5.49 from the original deployment checkout with the same environment and private settings.",
-  "previousVersion": "0.5.49"
+  "agentUpdateInstructions": "Fetch and check out the published `v0.5.51` tag. Restart local development with `rer dev --host localhost`, or redeploy with the same environment and private settings. To roll back, redeploy 0.5.50 from its original checkout and keep the existing database.",
+  "previousVersion": "0.5.50"
 }
