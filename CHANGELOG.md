@@ -1,3 +1,8 @@
+# 0.5.53 · 2026-12-03
+
+- Pins rer 0.2.188 so the hosted demo Worker bundles its mail validation dependency.
+- Runs the installation and portable recovery journeys in parallel so each can finish within its verification budget.
+
 # 0.5.52 · 2026-12-03
 
 - Hosted smoke checks verify Oncall’s configured sender with one message to the installation owner.

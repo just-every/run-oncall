@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "27c5595403119c0f39cdd170908f25717f208bc84f253305d4d2f4b102f8a1f7",
+      "sha256": "a2078f574631db51c5c954a6b6a6810d33d6eff666f5fae4f4d2990143305db6",
       "executable": false
     },
     "CLAUDE.md": {
@@ -792,11 +792,11 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "808cf560b38024b32150d3276efc0518b0d327caea4abcd136039f2dccf52256",
+      "sha256": "44cdb2dc5b48d12e6d50e57f14d6bba45ef227345b76f3e4f864633957f85cab",
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "69a7b9815345a4d30ec74c9913afd256d846d2c15bb291b95265c84b9d457f49",
+      "sha256": "4c5ec80e5ce9289e16f0cfaaad6315c8c68543874ec762883487ffb96c819c26",
       "executable": false
     },
     "public/brand/badge-rail-1x.webp": {
@@ -888,11 +888,11 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "ce37d21bc91d95c9b5f59dfb695b6584d6d58096da9e5c47023ece0b79d26d87",
+      "sha256": "8c8f19d021103220d6b97f14493e76e446b1f4bd0ff261dc88919b4e7063bf66",
       "executable": false
     },
     "RELEASE.md": {
-      "sha256": "8f672dd70d51983be1c799d0f31fde040daf34fc519dfa9abdcaf58bbcc9a842",
+      "sha256": "8e4c55a52d69a8ae4e9d83c646b2877ac307e509e23418aa08a3fb7c1943f49f",
       "executable": false
     },
     "rer-project.json": {
@@ -1772,7 +1772,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "cb79666545f59f47ec80df4fe98980c3b401cafba92cb44b5d7e980453a61a69",
+      "sha256": "b74e9495c186387fb534e8a3bc4207d62b3b8c5940ce4565883fc01aa52e984f",
       "executable": false
     },
     "src/agent-door/alert-tools.ts": {
