@@ -1,3 +1,9 @@
+# 0.5.56 · 2026-12-03
+
+- Oncall verifies its managed relay after the installation owner signs in with a verified identity or an emailed sign-in link.
+
+Back up D1 and apply migrations/core/0175_owner_mailboxes.sql before starting Oncall v0.5.56 with rer 0.2.189. To roll back, redeploy the previous working tag with the same database. Rollback to v0.5.54 or earlier after a PagerDuty adoption requires restoring the pre-move archive, since those versions treat held imported notification rules as on.
+
 # 0.5.55 · 2026-12-03
 
 - Link PagerDuty people to existing Oncall members and hold imported notification rules until those members turn them on.

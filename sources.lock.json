@@ -6,7 +6,7 @@
   "toolchain": {
     "id": "runeditrun/edition-authoring",
     "version": "1.1.0",
-    "sha256": "51457b17637deadbaecbf3b8bad8363ddf99f73776968c64efc39d93c7e62bc9"
+    "sha256": "3aae0151097531470467da142f7ead1207d547a97c92a00631cac0b891b7f096"
   },
   "components": [
     {
@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "62476a0380270b7fa401891e77736f5bc4ea626f6e951cdd0f29a3d4aab9f1d3",
+      "sha256": "dc4ef0e0194d9d31797cb85fa3ecca1f016a72453e2a862c1ad74774c1479f87",
       "executable": false
     },
     "CLAUDE.md": {
@@ -796,11 +796,11 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "921ed12fbc69ee52e6c6e66c100af3848100ed90f9f9476b9906acd62ab9ea87",
+      "sha256": "aff9c98326ecee68832cd4e13a8fd2b320cee2c1efdc6e90c3f3b45fb96ebb76",
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "4c5ec80e5ce9289e16f0cfaaad6315c8c68543874ec762883487ffb96c819c26",
+      "sha256": "399ceb1c14d0fd9de889c37a8dfd69b47b9958601f5e191f0d289191c73a3611",
       "executable": false
     },
     "public/brand/badge-rail-1x.webp": {
@@ -892,7 +892,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "1723771572ddba73ccd7d78147045eace2479d53046e8090889ad2059da48a8e",
+      "sha256": "1e70fe8a66908d2deff9177a7b0d7bfab717a69d3cc175ef54f091533daa7dde",
       "executable": false
     },
     "RELEASE.md": {
