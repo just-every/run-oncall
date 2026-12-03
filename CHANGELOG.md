@@ -1,3 +1,7 @@
+# 0.5.52 · 2026-12-03
+
+- Hosted smoke checks verify Oncall’s configured sender with one message to the installation owner.
+
 # 0.5.51 · 2026-12-03
 
 - The Lobby, sign-in and invitation pages show the company's saved installation name. An installation with no company name uses Oncall.

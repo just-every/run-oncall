@@ -56,6 +56,7 @@ export interface Bindings {
  ASSETS?: Fetcher
  RER_DEPLOY_SOURCE?: string
  RER_DEPLOY_FINGERPRINT?: string
+ RER_DEPLOY_VERSION?: string
  RER_VERSION?: { id: string }
 }
 
@@ -69,7 +70,7 @@ const ownerSignInOnly = (env: Bindings) => mailRecipients(env) === 'owner'
   Boolean(ownerAddress(env)) && email === ownerAddress(env) && operator.email === email && operator.role === 'owner' && operator.status === 'active' }
  : {}
 export function operatorAuth(env: Bindings) {
- return createOperatorAuth({ db: env.DB, config: authConfig(env), mailSender: operatorMail(env), hooks: ownerSignInOnly(env), clientIp: request => request.headers.get('CF-Connecting-IP') ?? '' })
+ return createOperatorAuth({ db: env.DB, config: authConfig(env), mailProofDeployment: env, mailSender: operatorMail(env), hooks: ownerSignInOnly(env), clientIp: request => request.headers.get('CF-Connecting-IP') ?? '' })
 }
 
 export function ownerClaimConfig(env:Bindings):OwnerClaimConfig|null {

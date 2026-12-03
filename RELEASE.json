@@ -1,11 +1,11 @@
 {
-  "version": "0.5.51",
+  "version": "0.5.52",
   "date": "2026-12-03",
-  "publicReleaseNotes": "- The Lobby, sign-in and invitation pages show the company's saved installation name. An installation with no company name uses Oncall.",
+  "publicReleaseNotes": "- Hosted smoke checks verify Oncall’s configured sender with one message to the installation owner.",
   "contractChanges": {},
   "extensionPointChanges": [],
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Fetch and check out the published `v0.5.51` tag. Restart local development with `rer dev --host localhost`, or redeploy with the same environment and private settings. To roll back, redeploy 0.5.50 from its original checkout and keep the existing database.",
-  "previousVersion": "0.5.50"
+  "agentUpdateInstructions": "Apply v0.5.52 with the existing deployment settings. To roll back, redeploy v0.5.51 with the same database.",
+  "previousVersion": "0.5.51"
 }
