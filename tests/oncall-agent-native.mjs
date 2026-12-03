@@ -33,10 +33,6 @@ export default async function journey({ request, origin, cookie, fixtures, tool 
   const source = await readFile('tests/fixtures/pagerduty-aster-quay.json');
   const sourceId = JSON.parse(source).users[0].users[0].id;
   const ownerImport = (action, input) => call('imports.pagerduty', {action, input}, true);
-  const forbiddenImport = await tool('oncall.imports.pagerduty', {
-    action:'plan', input:{uploadId:randomUUID()}, idempotency_key:randomUUID(),
-  }, {client:'receipts'});
-  assert.equal(errorCode(forbiddenImport), 'insufficient_scope');
   const plan = await previewSavedFile(ownerImport, source, 'pagerduty-aster-quay.json');
   const base = {planId:plan.planId, reviewedFingerprint:plan.fingerprint, peopleLinks:{[sourceId]:owner.id}};
   const workspace = await ownerImport('account-preview',base);

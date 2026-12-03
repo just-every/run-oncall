@@ -140,6 +140,8 @@ async function adoption() {
   const digest=createHash('sha256').update(bytes).digest('hex');
   const args={action:'uploads',input:{name:'pagerduty.json',totalBytes:bytes.length,totalChunks:1,index:0,
    bundleSha256:digest,chunkSha256:digest,base64:bytes.toString('base64')},idempotency_key:randomUUID()};
+  const readOnly=await held.tool('oncall.imports.pagerduty',args,{scope:'imports:read'});
+  assert.equal(readOnly.result?._meta?.['com.runeditrun/error']?.code,'insufficient_scope');
   const pendingUpload=await held.tool('oncall.imports.pagerduty',args);
   const uploadApproval=pendingUpload.result?._meta?.['com.runeditrun/approval'];
   assert.ok(uploadApproval);

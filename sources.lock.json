@@ -6928,7 +6928,7 @@
       "executable": false
     },
     "tests/agent-door.mjs": {
-      "sha256": "8ec06c2d35915cbeb05e2b90d78fb896b462e762850f15580bccb1df5633fa8d",
+      "sha256": "d4fd2ddc51466ba2e96457c45e4c91fb10f7ec3b167fc2ca8c6b29882d89a48c",
       "executable": false
     },
     "tests/agent-policy-fixture.mjs": {
@@ -7232,7 +7232,7 @@
       "executable": false
     },
     "tests/oncall-agent-native.mjs": {
-      "sha256": "5eec71b3c196b7146fa4e393448809871d0e46c1d89da351f482ac93dd540f7b",
+      "sha256": "61bd853db1867a9580fc0ab4a2c9989e3d504d398efb20c76d64b08c7b47754a",
       "executable": false
     },
     "tests/oncall-agent-resource-parity.mjs": {
