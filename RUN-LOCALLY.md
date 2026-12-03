@@ -68,9 +68,7 @@ a checkout on another volume than your home folder, where pnpm cannot clone
 packages from its store.
 
 Standalone `rer setup` prints `RER_SETUP_READY` with a loopback address and stops its temporary app. Run `rer dev` to start Oncall. After `RER_READY`, `rer dev` prints `RER_SIGNED_IN EMAIL` and a private
-`RER_OPEN URL`. Open that URL on this computer to enter as the owner. On first
-launch, `/setup` asks you to confirm the read-only owner details; once complete,
-later launches open the app directly. Treat `RER_OPEN` as a credential.
+`RER_OPEN URL`. Open that URL on this computer to enter as the owner. The first sign-in opens the configured workspace. Treat `RER_OPEN` as a credential.
 `"$HOME/.local/bin/rer" dev --as signed-out` selects the signed-out persona; the compatibility flag
 `"$HOME/.local/bin/rer" dev --login` still opens automatic owner entry. Ordinary `/signin` email
 sign-in sends only through a configured remote mail provider with real

@@ -972,6 +972,53 @@ try {
  console.log('Business import door: off 404, owner opt-in, both saved-response formats, zero native writes in plan, reviewed grants, replay refusal, reconcile, restart, door/owner undo and durable key revocation passed')
 }finally{try{}finally{await w.close()}}
 
+// A Business-provisioned installation can import before its owner first visits.
+// Exercise both normal claim completion and a retry after an interrupted batch.
+for (const interrupt of [false, true]) {
+ const paired = await localWorker({RER_IMPORT_DOOR:'on', RER_OWNER_CLAIM_ISSUER:issuer,
+  RER_OWNER_CLAIM_INSTALLATION_ID:installationId, RER_OWNER_CLAIM_PUBLIC_KEYS:JSON.stringify({[kid]:publicKey.export({format:'jwk'})})})
+ try {
+  const now = Math.floor(Date.now()/1000)
+  const payload = {v:1, iss:issuer, aud:paired.origin, installationId, email:paired.vars.OWNER_EMAIL,
+   jti:randomUUID(), iat:now, exp:now+300}
+  const signed = encode({alg:'ES256',typ:'rer-owner-claim+jwt',kid})+'.'+encode(payload)
+  const token = signed+'.'+sign('sha256',Buffer.from(signed),{key:privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url')
+  const claim = () => paired.request('/auth/owner-claim',{token,displayName:'Cedar lead'})
+  const count = table => paired.sql('SELECT COUNT(*) AS n FROM '+table)[0].n
+  assert.equal((await paired.request('/auth/owner-claim',{token:'invalid'})).status,403)
+  assert.equal(count('oa_bootstrap'),0)
+  if (interrupt) paired.sql("CREATE TRIGGER fail_first_run BEFORE INSERT ON oa_first_run BEGIN SELECT RAISE(ABORT,'injected'); END")
+  const first = await claim()
+  if (interrupt) {
+   assert.equal(first.status,503)
+   assert.equal(count('oa_bootstrap'),1)
+   for (const table of ['oa_first_run','operator_members','oc_members','workspace_control','ik_door_settings']) assert.equal(count(table),0,table)
+   paired.sql('DROP TRIGGER fail_first_run')
+   assert.equal((await paired.request('/auth/owner-claim',{token:'invalid'})).status,403)
+   assert.equal(count('oa_first_run'),0,'Unsigned retries cannot complete the held claim')
+   const sessions = count('oa_sessions')
+   const retry = await claim()
+   assert.equal(retry.status,409);assert.equal(retry.cookie,'')
+   assert.equal(count('oa_sessions'),sessions,'A verified retry repairs the workspace without issuing another owner session')
+  } else assert.equal(first.status,303)
+  for (const table of ['oa_bootstrap','oa_first_run','operator_members','oc_members','workspace_control','ik_door_settings']) assert.equal(count(table),1,table)
+  const bytes = Buffer.from('{}'), hash = digest(bytes)
+  const upload = () => paired.request('/api/rer/import/uploads',{name:'cedar.json',bundleSha256:hash,totalBytes:bytes.length,
+   totalChunks:1,index:0,chunkSha256:hash,base64:bytes.toString('base64')},undefined,
+   {Authorization:'Bearer '+grant('uploads','pagerduty',{aud:paired.origin,email:paired.vars.OWNER_EMAIL})})
+  assert.equal((await upload()).status,200)
+  if (!interrupt) {
+   assert.equal((await paired.request('/auth/settings/imports',{enabled:false,revokeKid:kid},first.cookie)).status,200)
+   assert.equal((await claim()).status,409)
+   const options = await paired.request('/auth/settings/imports',undefined,first.cookie)
+   assert.equal(options.value.enabled,false)
+   assert.ok(options.value.keys.some(key=>key.kid===kid&&key.revoked))
+   assert.ok((await upload()).status>=400)
+  }
+ } finally {await paired.close()}
+}
+console.log('Signed first-run claim, approved Business upload, rollback, retry and retained opt-out passed')
+
 // Adopt reviewed imports into live schedules; retain unconvertible evidence and guarded undo.
 {
 const {default:assert}=await import('node:assert/strict')

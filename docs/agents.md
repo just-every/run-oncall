@@ -33,7 +33,9 @@ These reads compute standard and add sensitive only for retained personal or inc
 
 ## People and credentials
 
-Business supplies signed owner and teammate person IDs. The installation owner uses Business people (`/agents/people`) to link an applied teammate ID to an existing local workspace account. Matching an email address is insufficient. Oncall creates no invitation or password from a Business roster. A local role promotion does not make someone a Business policy editor.
+A Business installer can claim its configured owner through `POST /auth/owner-claim` with the application's origin, its signed claim token and the supplied `displayName`. The claim provisions the owner's workspace and first content. Subsequent agent calls use the agent's own credential. In a local checkout, `rer setup --answers` can also prepare teammates' private workspace logins before anyone visits.
+
+Business supplies signed owner and teammate person IDs. The company can include `peopleLinks` under `company` in its setup answers. Each entry names one signed Business `businessId` and one existing Oncall `memberId`. The next signed roster revision links eligible, role-compatible local accounts without an owner session. The owner can also use Business people (`/agents/people`) to choose a mapping. Matching an email address is insufficient. Oncall creates no invitation or password from a Business roster. A local role promotion does not make someone a Business policy editor.
 
 Service-account clients remain bound to the active administrator who created them, by native ID. Demoting or removing that administrator suspends the client. Rotating credentials invalidates saved client authority. A client cannot manage members, sessions, archives or exports.
 

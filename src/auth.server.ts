@@ -2,6 +2,8 @@ import { checkedInstallationName, installationNameRead, savedInstallationName, t
 import { businessSettings } from './agent-door/business';
 import { auditIdentity } from './audit-store'
 import { createOwnerClaimHandler } from './modules/owner-claim/index.mjs'
+import { RestoreMappingRefused } from './identity-link'
+import { finishClaimedWorkspace } from './first-run/claim'
 import { firstRunResponse } from './base/setup'
 import { admitted } from './base/setup-state'
 import { brandDocumentResponse } from './brand/document-response'
@@ -19,6 +21,7 @@ const theme = { href: '/rer-theme.css', productName: branding.name, accentColor:
 
 export interface Bindings {
  WORKSPACE: DurableObjectNamespace<import('./workspace-object').OncallWorkspace>
+ RER_IMPORT_DOOR?: string
  RER_BUSINESS_TRUST?: string
  RER_DEMO?: string
  RER_OWNER_CLAIM_PUBLIC_KEYS?: string
@@ -82,6 +85,16 @@ export function clearWorkspaceSession(response: Response, request: Request): Res
 }
 
 const privateHeaders = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'x-robots-tag': 'noindex, nofollow' }
+async function finishProvisioning(env: Bindings, response: Response) {
+ try {
+  await finishClaimedWorkspace(env, true)
+  return response
+ } catch (error) {
+  if (error instanceof RestoreMappingRefused)
+   return Response.json({error:'restore_administrator_unavailable'}, {status:error.status, headers:privateHeaders})
+  throw error
+ }
+}
 export async function authResponse(request: Request, original: Bindings, document: InstallationDocumentRead): Promise<Response | null> {
  const env = runtimeBindings(original), url = new URL(request.url)
  // The signed claim exists only on its own route, and only while the platform still holds SETUP_TOKEN. The trust stays bound after the
@@ -91,6 +104,15 @@ export async function authResponse(request: Request, original: Bindings, documen
   if (!env.SETUP_TOKEN) return Response.json({ error: 'claim_unavailable' }, { status: 409, headers: privateHeaders })
   const signed = await createOwnerClaimHandler({ db: env.DB, authConfig: authConfig(env),
    clientIp: req => req.headers.get('CF-Connecting-IP') ?? '', ...claim })(request)
+  // With SETUP_TOKEN present, the signed handler checks origin and signature
+  // before returning claim_unavailable for an initialized database. Recover a
+  // previously committed signed claim without issuing another owner session.
+  if (signed?.status === 303 || signed?.status === 409 &&
+    (await signed.clone().json<{error:string}>()).error === 'claim_unavailable' &&
+    await env.DB.prepare('SELECT 1 FROM oc_owner_claims WHERE singleton=1 AND completed=1 AND installation_id=? AND email=?')
+      .bind(claim.installationId, env.OWNER_EMAIL.trim().toLowerCase()).first()) {
+   return finishProvisioning(env, signed)
+  }
   if (signed) return signed
  }
  if (url.pathname === '/signin' || url.pathname === '/signin/local') {
@@ -107,7 +129,7 @@ export async function authResponse(request: Request, original: Bindings, documen
    return new Response(null,{status:303,headers:{...privateHeaders,location:safeReturnTo(url.searchParams.get('returnTo'))}})
   }
   const page = await createSignInHandler(operatorAuth(env), {
-   defaultReturnTo: '/setup',
+   defaultReturnTo: '/app',
    links: async () => {
     const read = await installationNameRead(env.DB, ', EXISTS(SELECT 1 FROM credentials) AS hasPassword')
       .first<InstallationNameRow & {hasPassword: number}>();
@@ -148,6 +170,10 @@ export async function authResponse(request: Request, original: Bindings, documen
   const settings=await importSettingsResponse(request,env)
   if(settings)return rejectedResponse(request,settings)
   let response = await createAuthHandler(operatorAuth(env))(request)
+  if (url.pathname === '/auth/bootstrap' && (response?.status === 303 ||
+    response?.status === 409 && (await response.clone().json<{error:string}>()).error === 'already_initialized')) {
+   response = await finishProvisioning(env, response)
+  }
   if(url.pathname==='/auth/settings/identity'&&request.method==='GET'&&response?.ok&&response.headers.get('content-type')?.includes('text/html')) {
    const row=importSettingsRow(await readImportSettings(env))
    response=new HTMLRewriter().on('.secondary-link',{element(element){element.before(row,{html:true})}}).transform(response)
@@ -183,12 +209,14 @@ export async function authResponse(request: Request, original: Bindings, documen
     const session = await auth.getSession(request)
     if (session?.operator.role === 'owner') await businessSettings(env).setOverride('display_name', installation, session.operator.id)
    }
-   if (url.pathname === '/setup' && request.method === 'GET' && setup.ok) {
-    const name = await savedInstallationName(env)
-    const escape = (value: string) => value.replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]!))
-    return brandDocumentResponse(new HTMLRewriter().on('form', {element(form) {
-     form.prepend(`<label>What should we call this? <input name="installationName" required maxlength="80" placeholder="Brightwell Support" value="${escape(name)}"></label>`, {html: true})
-    }}).transform(setup))
+   if (url.pathname === '/setup' && ['GET','HEAD'].includes(request.method) && setup.ok) {
+    // A held claim made by an earlier edition can still have an unfinished
+    // first-run record. Base has authenticated the owner and admitted the host.
+    const session = await auth.getSession(request)
+    if (session?.operator.role === 'owner' && session.operator.email === env.OWNER_EMAIL.trim().toLowerCase()) {
+     await finishClaimedWorkspace(env)
+     return new Response(null,{status:303,headers:{...privateHeaders,location:'/app'}})
+    }
    }
    return brandDocumentResponse(setup)
   }

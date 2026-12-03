@@ -1,19 +1,26 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {expect} from '@playwright/test';
 
 // Part of the existing managed installation journey, through the real CLI.
 export async function localMailChoiceRefusal(managed, answers) {
- const selected={OWNER_EMAIL:'transfer-owner@example.test',APP_NAME:'Example Operations',MAIL_PROVIDER:'none'};
+ const selected={OWNER_EMAIL:'transfer-owner@example.test',displayName:'Mara Field',MAIL_PROVIDER:'none',
+  company:{name:'Example Operations',timeZone:'America/Denver',services:[{name:'Telemetry desk',runbook:['Inspect the service dashboard']}]}};
  await writeFile(answers,JSON.stringify(selected),{mode:0o600});
  const output=await managed.command(['setup','--answers',answers,'--non-interactive'],4);
  assert.match(output,/MAIL_PROVIDER=none.*hosted.*MAIL_PROVIDER=development/);
  // A retry of the same selection must explain the same correction before success.
  const retry=await managed.command(['setup','--answers',answers,'--non-interactive'],4);
  assert.match(retry,/MAIL_PROVIDER=none.*MAIL_PROVIDER=development/);
- await writeFile(answers,JSON.stringify({...selected,MAIL_PROVIDER:'development'}),{mode:0o600});
+ const malformed={...selected,MAIL_PROVIDER:'development',company:{...selected.company,services:[{name:'Telemetry desk',runbook:null}]}};
+ await writeFile(answers,JSON.stringify(malformed),{mode:0o600});
+ assert.match(await managed.command(['setup','--answers',answers,'--non-interactive'],4),/runbook steps/);
+ const responder={name:'Telemetry responder',role:'responder',password:randomBytes(24).toString('base64url')};
+ await writeFile(answers,JSON.stringify({...selected,MAIL_PROVIDER:'development',ONCALL_MEMBERS:JSON.stringify([responder])}),{mode:0o600});
  console.log('PASS local mail selection: public setup refuses hosted-only none on first attempt and retry, with a field-specific correction');
+ return responder;
 }
 
 export async function signedInInstallation(page, origin, {fallback=false, capture=false}={}) {
@@ -100,17 +107,17 @@ export async function installationNaming() {
   const owner=await worker.request('/auth/bootstrap',{token:worker.vars.SETUP_TOKEN,displayName:'Synthetic installation owner'},undefined,{'CF-Connecting-IP':'127.0.0.1'});
   assert.equal(owner.status,303);
   await context.addCookies(owner.headers.getSetCookie().map(line=>{const pair=line.split(';')[0],at=pair.indexOf('=');return {name:pair.slice(0,at),value:pair.slice(at+1),url:worker.origin};}));
+  const setup=await context.request.get('/setup',{maxRedirects:0});
+  assert.equal(setup.status(),303,'the owner claim finishes setup before the first visit');
+  assert.equal(setup.headers().location,'/app');
   await page.goto(worker.origin+'/setup');
-  await expect(page.getByLabel('What should we call this?')).toHaveValue(initial);
-  const chosen='Brightwell Support',renamed='Brightwell Operations';
-  await page.getByLabel('What should we call this?').fill(chosen);
-  await screenshot(page,'setup');
-  await page.getByRole('checkbox').check();await page.getByRole('button',{name:'Finish setup',exact:true}).click();
-  await expect(page.locator('.shell-rail .installation-name')).toHaveText(chosen);
-  await expect(page).toHaveTitle(`${chosen} · Oncall`);
+  await expect(page.locator('.shell-rail .brand')).toHaveText('Oncall');
+  await expect(page).toHaveTitle(initial==='Oncall'?'Oncall':`${initial} · Oncall`);
+  await screenshot(page,'configured-workspace');
+  const renamed='Brightwell Operations';
   await page.getByRole('link',{name:'Settings',exact:true}).click();
   await page.getByRole('link',{name:'General',exact:true}).click();
-  await expect(page.getByLabel('What should we call this?')).toHaveValue(chosen);
+  await expect(page.getByLabel('What should we call this?')).toHaveValue(initial);
   const invalid=await context.request.post('/api/installation',{headers:{origin:worker.origin},data:{name:' '}});
   assert.equal(invalid.status(),400);
   await page.getByLabel('What should we call this?').fill(renamed);
@@ -139,7 +146,7 @@ export async function installationNaming() {
   await expect(colleague.locator('.oc-door-card [data-installation-name]')).toHaveText(renamed);
   await expect(colleague).toHaveTitle(`${renamed} · Oncall`);
   assert.deepEqual(errors,[],'installation naming has no browser errors');
-  if(process.env.ONCALL_BROWSER_EVIDENCE)await writeFile(`${directory}/installation-name-receipt.json`,JSON.stringify({observedAt:new Date().toISOString(),setupName:chosen,savedName:renamed,setupPrefilled:true,settingsRename:true,freshColleagueDoors:['/signin','/signin/local'],sampleRotas:0,persistedAfterRestart:true,anonymousRefused:true,viewerRefused:true,revokedRefused:true,assertionWidth:1440,screenshotWidths:[1440,390],browserErrors:errors},null,2)+'\n');
+  if(process.env.ONCALL_BROWSER_EVIDENCE)await writeFile(`${directory}/installation-name-receipt.json`,JSON.stringify({observedAt:new Date().toISOString(),setupName:initial,savedName:renamed,setupCompletedAtClaim:true,settingsRename:true,freshColleagueDoors:['/signin','/signin/local'],sampleRotas:0,persistedAfterRestart:true,anonymousRefused:true,viewerRefused:true,revokedRefused:true,assertionWidth:1440,screenshotWidths:[1440,390],browserErrors:errors},null,2)+'\n');
   console.log('PASS installation naming: setup -> General -> fresh sign-in doors -> restart; unauthorized changes refused');
  } finally {await browser?.close();await worker.close();}
 }

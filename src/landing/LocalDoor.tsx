@@ -24,7 +24,7 @@ export function LocalDoor() {
           <p className="oc-door-line">
             {restoring ? "Your installation owner is signed in. Choose which administrator in the archive is you; this gives your owner account access to the restored team and data." : w.setup ? "Choose a name and a password for the first administrator." : "Use the name and password from your Oncall workspace."}
           </p>
-          <p className="oc-door-links"><a href="/signin">Owner email sign-in</a><span aria-hidden="true">·</span><a href="/setup">First-run setup</a></p>
+          <p className="oc-door-links"><a href="/signin">Owner email sign-in</a></p>
           {!restoring && <div className="oc-door-card">
             <p className="oc-door-installation" data-installation-name>{installationName()}</p>
             <Form

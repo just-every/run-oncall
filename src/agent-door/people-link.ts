@@ -8,7 +8,7 @@ import { AuthError } from '../modules/operator-auth/index.mjs'
 import { readInput } from '../modules/operator-auth/input.mjs'
 import { pageStyle } from '../modules/agent-door/page-style.ts'
 import type { SettingsDocument } from '../modules/business-settings/types.ts'
-import { claimedOncallOwner, type ClaimedOncallOwner } from './people.ts'
+import { claimedOncallOwner, compatibleBusinessRole, localEligibility, type ClaimedOncallOwner } from './people.ts'
 
 type Settings = { rev: number; token: string; document: string | null; owner_id: string | null; stopped: number }
 type TeamRow = { email: string; business_id: string; business_role: 'admin' | 'member'; operator_id: string | null; state: string; invite: number }
@@ -57,20 +57,12 @@ function signedRows(settings: Settings | null, rows: TeamRow[]): TeamRow[] {
       member.id === row.business_id && member.email === row.email && member.role === row.business_role)))
 }
 
-const localEligibility = `json_extract(m.data,'$.id')=m.id AND json_extract(m.data,'$.active')=1
-  AND COALESCE(json_extract(m.data,'$.erased'),0)=0 AND COALESCE(json_extract(m.data,'$.machine'),0)=0
-  AND json_extract(m.data,'$.role') IN ('admin','responder','viewer','stakeholder')
-  AND EXISTS(SELECT 1 FROM credentials c WHERE c.member=m.id)
-  AND NOT EXISTS(SELECT 1 FROM operator_members l WHERE l.member_id=m.id)
-  AND NOT EXISTS(SELECT 1 FROM bs_team t WHERE t.operator_id=m.id)`
-const compatible = (businessRole: string, nativeRole: string) => businessRole === 'admin'
-  ? nativeRole === 'admin' : businessRole === 'member' && ['responder', 'viewer', 'stakeholder'].includes(nativeRole)
 
 function page(settings: Settings | null, rows: TeamRow[], locals: NativeRow[], names: Map<string, string>): Response {
   const nonce = crypto.randomUUID().replaceAll('-', '')
   const accounts = locals.map(row => ({ ...row, member: JSON.parse(row.data) as Member }))
   const content = rows.map((row, index) => {
-    const choices = accounts.filter(account => compatible(row.business_role, account.member.role))
+    const choices = accounts.filter(account => compatibleBusinessRole(row.business_role, account.member.role))
     const status = row.operator_id
       ? `<p>Linked workspace account: <strong>${escape(names.get(row.operator_id) ?? row.operator_id)}</strong>. State: ${escape(row.state)}.</p>`
       : `<p>No workspace account is linked.</p>`
@@ -82,11 +74,11 @@ function page(settings: Settings | null, rows: TeamRow[], locals: NativeRow[], n
   }).join('')
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Business people · Oncall</title><style nonce="${nonce}">${pageStyle}
     body{font-size:15px}form,select{min-width:0}button{border-radius:999px}.product-mark{gap:12px;color:var(--rer-text);font-weight:600;text-decoration:none}.product-mark img{width:32px;height:40px;flex:none}li,form{overflow-wrap:anywhere}
-    </style><link rel="stylesheet" href="/rer-theme.css"></head><body><a class="skip" href="#main">Skip to content</a><header><a class="product-mark" href="/app"><img src="/brand/mark-paper.svg" alt="" width="32" height="40">Oncall</a><nav aria-label="Main"><a href="/agents">Back to Agents</a></nav></header><main id="main"><h1>Business people</h1><p>Link a Business teammate to the existing workspace account they use to sign in. The installation owner chooses each account explicitly.</p><p id="account-help">Business admins need a workspace admin account. Other teammates can use responder, viewer or stakeholder accounts. Each account keeps its current workspace role and login name.</p>${rows.length ? `<p>Applied Business revision: ${escape(settings!.rev)}.</p><section aria-label="Applied Business teammates"><ul class="stack">${content}</ul></section>` : '<section><h2>No applied teammate IDs</h2><p>Apply signed Business settings containing teammate person IDs before linking workspace accounts.</p></section>'}</main></body></html>`,
+    </style><link rel="stylesheet" href="/rer-theme.css"></head><body><a class="skip" href="#main">Skip to content</a><header><a class="product-mark" href="/app"><img src="/brand/mark-paper.svg" alt="" width="32" height="40">Oncall</a><nav aria-label="Main"><a href="/agents">Back to Agents</a></nav></header><main id="main"><h1>Business people</h1><p>Link a Business teammate to the existing workspace account they use to sign in. Choose an exact account for each unresolved teammate.</p><p id="account-help">Business admins need a workspace admin account. Other teammates can use responder, viewer or stakeholder accounts. Each account keeps its current workspace role and login name.</p>${rows.length ? `<p>Applied Business revision: ${escape(settings!.rev)}.</p><section aria-label="Applied Business teammates"><ul class="stack">${content}</ul></section>` : '<section><h2>No applied teammate IDs</h2><p>Apply signed Business settings containing teammate person IDs before linking workspace accounts.</p></section>'}</main></body></html>`,
   { headers: { ...headers, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': `default-src 'none'; style-src 'self' 'nonce-${nonce}'; font-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'` } })
 }
 
-/** Explicit native-owner linking is the sole first-binding door for teammates. */
+/** The native owner can select an exact account for an unresolved signed roster entry. */
 export async function businessPeopleResponse(original: Bindings, request: Request): Promise<Response | null> {
   const url = new URL(request.url), api = url.pathname === '/api/rer/people-link'
   if (!api && url.pathname !== '/agents/people') return null
@@ -133,7 +125,7 @@ export async function businessPeopleResponse(original: Bindings, request: Reques
     if (row.operator_id !== null || row.state !== 'conflict') throw new LinkRefusal('mapping_conflict', 409)
     const target = await env.DB.prepare(`SELECT m.id,m.data FROM oc_members m WHERE m.id=? AND m.id<>? AND ${localEligibility}`)
       .bind(input.memberId, owner.id).first<NativeRow>()
-    if (!target || !compatible(row.business_role, (JSON.parse(target.data) as Member).role)) throw new LinkRefusal('native_member_unavailable', 409)
+    if (!target || !compatibleBusinessRole(row.business_role, (JSON.parse(target.data) as Member).role)) throw new LinkRefusal('native_member_unavailable', 409)
     const currentSettings = settingsProof(settings)
     const guard: Proof = { sql: `(${proof.sql}) AND (${currentSettings.sql})
       AND EXISTS(SELECT 1 FROM bs_team WHERE email=? AND business_id=? AND business_role=?

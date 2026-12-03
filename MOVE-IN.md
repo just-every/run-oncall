@@ -71,8 +71,7 @@ Documentation read 13 October 2026. Opsgenie: [Schedule API](https://docs.opsgen
 
 ## Optional Business imports
 
-The installation owner can open `/auth/settings/identity` (Sign-in settings)
-with their owner sign-in and enable **Allow Business imports**. It starts off;
+When an approved Business installation supplies `RER_IMPORT_DOOR=on` with its claim trust, first-run setup enables signed imports. A repeat setup preserves an owner's later opt-out and any revoked keys. Other installations start with the door off. The owner can change **Allow Business imports** at `/auth/settings/identity` (Sign-in settings);
 `/api/rer/import/*` returns 404 until enabled. The row also permanently revokes a
 trusted grant key id. Disabling and re-enabling imports does not restore that key;
 configure a new trusted key id to grant access again. A workspace administrator's

@@ -4,6 +4,7 @@ import { validatePolicy } from '../family/response-operations/escalation.ts';
 import { validateSchedule } from '../family/response-operations/schedules.ts';
 import { notificationRulesKind, validateNotificationRules } from '../family/response-operations/on-call-notifications/rules.ts';
 import { localDate, nextBackup } from '../on-call/rotation.ts';
+import { firstServices } from '../first-services.mjs';
 
 type Owner = {id: string; email: string; name: string; confirmed: number};
 const ownerQuery = `SELECT o.id, o.email, o.display_name AS name, EXISTS(SELECT 1 FROM oa_first_run) AS confirmed
@@ -48,15 +49,21 @@ function roster(owner: Owner, people: unknown) {
   return {displayName, members, mailboxes};
 }
 
-export async function applyFirstRota({DB: db}: Pick<Bindings, 'DB'>, content: Record<string, unknown>) {
+type WorkspaceContent = {members: Member[]; services: Service[]};
+
+export async function applyFirstRota({DB: db}: Pick<Bindings, 'DB'>, content: Record<string, unknown>,
+  validateWorkspace?: (content: WorkspaceContent) => Promise<void>) {
   const owner = await db.prepare(ownerQuery).first<Owner>();
   if (!owner || !await db.prepare(`SELECT 1 WHERE ${untouched}`).bind(owner.id).first()) return;
 
-  const {displayName, members, mailboxes} = roster(owner, content.people);
+  const {displayName, members, mailboxes} = roster(owner, content.people ?? []);
   const now = new Date();
   const timezone = text(content.timeZone, 'company time zone', 100);
   const name = text(content.name ?? 'Operations', 'company name', 120);
-  const service: Service = {id: crypto.randomUUID(), name, owner: owner.id, environment: 'production', pager: '', runbook: []};
+  const explicit = content.services !== undefined;
+  const services: Service[] = (explicit ? firstServices({services: content.services}) : [{name, environment: 'production', runbook: []}])
+    .map(service => ({...service, id: crypto.randomUUID(), owner: owner.id, pager: ''}));
+  if (explicit) await validateWorkspace?.({members, services});
   const ids = members.map(member => member.id);
   // A weekly handoff at the current minute could hit a spring clock gap.
   const localNow = localDate(now.getTime(), timezone);
@@ -64,11 +71,11 @@ export async function applyFirstRota({DB: db}: Pick<Bindings, 'DB'>, content: Re
   const anchorLocal = localNow >= noon ? noon
     : new Date(Date.parse(noon + 'Z') - 86_400_000).toISOString().slice(0, 16);
   const rotation = {anchorLocal, periodDays: 7, ambiguity: 'earlier'};
-  const schedule = validateSchedule({id: crypto.randomUUID(), name: name + ' on-call', service: service.id, revision: 1,
+  const rotas = services.map(service => ({service, schedule: validateSchedule({id: crypto.randomUUID(), name: service.name.slice(0, 192).trimEnd() + ' on-call', service: service.id, revision: 1,
     timezone, validFrom: now.toISOString(), validUntil: null, overrides: [],
-    primary: {...rotation, members: ids}, backup: {...rotation, members: nextBackup(ids)}}, {services: [service], members});
-  const policy = validatePolicy({service: service.id, scheduleId: schedule.id, revision: 1, secondStep: ids.length > 1 ? 'backup' : 'none',
-    primaryWaitSeconds: 180, backupWaitSeconds: 300, retrySeconds: 10, maxAttempts: 3}, schedule);
+    primary: {...rotation, members: ids}, backup: {...rotation, members: nextBackup(ids)}}, {services, members})}));
+  const policies = rotas.map(({service, schedule}) => validatePolicy({service: service.id, scheduleId: schedule.id, revision: 1,
+    secondStep: ids.length > 1 ? 'backup' : 'none', primaryWaitSeconds: 180, backupWaitSeconds: 300, retrySeconds: 10, maxAttempts: 3}, schedule));
   const notifications = Array.from(mailboxes, ([member, address]) => ({
     id: notificationRulesKind + ':' + member, kind: notificationRulesKind, member, active: true, revision: 1, at: now.toISOString(),
     data: validateNotificationRules({
@@ -77,7 +84,7 @@ export async function applyFirstRota({DB: db}: Pick<Bindings, 'DB'>, content: Re
     }),
   }));
   const audit = {id: 'first-run-rota', actor: 'system:installer', kind: 'first_run.applied', at: now.toISOString(),
-    text: 'Created the first service, weekly rota and escalation policy. Filled missing high-urgency email rules for known mailboxes.'};
+    text: 'Prepared the company roster and supplied services. Filled missing high-urgency email rules for known mailboxes.'};
 
   // One D1 transaction wins. Repeat the owner and untouched checks under the
   // write lock, and fence every subsequent statement with this batch's token.
@@ -99,9 +106,12 @@ export async function applyFirstRota({DB: db}: Pick<Bindings, 'DB'>, content: Re
       FROM json_each(?) WHERE ${gate} AND NOT EXISTS(SELECT 1 FROM oc_schedule_records r
         WHERE json_extract(r.data,'$.kind')='notification-rules' AND json_extract(r.data,'$.member')=json_extract(value,'$.member'))`)
       .bind(JSON.stringify(notifications), token),
-    db.prepare(`INSERT INTO oc_services(id,ordinal,data) SELECT ?,0,? WHERE ${gate}`).bind(service.id, JSON.stringify(service), token),
-    db.prepare(`INSERT INTO paging_schedules(id,revision,data) SELECT ?,1,? WHERE ${gate}`).bind(schedule.id, JSON.stringify(schedule), token),
-    db.prepare(`INSERT INTO paging_policies(service,revision,data) SELECT ?,1,? WHERE ${gate}`).bind(service.id, JSON.stringify(policy), token),
+    db.prepare(`INSERT INTO oc_services(id,ordinal,data) SELECT json_extract(value,'$.id'),CAST(key AS INTEGER),value
+      FROM json_each(?) WHERE ${gate}`).bind(JSON.stringify(services), token),
+    db.prepare(`INSERT INTO paging_schedules(id,revision,data) SELECT json_extract(value,'$.id'),1,value
+      FROM json_each(?) WHERE ${gate}`).bind(JSON.stringify(rotas.map(({schedule}) => schedule)), token),
+    db.prepare(`INSERT INTO paging_policies(service,revision,data) SELECT json_extract(value,'$.service'),1,value
+      FROM json_each(?) WHERE ${gate}`).bind(JSON.stringify(policies), token),
     db.prepare(`UPDATE paging_control SET revision=revision+1,write_token=? WHERE id=1 AND ${gate}`).bind(token, token),
     db.prepare(`INSERT INTO oc_audit(id,ordinal,data) SELECT ?,COALESCE((SELECT max(ordinal)+1 FROM oc_audit),0),? WHERE ${gate}`)
       .bind(audit.id, JSON.stringify(audit), token),

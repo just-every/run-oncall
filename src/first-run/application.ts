@@ -1,13 +1,13 @@
 import { withFirstRun } from '@runeditrun/rer/modules/first-run';
 import type { Bindings } from '../auth.server';
 import worker from '../application';
-import { applyFirstRota } from './rota';
+import { restoreAdministrator } from '../first-services.mjs';
+import { applyCompanyRota, companyAnswers } from './company';
 
-declare const __ONCALL_FIRST_CONTENT__: Record<string, unknown> | null;
-const content = __ONCALL_FIRST_CONTENT__ ?? undefined;
+const content = restoreAdministrator(companyAnswers) ? undefined : companyAnswers;
 // Run the same install gate for HTTP, scheduled events and the inbound mail RPC.
 const dispatch = {fetch: <T>(proceed: () => Promise<T>, _env: Bindings) => proceed()};
-const installed = withFirstRun<Bindings, typeof dispatch>(dispatch, {content, apply: applyFirstRota});
+const installed = withFirstRun<Bindings, typeof dispatch>(dispatch, {content, apply: applyCompanyRota});
 let claimed = false;
 
 async function afterClaim<T>(env: Bindings, proceed: () => Promise<T>) {
@@ -22,7 +22,7 @@ export default {
     if (content && !claimed && request.method === 'POST' && ['/auth/bootstrap', '/auth/owner-claim'].includes(new URL(request.url).pathname)) {
       const response = await worker.fetch(request, env);
       // Make errors visible to the installer on the claim request itself.
-      return afterClaim(env, async () => response);
+      return response.status === 303 ? afterClaim(env, async () => response) : response;
     }
     return afterClaim(env, () => worker.fetch(request, env));
   },

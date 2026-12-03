@@ -22,7 +22,7 @@ The following examples use `"$HOME/.local/bin/rer"`. If you started with Node, u
 
 If you used the installer, restart with `cd run-oncall && "$HOME/.local/bin/rer" dev --host localhost`. If you used the Node alternative, restart with `cd run-oncall && npx -y @runeditrun/rer dev --host localhost`. `rer dev` installs the locked dependencies, prepares the local database and creates a local development owner (`owner@<checkout-name>.test`). It starts Oncall and prints a private `RER_OPEN` link. Open that link on this computer and you are signed in as the owner. Use the printed address: the default port starts at 8787 and another free port is selected if needed; `"$HOME/.local/bin/rer" dev --port N` requests a specific free port.
 
-The first time, Oncall opens **Finish setup**. Name and Email are read-only; a default local owner is named **Owner**. Review the displayed email, tick *I confirm this owner account is ready to use* and press **Finish setup**. This screen confirms the owner; it does not edit their name or email. After that, Oncall opens straight into the app. To choose a real owner mailbox before first launch, use the explicit setup steps below.
+Setup claims the owner and opens the workspace directly. To choose a real owner mailbox before first launch, use the explicit setup steps below.
 
 After the first start, check the install with one schedule that has the owner on it: add a service under **Settings → Services**, choose **On call → New rota**, keep the owner as the primary person, set **Starts** to a time that has already passed and choose **Create rota**. **On call** then shows the owner as on call now. Known accessibility gap: below 900 px wide, including 390 px, the side rail is hidden and the installation name shows in the top bar, which is a plain `div` with no landmark role, so a screen reader cannot jump to it by landmark.
 
@@ -41,7 +41,7 @@ This command uses the installer’s private Node runtime; no global Node or pnpm
 
 ## Sign in with a local passkey
 
-On releases with local passkeys, open the private `RER_OPEN` link and finish owner setup. In Oncall, open your account menu (inside **Menu** on a phone), then choose **Sign-in settings → Enroll passkey** and follow your browser’s prompt. On a later visit to your `http://localhost` address, choose **Sign in → Sign in with a passkey**.
+On releases with local passkeys, open the private `RER_OPEN` link to enter Oncall as the owner. In Oncall, open your account menu (inside **Menu** on a phone), then choose **Sign-in settings → Enroll passkey** and follow your browser’s prompt. On a later visit to your `http://localhost` address, choose **Sign in → Sign in with a passkey**.
 
 If your running address uses `127.0.0.1`, run `"$HOME/.local/bin/rer" dev --stop` and then `"$HOME/.local/bin/rer" dev --host localhost` in the same checkout. Open the new `RER_OPEN` link. The checkout keeps your schedules and incidents. If your passkey is unavailable, open the private link printed by `"$HOME/.local/bin/rer" dev --host localhost` to get back in.
 
@@ -83,6 +83,8 @@ chmod 600 .seed/local-answers.json
 ```
 
 The answers object uses the exact field names in `rer-setup.json`. Other fields have defaults or managed generated values; missing required answers cause a refusal naming those fields. Keep the file out of Git and never put secret answers in command arguments.
+
+The [company answers example](getting-started.md#explicit-and-unattended-setup) prepares services, rotas and private workspace logins before the owner signs in.
 
 Every command, flag and what it changes is in the [command reference](../RUN-LOCALLY.md). `rer describe` prints the same from the folder you are in.
 
@@ -204,7 +206,7 @@ Check each result:
 
 1. **Dry run:** expect exit 0 once the local validation and build pass. It makes no Cloudflare requests and leaves the hosted deployment unchanged. Target credentials, permissions, secrets and mail delivery are unchecked.
 2. **Real deployment:** exits successfully and returns an HTTPS `workers.dev` app address. It creates the Worker and D1 database, applies migrations, verifies deployment identity at `/health`, claims the owner automatically and retires its setup token. There is no setup token to copy or delete. Opening `/health` at that address should return HTTP 200.
-3. **Owner access:** with email off, run [`rer signin`](#owner-access-without-email), open the private URL and press **Confirm**. With email links enabled, open the app address, enter the owner email, press **Email a sign-in link**, then open the email on the same device and press **Confirm**. Complete **Finish setup** at `/setup` if shown.
+3. **Owner access:** with email off, run [`rer signin`](#owner-access-without-email), open the private URL and press **Confirm**. With email links enabled, open the app address, enter the owner email, press **Email a sign-in link**, then open the email on the same device and press **Confirm**.
 
 If Cloudflare refuses a request, read the named permission/provider error, confirm the account ID, token account restriction, expiration and the two permission rows, then repeat the same command. For `workers-subdomain-missing`, finish the account's Workers onboarding first. If mail is not received, check the actual mailbox's spam folder, sender verification and the key's Mail Send permission; also check that SendGrid has enabled your account to send. The app does not capture mail or print email sign-in tokens.
 

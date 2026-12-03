@@ -1,6 +1,9 @@
 {
   "opens": "the private On call rota at /on-call",
   "takes": {
-    "people": { "label": "listed responders", "default": [] }
+    "people": { "label": "listed responders", "default": [] },
+    "services": { "label": "on-call services", "optional": true },
+    "restoreAdministratorId": { "label": "archived administrator ID", "optional": true },
+    "peopleLinks": { "label": "Business people and workspace account mappings", "optional": true }
   }
 }

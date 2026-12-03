@@ -21,6 +21,6 @@ If your rota lives in Opsgenie or PagerDuty today, you can bring it across from 
 ## Where to go next
 
 1. [Getting started](getting-started.md) Oncall on your own computer, or [host coordination for your team](getting-started.md#host-for-your-team) in your own Cloudflare account.
-2. [Sign in](team.md) and finish setup as the owner.
+2. [Sign in](team.md) to open the configured workspace.
 3. Add a service, then [set the rotation](schedules.md#set-the-rotation).
 4. Add your team and decide who can change what.

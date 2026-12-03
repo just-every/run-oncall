@@ -16,7 +16,7 @@ ONCALL_TAG=$(curl -fsS -o /dev/null -w '%{redirect_url}\n' https://github.com/ju
 macOS, Linux or Windows with WSL2. git is required; rer brings Node and pnpm.
 <!-- /rer:local-recipe -->
 
-The line clones the latest published Oncall release into a `run-oncall` folder, installs `rer` and the app's dependencies, prepares the local database and a local owner, and starts Oncall. On a busy Mac, the first local start can take several minutes. `rer dev` prints progress every 20 seconds and tells you how long to allow. Wait for the private `RER_OPEN` link in the terminal, then open it on the same computer. Treat it like a password. The first time, Oncall opens **Finish setup**. Tick *I confirm this owner account is ready to use* and press **Finish setup**. This free copy runs only on your computer and sends no email.
+The line clones the latest published Oncall release into a `run-oncall` folder, installs `rer` and the app's dependencies, prepares the local database and a local owner, and starts Oncall. On a busy Mac, the first local start can take several minutes. `rer dev` prints progress every 20 seconds and tells you how long to allow. Wait for the private `RER_OPEN` link in the terminal, then open it on the same computer. Treat it like a password. The link opens the configured owner's workspace. This free copy runs only on your computer and sends no email.
 
 After the first start, check the install with one schedule that has the owner on it: add a service under **Settings → Services**, choose **On call → New rota**, keep the owner as the primary person, set **Starts** to a time that has already passed and choose **Create rota**. **On call** then shows the owner as on call now. Known accessibility gap: below 900 px wide, including 390 px, the side rail is hidden and the installation name shows in the top bar, which is a plain `div` with no landmark role, so a screen reader cannot jump to it by landmark.
 
@@ -30,7 +30,7 @@ On an alert page, **Who this alert goes to** shows its assigned responder, the b
 
 ## Sign in with a local passkey
 
-On releases with local passkeys, open the private `RER_OPEN` link and finish owner setup. In Oncall, open your account menu (inside **Menu** on a phone), then choose **Sign-in settings → Enroll passkey** and follow your browser’s prompt. On a later visit to your `http://localhost` address, choose **Sign in → Sign in with a passkey**.
+On releases with local passkeys, open the private `RER_OPEN` link to enter Oncall as the owner. In Oncall, open your account menu (inside **Menu** on a phone), then choose **Sign-in settings → Enroll passkey** and follow your browser’s prompt. On a later visit to your `http://localhost` address, choose **Sign in → Sign in with a passkey**.
 
 If your running address uses `127.0.0.1`, run `"$HOME/.local/bin/rer" dev --stop` and then `"$HOME/.local/bin/rer" dev --host localhost` in the same checkout. Open the new `RER_OPEN` link. The checkout keeps your schedules and incidents. If your passkey is unavailable, open the private link printed by `"$HOME/.local/bin/rer" dev --host localhost` to get back in.
 
@@ -73,6 +73,35 @@ chmod 600 .seed/local-answers.json
 
 The answers object uses the exact field names in `rer-setup.json`. Other fields have defaults or managed generated values; missing required answers cause a refusal naming those fields. Keep the file out of Git and never put secret answers in command arguments.
 
+To prepare the first services and on-call coverage before anyone signs in, give the agent the owner's name and email, the company profile and its service list in the same private answers file.
+
+```json
+{
+  "OWNER_EMAIL": "riley@cedarferry.example",
+  "displayName": "Riley Park",
+  "MAIL_PROVIDER": "development",
+  "company": {
+    "name": "Cedar Ferry Operations",
+    "timeZone": "America/Denver",
+    "services": [
+      {"name": "Harbor telemetry", "environment": "production", "runbook": ["Check the harbor dashboard"]}
+    ]
+  }
+}
+```
+
+On a fresh installation the owner claim creates the owner's workspace membership. Each supplied service gets a weekly rota in the company's time zone starting at setup, with the owner as primary. With no other people listed, the backup slot stays open. The service environment defaults to `production`. Use `"services": []` for a workspace without services, for example before an import. Setup retries preserve existing members, services and rotas. Paging stays off. The private owner link opens **On call**. A company agent needs no owner password or later browser session to prepare this workspace. The signed Business settings and policy doors can then use the claimed owner as sponsor. After an installation archive import, supply the exact archived member ID in `company.restoreAdministratorId` to bind the configured owner to that administrator during setup.
+
+To prepare local team sign-ins in the same run, add the top-level secret field `ONCALL_MEMBERS` to the private answers file. Its value is a JSON string containing a list like the one below. Each password belongs to a new workspace account. Keep the answers file mode 0600 and outside Git.
+
+```json
+[{"name":"Telemetry responder","role":"responder","password":"<new private workspace password>"}]
+```
+
+The installer creates accounts through the protected member API. If a unique active roster member has the same name and role, setup adds the login to that member. Teammates can immediately use their name and password at `/signin/local`. Repeating the answers verifies the existing login and role. A conflict stops setup and preserves the existing account. The credential stays out of the build, Worker settings and remembered answers.
+
+For existing team accounts, include `"peopleLinks": [{"businessId": "business-person-id", "memberId": "oncall-member-id"}]` inside `company`. Use the IDs from the Business roster and the native workspace. The next signed Business roster revision applies the pairs. Accounts must already be active, have a local credential and hold a compatible role. The signed response reports a conflict for an unavailable account or role mismatch. You can supply new pairs by rerunning setup before the next roster revision.
+
 Every command, flag and what it changes is in the [command reference](../RUN-LOCALLY.md). `rer describe` prints the same from the folder you are in.
 
 ### First rota from company answers
@@ -94,7 +123,7 @@ Give setup the owner's mailbox and the people who share on-call coverage in a pr
 }
 ```
 
-Run `rer setup --answers .seed/company-answers.json --non-interactive` and then `rer dev`. The signed-out lobby shows the installation name. Confirm the owner and open **On call** to see the current primary, backup and next handover.
+Run `rer setup --answers .seed/company-answers.json --non-interactive` and then `rer dev`. The signed-out lobby shows the installation name. The private owner link opens **On call** with the current primary, backup and next handover.
 
 On an empty installation, setup creates a service named for the company and a weekly rota with handovers at noon in the company's time zone. The claimed owner goes first. A matching mailbox supplies the owner's name while it is still the unconfirmed default. The remaining people rotate in answer order, with the next person on backup. Setup keeps distinct mailboxes as separate responders and shortens roster names over 100 characters. With no people supplied, the owner covers the rota alone. If the company name is omitted, the service is called Operations. The escalation waits three minutes for primary and five minutes for backup when present. The owner’s claimed mailbox and each supplied responder email become work-email contacts with an immediate high-urgency rule. An existing set of contact preferences takes precedence, including an explicitly empty set. People without a supplied email still rotate. Setup leaves sign-in, email verification, sender configuration and text paging to their existing controls.
 
@@ -219,7 +248,7 @@ Check each result:
 
 1. **Dry run:** expect exit 0 once the local validation and build pass. It makes no Cloudflare requests and leaves the hosted deployment unchanged. Target credentials, permissions, secrets and mail delivery are unchecked.
 2. **Real deployment:** exits successfully and returns an HTTPS `workers.dev` app address. It creates the Worker and D1 database, applies migrations, verifies deployment identity at `/health`, claims the owner automatically and retires its setup token. There is no setup token to copy or delete. Opening `/health` at that address should return HTTP 200.
-3. **Owner access:** with email off, run [`rer signin`](#owner-access-without-email), open the private URL and press **Confirm**. With email links enabled, open the app address, enter the owner email, press **Email a sign-in link**, then open the email on the same device and press **Confirm**. Complete **Finish setup** at `/setup` if shown.
+3. **Owner access:** with email off, run [`rer signin`](#owner-access-without-email), open the private URL and press **Confirm**. With email links enabled, open the app address, enter the owner email, press **Email a sign-in link**, then open the email on the same device and press **Confirm**.
 
 If Cloudflare refuses a request, read the named permission/provider error, confirm the account ID, token account restriction, expiration and the two permission rows, then repeat the same command. For `workers-subdomain-missing`, finish the account's Workers onboarding first. If mail is not received, check the actual mailbox's spam folder, sender verification and the key's Mail Send permission; also check that SendGrid has enabled your account to send. The app does not capture mail or print email sign-in tokens.
 

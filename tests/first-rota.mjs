@@ -15,8 +15,12 @@ async function bootstrap(w, displayName) {
     headers: {origin: w.origin, 'content-type': 'application/json', 'CF-Connecting-IP': '127.0.0.1'},
     body: JSON.stringify({token: claim, displayName})});
   assert.equal(response.status, 303);
+  assert.ok(await w.db.prepare('SELECT 1 FROM oa_first_run WHERE singleton=1').first());
   return response.headers.getSetCookie().map(line => line.split(';')[0]).join('; ');
 }
+
+// These fixtures also exercise a legacy claim before its first rota was applied.
+const reopenLegacyClaim = w => w.db.prepare('DELETE FROM oa_first_run WHERE singleton=1').run();
 
 const w = await automationRuntime(undefined, {bindings: () => ({OWNER_EMAIL: email, SETUP_TOKEN: claim})});
 const apply = (values = content) => applyFirstRota({DB: w.db}, values);
@@ -28,18 +32,20 @@ try {
   await apply();
   assert.deepEqual(await snapshot(), empty, 'no provisional owner or workspace before the native claim');
   const cookie = await bootstrap(w, 'Owner');
+  await reopenLegacyClaim(w);
+  const claimed = await snapshot();
   const request = (path, data) => w.request(path, data, cookie);
 
   // A credential-free restore still requires its explicit owner mapping.
   const archived = {id: 'archived-owner', name: 'Archived Owner', active: true, role: 'admin'};
-  await w.db.prepare('INSERT INTO oc_members VALUES(?,0,?)').bind(archived.id, JSON.stringify(archived)).run();
+  await w.db.prepare('INSERT INTO oc_members VALUES(?,1,?)').bind(archived.id, JSON.stringify(archived)).run();
   const restored = await snapshot();
   await apply();
   assert.deepEqual(await snapshot(), restored);
   await w.db.prepare('DELETE FROM oc_members WHERE id=?').bind(archived.id).run();
   await w.db.prepare("CREATE TRIGGER fail_first_policy BEFORE INSERT ON paging_policies BEGIN SELECT RAISE(ABORT,'test rollback'); END").run();
   await assert.rejects(apply(), /test rollback/);
-  assert.deepEqual(await snapshot(), empty);
+  assert.deepEqual(await snapshot(), claimed);
   assert.equal((await rows('oa_operators', 'display_name'))[0].display_name, 'Owner');
   await w.db.prepare('DROP TRIGGER fail_first_policy').run();
   await Promise.all([apply(), apply()]);
@@ -128,6 +134,7 @@ test('different responders may share a name and a mailbox identifies duplicates'
   const runtime = await automationRuntime(undefined, {bindings: () => ({OWNER_EMAIL: email, SETUP_TOKEN: claim})});
   try {
     const cookie = await bootstrap(runtime, 'Owner');
+    await reopenLegacyClaim(runtime);
     await applyFirstRota({DB: runtime.db}, {...content, people: [
       {name: 'Alex Reed', email: 'other@example.com'},
       {name: 'Alex Reed', email},
@@ -168,6 +175,7 @@ test('weekly handover retains coverage through the spring clock change', async t
   const runtime = await automationRuntime(undefined, {bindings: () => ({OWNER_EMAIL: email, SETUP_TOKEN: claim})});
   try {
     const cookie = await bootstrap(runtime, 'Owner');
+    await reopenLegacyClaim(runtime);
     t.mock.timers.enable({apis: ['Date'], now: Date.parse(start)});
     await applyFirstRota({DB: runtime.db}, {...content, timeZone: 'America/New_York'});
     t.mock.timers.reset();

@@ -377,6 +377,8 @@ api.post("/api/password", async (c) => {
   if (!actor) fail("Current admin required", 403);
   const member = state.members.find((m) => m.id === input.member && m.active);
   if (!member) fail("Unknown active member");
+  const createOnly = input.createOnly === true;
+  if (createOnly && member.role !== input.role) fail('Workspace role changed; reload', 409);
   // An operator-linked member (the claimed owner or a mapped operator) signs in
   // by email link; a workspace password would stand in for that identity.
   const linked = "NOT EXISTS(SELECT 1 FROM operator_members WHERE member_id=?)";
@@ -388,8 +390,9 @@ api.post("/api/password", async (c) => {
   const digest = await password(pass, salt);
   const guard = "EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM oc_current_sessions WHERE token=? AND member=? AND expires>?)";
   const authority = [state.revision, c.get("sessionDigest"), actor.id, Date.now()];
+  const conflict = createOnly ? 'DO NOTHING' : 'DO UPDATE SET salt=excluded.salt,digest=excluded.digest';
   const r = await c.env.DB.batch([
-    c.env.DB.prepare(`INSERT INTO credentials SELECT ?,?,? WHERE ${guard} AND ${linked} ON CONFLICT(member) DO UPDATE SET salt=excluded.salt,digest=excluded.digest`)
+    c.env.DB.prepare(`INSERT INTO credentials SELECT ?,?,? WHERE ${guard} AND ${linked} ON CONFLICT(member) ${conflict}`)
       .bind(member.id, salt, digest, ...authority, member.id),
     c.env.DB.prepare("DELETE FROM sessions WHERE member=? AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM credentials WHERE member=? AND salt=? AND digest=?)")
       .bind(member.id, state.revision, member.id, salt, digest),

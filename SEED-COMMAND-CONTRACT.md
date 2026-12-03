@@ -112,8 +112,7 @@ and declare their local automatic entry integration.
 
 Every first-party seed serves its owner's first-run setup at `/setup`: while setup is unfinished the signed-in owner completes it there (and any app route sends the owner to it); once finished, `/setup` takes the owner into the app (or to settings for later changes). Signed-out visitors are sent to sign-in and back. `rer setup`, dev identity return the owner to `/setup` until first-run is complete, and the README/AGENTS name it (owner, 10 Oct 2026).
 
-In Oncall, `/setup` confirms the read-only owner details. Later owner entries
-open the app directly. First-run completion is stored durably; a setup rerun
+Oncall finishes the first run when setup claims the configured owner. The private owner entry opens the workspace. First-run completion is stored durably; a setup rerun
 does not clear it.
 
 ## Seed theme

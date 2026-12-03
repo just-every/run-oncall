@@ -49,6 +49,16 @@ export function transferDoor(m) {
    const vars={RER_OWNER_CLAIM_PUBLIC_KEYS:JSON.stringify({[kid]:publicKey.export({format:'jwk'})}),RER_OWNER_CLAIM_ISSUER:issuer,RER_OWNER_CLAIM_INSTALLATION_ID:installationId}
    await appendFile('.dev.vars','\n'+Object.entries(vars).map(([k,v])=>k+'='+v).join('\n')+'\n',{mode:0o600})
   },
+  async pairRoster() {
+   const trust={v:1,issuer,audience:m.origin,subject:installationId,keys:{[kid]:publicKey.export({format:'jwk'})}}
+   await appendFile('.dev.vars','\nRER_BUSINESS_TRUST='+JSON.stringify(trust)+'\n',{mode:0o600})
+  },
+  async pushRoster(email,team,rev) {
+   const now=Math.floor(Date.now()/1000)
+   const settings=jwt('rer-business-settings+jwt',{v:1,iss:issuer,aud:m.origin,sub:installationId,
+    business:'restored-operations',email,owner_id:'business-owner',jti:randomUUID(),iat:now,exp:now+300,rev,values:{},logo:null,team})
+   return ok(await m.request('/api/rer/business-settings',{settings}))
+  },
   async choosePolicy(cookie,document=autonomousPolicy()) {
    const now=Math.floor(Date.now()/1000),business='transfer-coordination',revision=++policyRevision
    const revision_signature=jwt('rer-agent-policy-revision+jwt',{business,revision,document_sha256:hash(canonical(document))})
@@ -246,7 +256,7 @@ export async function managedSeed(bindings={}){
 
 const fetch=(url,input={})=>globalThis.fetch(url,{...input,headers:{...input.headers,connection:'close'}})
 
-const m=await managedSeed({INBOUND_EMAIL_DOMAIN:'inbound.example.test'}),ok=r=>{assert.equal(r.status,200,JSON.stringify(r.value));return r.value}
+const m=await managedSeed({INBOUND_EMAIL_DOMAIN:'inbound.example.test'}),ok=(r,status=200)=>{assert.equal(r.status,status,JSON.stringify(r.value));return r.value}
 const business=transferDoor(m)
 const statements=command=>fixtureDatabase('.wrangler/state',command)
 const sql=command=>statements(command)[0]
@@ -255,9 +265,51 @@ const answers='.rer/local/transfer-answers.json',archive='exports/transfer-proof
 await writeFile(answers,JSON.stringify({OWNER_EMAIL:'transfer-owner@example.test'}),{mode:0o600})
 try{
  await installationNaming();
- await localMailChoiceRefusal(m,answers);
- await m.command(['setup','--answers',answers,'--port',String(m.port),'--non-interactive']);await business.configure();await m.start()
+ const responder=await localMailChoiceRefusal(m,answers);
+ const provision=['setup','--answers',answers,'--port',String(m.port),'--non-interactive'];
+ await m.command(provision);
+ // The stopped setup has already committed the owner, configured rota and teammate.
+ const installed=()=>sql(`SELECT o.display_name AS owner,l.member_id AS ownerId,s.id AS service,r.id AS rota,t.id AS teammate
+   FROM oa_first_run f JOIN oa_operators o ON o.id=f.completed_by JOIN operator_members l ON l.operator_id=o.id
+   JOIN oc_services s ON json_extract(s.data,'$.owner')=l.member_id
+   JOIN paging_schedules r ON json_extract(r.data,'$.service')=s.id
+   JOIN oc_members t ON json_extract(t.data,'$.name')='Telemetry responder' JOIN credentials c ON c.member=t.id`);
+ const prepared=installed();assert.equal(prepared.length,1);assert.equal(prepared[0].owner,'Mara Field')
+ await m.command(provision);
+ assert.deepEqual(installed(),prepared,'Repeated setup retains identities and first content');
+ const privateAnswers=await readFile(answers,'utf8');
+ const unsolicited={name:'Uncommitted setup login',role:'admin',password:randomBytes(24).toString('base64url')};
+ const conflict={...JSON.parse(privateAnswers),ONCALL_MEMBERS:JSON.stringify([unsolicited,{...responder,role:'admin'}])};
+ await writeFile(answers,JSON.stringify(conflict),{mode:0o600});
+ assert.match(await m.command(provision,4),/existing workspace login has different access/);
+ assert.deepEqual(installed(),prepared,'Refused collision preserves the existing workspace');
+ assert.equal(sql("SELECT count(*) AS n FROM oc_members WHERE json_extract(data,'$.name')='Uncommitted setup login'")[0].n,0,
+  'A refused setup must not create accounts before checking existing access');
+ await writeFile(answers,privateAnswers,{mode:0o600});
+ for(const file of ['.dev.vars','.seed/installer/setup-answers.json','src/first-run.json','src/branding.json'])
+  assert.ok(!(await readFile(file,'utf8')).includes(responder.password),'Private member password absent from '+file);
+ await business.configure();await m.start()
+ // Read through the guest door first. No owner cookie has reached the app.
+ assert.deepEqual(ok(await m.request('/setup/state')),{state:'claimed'})
+ assert.equal(ok(await m.request('/api/session')).setup,false)
+ assert.equal((await m.request('/api/state')).status,401)
+ assert.equal(sql('SELECT count(*) AS n FROM operator_members')[0].n,1,'Business can resolve the claimed sponsor before owner entry')
+ const responderLogin=await m.request('/api/login',{name:responder.name,password:responder.password});
+ assert.equal(responderLogin.status,200);
+ assert.equal(responderLogin.value.member.id,prepared[0].teammate);
+ assert.equal(responderLogin.value.member.role,'responder');
+ const visible=ok(await m.request('/api/state',undefined,responderLogin.cookie));
+ assert.equal(visible.services.find(s=>s.id===prepared[0].service).name,'Telemetry desk');
+ ok(await m.request('/api/logout',{},responderLogin.cookie));
  let cookie=await m.owner(),req=(path,input)=>m.request(path,input,cookie),member=ok(await req('/api/session')).member
+ assert.equal(member.name,'Mara Field')
+ const initial=ok(await req('/api/state')).services
+ assert.equal(initial.length,1)
+ assert.deepEqual([initial[0].name,initial[0].owner,initial[0].runbook],['Telemetry desk',member.id,['Inspect the service dashboard']])
+ const firstPaging=ok(await req('/api/paging/state'))
+ assert.equal(firstPaging.schedules.length,1)
+ assert.equal(firstPaging.schedules[0].timezone,'America/Denver')
+ assert.deepEqual(firstPaging.schedules[0].primary.members,[member.id])
  await developmentReadiness(req);
  // A native restore cookie belongs to its surviving native session. Preview's
  // private owner link starts a new session and must retire that old cookie.
@@ -268,10 +320,7 @@ try{
   try {
    const context=await browser.newContext({viewport:{width:1440,height:1000}}),page=await context.newPage()
    await page.goto(m.openLink)
-   await page.waitForURL(url=>url.pathname==='/setup'||url.pathname==='/on-call'&&!url.hash)
-   if(new URL(page.url()).pathname==='/setup'){
-    await page.getByRole('checkbox').check();await page.getByRole('button',{name:'Finish setup'}).click()
-   }
+   await page.waitForURL(url=>url.pathname==='/on-call'&&!url.hash)
    await page.locator('.oncall-frame').waitFor()
    // Check the origin redirect before the branding fixture triggers a Vite reload.
    const localhost=m.origin.replace('127.0.0.1','localhost');
@@ -368,10 +417,7 @@ try{
    await context.addCookies([{name:retiredName,value:'retired-installation-session',url:m.origin}])
    const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message))
    await page.goto(m.openLink)
-   await page.waitForURL(url=>url.pathname==='/setup'||url.pathname==='/on-call'&&!url.hash)
-   if(new URL(page.url()).pathname==='/setup'){
-    const confirm=page.getByRole('checkbox');if(await confirm.count()){await confirm.check();await page.getByRole('button',{name:'Finish setup'}).click()}
-   }
+   await page.waitForURL(url=>url.pathname==='/on-call'&&!url.hash)
    await page.locator('.oncall-frame').waitFor()
    assert.equal((await context.cookies()).some(item=>item.name===retiredName),false,'managed owner entry clears the retired installation cookie')
    const identity=await context.request.get(m.origin+'/api/session');assert.equal(identity.status(),200)
@@ -883,6 +929,47 @@ assert.ok(ok(await req('/api/state')).apiOutbox.some(o=>o.incident===machineOper
  const retainedWorkflows=sql('SELECT data FROM oc_incidents').map(row=>JSON.parse(row.data))
  for(const id of [incident.id,portableMergeTarget.id,portableMergeSource.id,portableSplit.id])assert.deepEqual(retainedWorkflows.find(i=>i.id===id),prior.incidents.find(i=>i.id===id),'OC-050 templates, completed checklists, merge aliases and split provenance survive portable restore and erasure')
  console.log('PASS OC-050 transfer: full template snapshots with completed checklist attribution and merged/split provenance survive checkpoint, portable inactive restore, erasure and current archive import without replay or authority. Paging remains OFF.')
+ // A company-supplied exact administrator ID binds an inactive archive during
+ // provisioning. The preceding restore still exercises the manual selection door.
+ await mkdir('.rer/local',{recursive:true,mode:0o700})
+ const restoreAnswers=async (id,peopleLinks=[])=>writeFile(answers,JSON.stringify({OWNER_EMAIL:'mapped-owner@example.test',displayName:'Mapped lead',
+   company:{name:'Restored Operations',restoreAdministratorId:id,peopleLinks}}),{mode:0o600})
+ const restoreSetup=['setup','--answers',answers,'--port',String(m.port),'--non-interactive']
+ await restoreAnswers('absent-archived-administrator')
+ assert.match(await m.command(restoreSetup,1),/restore_administrator_unavailable/)
+ assert.equal(sql('SELECT count(*) AS n FROM operator_members')[0].n,0)
+ await restoreAnswers(member.id)
+ await m.command(restoreSetup)
+ assert.equal(sql('SELECT member_id FROM operator_members')[0]?.member_id,member.id)
+ assert.equal(sql('SELECT COUNT(*) AS n FROM oa_first_run')[0].n,1)
+ await m.start()
+ const mappedCookie=await m.owner(),mapped=ok(await m.request('/api/session',undefined,mappedCookie))
+ assert.equal(mapped.member.id,member.id)
+ assert.equal(mapped.member.name,'Mapped lead')
+ assert.equal((await m.request('/api/identity-link',{confirm:true,adminMapping:member.id},mappedCookie)).status,409)
+ const staff=ok(await m.request('/api/members',{name:'Cedar staff',role:'responder',password:randomBytes(32).toString('hex')},mappedCookie),201)
+ const reader=ok(await m.request('/api/members',{name:'Cedar viewer',role:'viewer',password:randomBytes(32).toString('hex')},mappedCookie),201)
+ await m.close()
+ await restoreAnswers(member.id,[{businessId:'cedar-staff',memberId:staff.id},{businessId:'cedar-admin',memberId:reader.id}])
+ await m.command(restoreSetup)
+ await business.pairRoster()
+ await m.startHttp()
+ const roster=[
+  {id:'cedar-staff',email:'staff@cedar.example',name:'Staff member',role:'member',invite:1},
+  {id:'cedar-admin',email:'admin@cedar.example',name:'Company administrator',role:'admin',invite:1},
+ ]
+ const legacyRoster=roster.map(({id,...entry})=>entry)
+ const unresolved=await business.pushRoster('mapped-owner@example.test',legacyRoster,1)
+ assert.ok(unresolved.team.every(row=>row.state==='conflict'))
+ const firstRoster=await business.pushRoster('mapped-owner@example.test',roster,2)
+ assert.deepEqual(firstRoster.team.map(row=>[row.email,row.state]).sort(),[['admin@cedar.example','conflict'],['staff@cedar.example','active']])
+ assert.equal(sql("SELECT operator_id FROM bs_team WHERE business_id='cedar-staff'")[0].operator_id,staff.id)
+ assert.equal(sql("SELECT operator_id FROM bs_team WHERE business_id='cedar-admin'")[0].operator_id,null)
+ assert.equal(sql("SELECT count(*) AS n FROM bs_audit WHERE action='person-linked'")[0].n,1)
+ await business.pushRoster('mapped-owner@example.test',roster,3)
+ assert.equal(sql("SELECT count(*) AS n FROM bs_audit WHERE action='person-linked'")[0].n,1)
+ console.log('Claim retry selected the exact archived administrator. Signed roster linked the configured responder without an owner session, preserved a role conflict and replayed without duplicating the link.')
+ await m.close()
  await m.command(['reset','--yes','--non-interactive'])
  await recordHealthOutcome('local','tests/transfer.mjs: managed installation transfer',{
   commands:m.commandOutcomes,
