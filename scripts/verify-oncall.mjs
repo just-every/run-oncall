@@ -30,10 +30,7 @@ if (mode === '--plan' && !tier) {
  await requirePreparedBuild();
  for (const lane of shard.lanes) {
   const env = { ...process.env, ONCALL_VERIFY_LANE: lane, ONCALL_VERIFY_PREBUILT: 'true' };
-  if (lane === 'hosted') {
-   // The qualification runner backports Base's fresh-inspection fix. The project keeps its released CLI.
-   run('pnpm', ['--dir', 'scripts/qualification', 'install', '--frozen-lockfile'], env);
-   run('node', ['scripts/qualification/node_modules/@runeditrun/rer/bin/rer.mjs', 'verify', '--non-interactive'], env);
-  } else run('pnpm', ['run', 'verify:app'], env);
+  if (lane === 'hosted') run('pnpm', ['exec', 'rer', 'verify', '--non-interactive'], env);
+  else run('pnpm', ['run', 'verify:app'], env);
  }
 }

@@ -5410,7 +5410,21 @@
         "modules/operator-auth/tests/runtime.mjs",
         "modules/operator-auth/tests/vendor/axe-core/axe.min.js",
         "modules/operator-auth/tests/worker.mjs"
-      ]
+      ],
+      "adapted": {
+        "src/modules/operator-auth/accounts/owner-mailbox.mjs": "4ee9a18c672bbf9b2a076711b7759b5e40923d75",
+        "src/modules/operator-auth/mail-proof.mjs": "4ee9a18c672bbf9b2a076711b7759b5e40923d75"
+      },
+      "acknowledged": {
+        "src/modules/operator-auth/accounts/owner-mailbox.mjs": {
+          "sha256": "dedd21122472eacb10a2fa1b3b277a12abad30b376adb08543a58f38a394a09e",
+          "mode": "100644"
+        },
+        "src/modules/operator-auth/mail-proof.mjs": {
+          "sha256": "c7b990c7b678002078ad8c162785cb8e2ba43a9fc25f5c2675fa15429c1320c3",
+          "mode": "100644"
+        }
+      }
     },
     {
       "path": "src/modules/owner-claim",

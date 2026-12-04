@@ -160,7 +160,7 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "b61a8926f75bc25cc65ce37bd6e444e0bb8e70cff2c2650486d54652e36c6750",
+      "sha256": "d9b27914cb9f7d621e802d0f1a38a02ea83fd885791a4de8d91331186c69b95e",
       "executable": false
     },
     "BRAND.md": {
@@ -1735,18 +1735,6 @@
       "sha256": "f5b4d7d11e7eef645b79fe6d2ec3e35b28e34a3dbb024d66910a98b34c9dfa34",
       "executable": false
     },
-    "scripts/qualification/package.json": {
-      "sha256": "050278107696c3b23142514aeae3b717c8121a938d31765d8d488eff944cd74b",
-      "executable": false
-    },
-    "scripts/qualification/patches/fresh-inspection.patch": {
-      "sha256": "c4eb67de51ea428344f6353383e020f51e6ae9c6013b720c0741b20b608c6bfe",
-      "executable": false
-    },
-    "scripts/qualification/pnpm-lock.yaml": {
-      "sha256": "3089696a3fd9b3066efde12837999ef727e3df2ab4174be098f2b751357cb470",
-      "executable": false
-    },
     "scripts/test-budget.mjs": {
       "sha256": "b9a588470f14282145286aa790a3af56385e1b1f098dd8c72b7a0dbfa5d4d33b",
       "executable": false
@@ -1776,7 +1764,7 @@
       "executable": false
     },
     "scripts/verify-oncall.mjs": {
-      "sha256": "4bca96b6cbb87b12b061bd5c1a873e05b162595f5041568199a4b228a2f93c35",
+      "sha256": "8a7f693e8f55c0ca92aa174bd7f1c10c60c841b901b7f8a476537d25db9f6039",
       "executable": false
     },
     "scripts/verify-plan.mjs": {
@@ -1944,7 +1932,7 @@
       "executable": false
     },
     "src/api.ts": {
-      "sha256": "30437626af835bfe9bcd9f71b67a7a41d40b6347970db47929ec1a30c8d0b3c6",
+      "sha256": "dce0c8fdb6367a60e8177330c87a4c8b2d7926cad0acf6bcc6ed3835f118e6e1",
       "executable": false
     },
     "src/app/AlertsPanel.tsx": {
@@ -5052,7 +5040,7 @@
       "executable": false
     },
     "src/modules/operator-auth/accounts/owner-mailbox.mjs": {
-      "sha256": "898cbd4175793aa194dbb76e78e3449bd3139782759efdce8a74dc8e5ca36ee1",
+      "sha256": "dedd21122472eacb10a2fa1b3b277a12abad30b376adb08543a58f38a394a09e",
       "executable": false
     },
     "src/modules/operator-auth/accounts/owner-signin.mjs": {
@@ -5376,7 +5364,7 @@
       "executable": false
     },
     "src/modules/operator-auth/mail-proof.mjs": {
-      "sha256": "826fab48e86ad25cf736c81dbe3be7c965259229fc6e7f793ca5779b3d4a93e2",
+      "sha256": "c7b990c7b678002078ad8c162785cb8e2ba43a9fc25f5c2675fa15429c1320c3",
       "executable": false
     },
     "src/modules/operator-auth/owner-signin-grant.mjs": {
