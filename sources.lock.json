@@ -6,7 +6,7 @@
   "toolchain": {
     "id": "runeditrun/edition-authoring",
     "version": "1.1.0",
-    "sha256": "3aae0151097531470467da142f7ead1207d547a97c92a00631cac0b891b7f096"
+    "sha256": "cff8799694e7f910e548629e94a14af12f2cdf4eeb2a94e6d946d28c5a0c4137"
   },
   "components": [
     {
@@ -800,11 +800,11 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "02102c38cfb4aa13481e66d108dac37413a092c5f55fff1d406d2a182268d799",
+      "sha256": "5a4eefc911a266177f2ae3b3b564e6cdc5ba5d3df7918194df02d5f719fd0500",
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "9b5a118af59d891b9de940ec90bcee3ffe6095250359437ec3b7bb765365480a",
+      "sha256": "70958fec1f8427b72a0189418eaec79d24a6e56c715b2721a83cfc013fe3ac1a",
       "executable": false
     },
     "public/brand/badge-rail-1x.webp": {
