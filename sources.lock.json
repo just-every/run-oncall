@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "1a03f28694e8566827bd4d240f8e4591726cc5274d286f0eae390cc94053b46f",
+      "sha256": "86fb0af52df4db32a51be0ba350f3d80708dbfdd2fd9234d73d7ee1d97bc9991",
       "executable": false
     },
     "CLAUDE.md": {
@@ -796,7 +796,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "7aa9e0f68051ec815dcda0f1025231dff04838bd52e73df5f9d59fb23f6eeb03",
+      "sha256": "fc3371cb8eb3e594e43422b63fca7e1f0f0a8c0ecb1255c01ccaab6250386bcb",
       "executable": false
     },
     "pnpm-lock.yaml": {
@@ -892,7 +892,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "8af285401ce645471fc9553519d441a5eb889aca8b9705745825be1302a3a200",
+      "sha256": "58c9237f870a99b20cf04b7e87b7f4b55d89dd2562db6e95ec2f2d2171a67a93",
       "executable": false
     },
     "RELEASE.md": {
@@ -1776,7 +1776,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "08ea3324cb211e2009049cc979c654f9c4343e70786f38633737cc2c875658f7",
+      "sha256": "b29af58b427497e58597c9dd84e2a4ceec65a1b7f9b7b6a3820135ff70d30220",
       "executable": false
     },
     "src/agent-door/alert-tools.ts": {

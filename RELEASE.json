@@ -1,11 +1,11 @@
 {
-  "version": "0.5.57",
-  "date": "2026-12-03",
-  "publicReleaseNotes": "Owner deploys carry the optional Business pairing and import-door settings from the deploy environment file or saved deployment settings. Dry runs list the supplied binding names and withhold their values. Unpaired deployments keep their existing setup.",
+  "version": "0.5.58",
+  "date": "2026-12-04",
+  "publicReleaseNotes": "Paired Business installations can verify their active owner through Run Edit Run's signed owner-status request after the owner completes setup.",
   "contractChanges": {},
   "extensionPointChanges": [],
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Deploy v0.5.57 with rer 0.2.190 and the existing deployment settings. To roll back, redeploy v0.5.56 with the same database. Apply the pairing settings again when returning to v0.5.57.",
-  "previousVersion": "0.5.56"
+  "agentUpdateInstructions": "Deploy v0.5.58 with rer 0.2.190 and the existing deployment settings. To roll back, redeploy v0.5.57 with the same database.",
+  "previousVersion": "0.5.57"
 }

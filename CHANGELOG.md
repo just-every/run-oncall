@@ -1,3 +1,9 @@
+# 0.5.58 · 2026-12-04
+
+- Paired Business installations can verify their active owner through Run Edit Run's signed owner-status request after the owner completes setup.
+
+Deploy with rer 0.2.190. This release adds no migrations. To roll back, redeploy v0.5.57 with the same database and deployment settings.
+
 # 0.5.57 · 2026-12-03
 
 - Owner deploys carry the optional Business pairing and import-door settings from the deploy environment file or saved deployment settings. Dry runs list the supplied names and withhold their values.
