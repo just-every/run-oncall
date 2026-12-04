@@ -1,0 +1,29 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+patchedDependencies:
+  '@runeditrun/rer@0.2.190':
+    hash: c4eb67de51ea428344f6353383e020f51e6ae9c6013b720c0741b20b608c6bfe
+    path: patches/@runeditrun__rer@0.2.190.patch
+
+importers:
+
+  .:
+    devDependencies:
+      '@runeditrun/rer':
+        specifier: 0.2.190
+        version: 0.2.190(patch_hash=c4eb67de51ea428344f6353383e020f51e6ae9c6013b720c0741b20b608c6bfe)
+
+packages:
+
+  '@runeditrun/rer@0.2.190':
+    resolution: {integrity: sha512-mr5geFcLQClpdW5ZaOEIvGOQgKxC0FmREhjgtdi8p3o2lM3bO2cF7Oi3XKzygWUUARqPpPkWopTIinViHqkdlw==}
+    engines: {node: '>=22'}
+    hasBin: true
+
+snapshots:
+
+  '@runeditrun/rer@0.2.190(patch_hash=c4eb67de51ea428344f6353383e020f51e6ae9c6013b720c0741b20b608c6bfe)': {}

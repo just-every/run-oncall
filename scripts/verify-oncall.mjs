@@ -28,7 +28,12 @@ if (mode === '--plan' && !tier) {
  const shard = shards.find(item => item.name === mode);
  if (!shard || tier) throw Error('Usage: verify-oncall.mjs --plan|--light|--matrix push|nightly|all|SHARD');
  await requirePreparedBuild();
- for (const lane of shard.lanes) run('pnpm', lane === 'hosted' ? ['exec', 'rer', 'verify', '--non-interactive'] : ['run', 'verify:app'], {
-  ...process.env, ONCALL_VERIFY_LANE: lane, ONCALL_VERIFY_PREBUILT: 'true',
- });
+ for (const lane of shard.lanes) {
+  const env = { ...process.env, ONCALL_VERIFY_LANE: lane, ONCALL_VERIFY_PREBUILT: 'true' };
+  if (lane === 'hosted') {
+   // The qualification runner backports Base's fresh-inspection fix. The project keeps its released CLI.
+   run('pnpm', ['--dir', 'scripts/qualification', 'install', '--frozen-lockfile'], env);
+   run('node', ['scripts/qualification/node_modules/@runeditrun/rer/bin/rer.mjs', 'verify', '--non-interactive'], env);
+  } else run('pnpm', ['run', 'verify:app'], env);
+ }
 }

@@ -1,3 +1,11 @@
+# 0.5.59 · 2026-12-04
+
+A Business manager can prepare a disabled intake drill, inspect its routing policy and enable it with a digest from the current signed policy revision. Drill alerts, reminders and recovery have no recipients. Final PagerDuty account adoption requires current administrator authority, import and access grants, and company approval to widen access.
+
+The rer 0.2.190 conformance runner reused an inspection after advancing the signed policy revision in BASE-AGENT-007.phase4. Oncall rejects that stale digest. Base runner 60dd6752b2bde8f0f74fa5d9f775f7fa32970617 re-inspects the route before retrying. The test-only pnpm project in scripts/qualification carries that repair in patches/@runeditrun__rer@0.2.190.patch. The entire qualification project is removed at next rer repin. Oncall builds and deploys with rer 0.2.190.
+
+Save a D1 restore point and apply migrations/core/0176_isolated_intake_drills.sql before deploying v0.5.59. To put back, retire prepared or enabled drills with the same tenant, sponsor and agent, confirm late intake is refused, then redeploy signed v0.5.58 on the same D1. Retain migration 0176 and its tables.
+
 # 0.5.58 · 2026-12-04
 
 - Paired Business installations can verify their active owner through Run Edit Run's signed owner-status request after the owner completes setup.
