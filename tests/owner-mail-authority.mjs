@@ -15,7 +15,6 @@ export function ownerMailFixture() {
  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
  const installationId = randomUUID(), fingerprint = randomBytes(32).toString('hex'), versionId = randomUUID();
  const bindings = { AUTH_LOCAL:'false', AUTH_ORIGIN:origin, OWNER_EMAIL:owner, MAIL_RECIPIENTS:'owner',
-  MAIL_FROM:'Oncall <oncall@example.test>', MAIL_API_KEY:'synthetic-relay-key', MAIL_ACCOUNT_ID:account,
   SESSION_SECRET:randomBytes(32).toString('hex'), SETUP_TOKEN:randomBytes(32).toString('hex'),
   RER_OWNER_CLAIM_ISSUER:issuer, RER_OWNER_CLAIM_INSTALLATION_ID:installationId,
   RER_OWNER_CLAIM_PUBLIC_KEYS:JSON.stringify({[kid]:publicKey.export({format:'jwk'})}),
@@ -34,7 +33,9 @@ globalThis.fetch=async(input,init)=>{
   ? Response.json({success:true,errors:[],result:{message_id:id,delivered:recipients,queued:[],permanent_bounces:[]}})
   : Response.json({messageId:id},{status:202});
 };`;
-  const w = await localWorker({...bindings,MAIL_PROVIDER:mode,...(mode==='rer'?{MAIL_RELAY_URL:relay}:{})},
+  const transport = mode === 'none' ? {MAIL_FROM:''} : {MAIL_FROM:'Oncall <oncall@example.test>',
+   MAIL_API_KEY:'synthetic-mail-key', ...(mode==='rer'?{MAIL_RELAY_URL:relay}:{MAIL_ACCOUNT_ID:account})};
+  const w = await localWorker({...bindings,MAIL_PROVIDER:mode,...transport},
    {requestOrigin:origin,fetchSource,persistTo,outboundLedger:true});
   const headers = {origin,'CF-Connecting-IP':'192.0.2.13'};
   const request = (path,data,cookie,extra) => w.request(path,data,cookie,{...headers,...extra});
