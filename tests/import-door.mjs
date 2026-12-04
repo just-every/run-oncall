@@ -527,7 +527,27 @@ async function checkDoor({request, bytes, name, nativeSnapshot,
 }
 try {
  ok(await w.request('/api/rer/import/uploads',{}),404)
+ // app.verify_owner's signed read of the native owner, sent as the platform's claim.ts sends it: no session or Origin.
+ const ownerStatus=async(fields={},key=privateKey,auth)=>{
+  const now=Math.floor(Date.now()/1000),payload={v:1,iss:issuer,aud:w.origin,installationId,email:w.vars.OWNER_EMAIL,jti:randomUUID(),iat:now,exp:now+120,action:'owner-claim-status',...fields}
+  const signed=encode({alg:'ES256',typ:'rer-import-grant+jwt',kid})+'.'+encode(payload)
+  const token=signed+'.'+sign('sha256',Buffer.from(signed),{key,dsaEncoding:'ieee-p1363'}).toString('base64url')
+  return {jti:payload.jti,...await w.send('/api/rer/owner-claim-status','{}',{'content-type':'application/json',authorization:auth??'Bearer '+token})}
+ }
+ assert.deepEqual((await ownerStatus()).value,{error:'native_owner_unavailable'},'no native owner before the claim')
  const owner=await w.request('/auth/bootstrap',{token:w.vars.SETUP_TOKEN,displayName:'Oncall lead'},undefined,{'CF-Connecting-IP':'127.0.0.1'});ok(owner,303)
+ {
+  const read=await ownerStatus(),native=w.sql("SELECT id FROM oa_operators WHERE role='owner'")
+  assert.equal(read.status,200,JSON.stringify(read.value))
+  assert.deepEqual(read.value,{v:1,installationId,appOrigin:w.origin,email:w.vars.OWNER_EMAIL,challenge:read.jti,
+   owner:{id:read.value.owner.id,role:'owner',status:'active'},importDoor:{enabled:read.value.importDoor.enabled},deployment:read.value.deployment})
+  assert.equal(typeof read.value.importDoor.enabled,'boolean');assert.deepEqual(Object.keys(read.value.deployment).sort(),['fingerprint','sourceSha','versionId']);assert.ok(JSON.stringify(native).includes(read.value.owner.id),'owner.id is the native owner operator')
+  const now=Math.floor(Date.now()/1000),stranger=generateKeyPairSync('ec',{namedCurve:'prime256v1'}).privateKey
+  for(const [label,refused,status] of [['unsigned',await ownerStatus({},privateKey,''),401],['another key',await ownerStatus({},stranger),403],
+   ['expired',await ownerStatus({iat:now-400,exp:now-100}),403],['another installation',await ownerStatus({installationId:'another-installation'}),403],
+   ['another origin',await ownerStatus({aud:'https://oncall.example.test'}),403],['another owner',await ownerStatus({email:'someone@example.test'}),403]]){
+   assert.equal(refused.status,status,label);assert.deepEqual(Object.keys(refused.value),['error'],label)}
+ }
  const req=(path,input)=>w.request(path,input,owner.cookie),door=ownerDoor(w,owner.cookie)
  const session=ok(await req('/api/workspace'))
  assert.equal(session.member.role,'admin')

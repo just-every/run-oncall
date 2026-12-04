@@ -160,7 +160,7 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "9c594a90d2b51f269dbb1c11d4449a7da991f200f0e2dfdc93dff7c67e13a3f7",
+      "sha256": "4c48934f062df856139d2265183df8914085c07e6718536a9e3c5727939eb2db",
       "executable": false
     },
     "BRAND.md": {
@@ -437,6 +437,18 @@
     },
     "evidence/pagerduty-aster-quay.json": {
       "sha256": "aa5b07fb692b237796becba61cd354304524ac29d6a799d5c256a33cfd40eb72",
+      "executable": false
+    },
+    "evidence/pagerduty-synthetic-erasure-receipt.json": {
+      "sha256": "de114ca006cf3c529f412582fb01b3d4717432e0ddce2f05da18e4fcefe35c98",
+      "executable": false
+    },
+    "evidence/pagerduty-synthetic-receipt.json": {
+      "sha256": "ffa561c27da7e9cdea99eb3a6aa4115299865a278d10f0a263307d0601d2b99e",
+      "executable": false
+    },
+    "evidence/pagerduty-synthetic-report.json": {
+      "sha256": "d7b6a0cde1e01c67aebb6a06dcea31eb5ae7ad641b7fa2ba6076eb66c48cb2ca",
       "executable": false
     },
     "HANDOFF-STAGE.md": {
@@ -2072,7 +2084,7 @@
       "executable": false
     },
     "src/application.ts": {
-      "sha256": "9865fc506cd67ad9ec56809b7dfbe50ae3be4d0571c79d5ac470d6b6ed5a47c9",
+      "sha256": "2a3c01a3d5fe0afcef1326a0586653abb6d2c34f16103f0879644b873daa0b07",
       "executable": false
     },
     "src/archive/archive-settings.css": {
@@ -2233,6 +2245,10 @@
     },
     "src/base/lobby.ts": {
       "sha256": "82f4683239e7dca256a030ed31facdd583a9db2dd0d4e25866da3c492054bca4",
+      "executable": false
+    },
+    "src/base/owner-claim-status.ts": {
+      "sha256": "c4cecefeb05b1e3d9f329a51a676b3fbedf0258ccbb6398e81100f43a0234b26",
       "executable": false
     },
     "src/base/page-style.ts": {
@@ -6119,6 +6135,10 @@
       "sha256": "8d5ce541d16d72017e95da42fbdd5622d5a345a48eae8a5526020e3ad7502a0d",
       "executable": false
     },
+    "src/owner-claim-status.ts": {
+      "sha256": "1182431b7bd438f8abf11e242bfdd8769ad4818f4da604cb564af202df1da28a",
+      "executable": false
+    },
     "src/paging-api.ts": {
       "sha256": "ba85ed808a19177801e74ef39d8aa9fcb62f942fa1e7c7db9a4d4dadd9f8a70a",
       "executable": false
@@ -7104,7 +7124,7 @@
       "executable": false
     },
     "tests/import-door.mjs": {
-      "sha256": "4f1e771e17465cd4fed35399ef4bc07959e901c61742f06bb95299926464df91",
+      "sha256": "b2d241b2b76dd7d518c8a6cbf021d43ebc71e6e39956c058470998b5f3649f10",
       "executable": false
     },
     "tests/initialize-agent-owner.mjs": {

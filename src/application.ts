@@ -19,6 +19,7 @@ import { businessSettings } from './agent-door/business'
 import { isAgentPath } from './agent-door/paths'
 import { nativeIngress } from './native-ingress'
 import { workspaceShell } from './app/shell/document'
+import { OWNER_CLAIM_STATUS_PATH } from './base/owner-claim-status'
 import type { InboundEmail } from './email/parse.mjs';
 type Env = Bindings;
 const render = async (request: Request) => (await import('@tanstack/react-start/server-entry')).default.fetch(request);
@@ -62,6 +63,9 @@ export default withDemo({
       return coordinationApi.fetch(received, env);
     }
     const bindings=runtimeBindings(env);
+    // Run Edit Run's app.verify_owner read: its signed grant is the authentication, so it is answered before any
+    // session or Origin check, and only on this exact path.
+    if (path === OWNER_CLAIM_STATUS_PATH) return (await import('./owner-claim-status')).ownerClaimStatus(received, bindings);
     if (path === '/api/rer/business-settings' || path === '/rer-business-logo' || path === '/rer-business.css') {
       const settings = await businessSettings(bindings).handle(received);
       if (settings) return settings;
