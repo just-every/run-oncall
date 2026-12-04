@@ -108,9 +108,14 @@ export async function ownerMailAuthority() {
    assert.deepEqual(w.rows(),authorized);
    await w.sender('accepted');
    const req=(path,data)=>w.request(path,data,cookie);
-   const state=(await req('/api/state')).value;
    const member=(await req('/api/session')).value.member;
+   const service={type:'service',id:'mail-recovery',name:'Synthetic recovery service',
+    environment:'test',owner:member.id,runbook:['Verify owner access'],pager:''};
+   assert.equal((await req('/api/command',service)).status,200);
+   const state=(await req('/api/state')).value;
    const before=durableSnapshot(w);
+   assert.ok(before.oc_owner_claims.some(c=>c.completed===1)&&before.oa_limits.some(r=>r.key.startsWith('mail-proof:')));
+   assert.ok(before.oc_admin_audit.length,'there is retained product audit before erasure');
    const refused=await req('/api/erasure/member/'+member.id,{workspaceRevision:state.revision,
     confirmation:'erase '+member.id,identitiesReviewed:true,importedPeople:[]});
    assert.equal(refused.status,409);
