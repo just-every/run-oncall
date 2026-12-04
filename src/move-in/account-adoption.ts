@@ -10,6 +10,11 @@ import { mailbox } from './rotations'
 import { reviewPeople } from './pagerduty-people'
 import { accountProposal } from './pagerduty-account'
 
+export async function reviewedAccountSnapshot(read: DoorRequest, planId: string) {
+  try { return await loadSnapshot(read,await planRow(read,planId)) }
+  catch(error) { if(error instanceof DoorError) fail(error.code,error.status); throw error }
+}
+
 /** Publish an explicit owner-reviewed native edit after the ordinary file
  * import. A single guarded batch commits both workspace and scheduling state. */
 export async function adoptPagerDutyAccount(read:DoorRequest, db:D1Database, authority:()=>D1Sql, actor:Member,
@@ -36,13 +41,7 @@ export async function adoptPagerDutyAccount(read:DoorRequest, db:D1Database, aut
   const check=async()=>{if(!await db.prepare('SELECT 1 WHERE '+guard).bind(...params()).first())
     fail('Reconcile the current completed import as its administrator before adopting workspace records',409)}
   await check()
-  const saved=await (async()=>{
-    try{
-      const row=await planRow(read,input.planId as string)
-      return await loadSnapshot(read,row)
-    }
-    catch(e){if(e instanceof DoorError) fail(e.code,e.status);throw e}
-  })()
+  const saved=await reviewedAccountSnapshot(read,input.planId)
   const snap=await pagingSnapshot(db)
   // A replay answers before the links are checked again: a member linked by the adoption may since have been removed.
   const marker='pd-account:'+saved.bundleSha256

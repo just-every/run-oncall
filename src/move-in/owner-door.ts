@@ -1,4 +1,5 @@
-import { adoptPagerDutyAccount } from './account-adoption'
+import { adoptPagerDutyAccount, reviewedAccountSnapshot } from './account-adoption'
+import {nativeId} from './pagerduty-coverage'
 import {vendorName,vendorNames} from './vendor-formats'
 import { preview as previewResponse } from '../modules/import-kit/src/door/planning'
 import { auditIdentity } from '../audit-store'
@@ -51,6 +52,13 @@ function reader(db: D1Database, vendor: Vendor, principal: string): DoorRequest 
  return { options: { database: db, targets, destination: 'oncall', format: 'json', limits: DOOR_LIMITS, ownerPrincipalId: principal, ...importSource(vendor)! },
   access: { action: 'status', installationId: IMPORT_DOOR_KEY, email: '', namespace: vendor, maxBytes: DOOR_LIMITS.maxBytes, maxChunks: 1024, maxRecords: DOOR_LIMITS.maxRecords },
   via: 'operator', authority: { sql: '0' }, epoch: 0 }
+}
+
+// Use the same immutable, installation- and principal-bound plan as native adoption.
+export async function adoptionPeople(db:D1Database, principal:string, planId:string, fingerprint:string) {
+ const saved=await reviewedAccountSnapshot(reader(db,'pagerduty',principal),planId)
+ if(saved.plan.fingerprint!==fingerprint) throw new Fault(409,'Reviewed import changed')
+ return saved.plan.source.records.filter(record=>record.kind==='users').map(record=>nativeId(record.sourceId))
 }
 
 async function body(request: Request): Promise<Record<string, unknown> | undefined> {

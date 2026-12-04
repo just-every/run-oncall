@@ -39,9 +39,11 @@ export function drillTools(env: Bindings): ToolDefinition[] {
   async function policyView(args: Args, access: NativeAccess, row: Awaited<ReturnType<typeof readDrill>>) {
     const ordinary=await intakePolicy(env,access,String(args.source),String(args.service))
     const route=row && await drillView(env.DB,row,ordinary.endpoint)
-    const digest=await changeHash(canonical({source:args.source,service:args.service,id:row?.id??null,ordinary,policy:drillPolicy}))
-    if (!await env.DB.prepare('SELECT 1 WHERE '+access.guard.sql).bind(...access.guard.values).first()) throw new ToolRefusal('revision_conflict')
-    return {ordinary,route,policy:drillPolicy,digest}
+    const policyRevision=await env.DB.prepare(`SELECT json_extract(envelope,'$.revision') AS revision
+      FROM agent_door_state WHERE id=1 AND (${access.guard.sql})`).bind(...access.guard.values).first<number>('revision')
+    if (policyRevision===null || !Number.isSafeInteger(policyRevision)) throw new ToolRefusal('revision_conflict')
+    const digest=await changeHash(canonical({source:args.source,service:args.service,id:row?.id??null,ordinary,policy:drillPolicy,policyRevision}))
+    return {ordinary,route,policy:drillPolicy,policyRevision,digest}
   }
   const read: ToolDefinition = {
     name:'oncall.drills.inspect',title:'Inspect ordinary intake and isolated drill policy',

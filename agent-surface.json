@@ -314,12 +314,14 @@
       "scope": "imports:write",
       "readOnly": false,
       "classes": [
-        "standard"
+        "standard",
+        "access"
       ],
       "clauses": [
         "OC-038",
         "OC-040"
-      ]
+      ],
+      "sponsorEscalation": false
     },
     {
       "name": "oncall.imports.read",
@@ -1981,18 +1983,125 @@
       "args": {
         "action": "uploads",
         "input": {
-          "name": "pagerduty-fixture.json",
-          "totalBytes": 12,
-          "totalChunks": 1,
-          "index": 0,
-          "bundleSha256": "adac7b84dc3b7394d8385aa0c65fe27a19915d6ab4b0e0d826d34fb439541d3f",
-          "chunkSha256": "adac7b84dc3b7394d8385aa0c65fe27a19915d6ab4b0e0d826d34fb439541d3f",
-          "base64": "eyJ1c2VycyI6W119"
+          "$fixture": "accountUpload",
+          "pointer": ""
         }
       },
       "expect": [
         {
           "class": "standard"
+        }
+      ]
+    },
+    {
+      "id": "pagerduty-plan",
+      "tool": "oncall.imports.pagerduty",
+      "args": {
+        "action": "plan",
+        "input": {
+          "uploadId": {
+            "$from": "pagerduty-upload",
+            "pointer": "/uploadId"
+          }
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
+        }
+      ]
+    },
+    {
+      "id": "pagerduty-apply",
+      "tool": "oncall.imports.pagerduty",
+      "args": {
+        "action": "apply",
+        "input": {
+          "planId": {
+            "$from": "pagerduty-plan",
+            "pointer": "/planId"
+          },
+          "reviewedFingerprint": {
+            "$from": "pagerduty-plan",
+            "pointer": "/fingerprint"
+          }
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
+        }
+      ]
+    },
+    {
+      "id": "pagerduty-reconcile",
+      "tool": "oncall.imports.pagerduty",
+      "args": {
+        "action": "reconcile",
+        "input": {
+          "planId": {
+            "$from": "pagerduty-plan",
+            "pointer": "/planId"
+          }
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
+        }
+      ]
+    },
+    {
+      "id": "pagerduty-preview",
+      "tool": "oncall.imports.pagerduty",
+      "args": {
+        "action": "account-preview",
+        "input": {
+          "planId": {
+            "$from": "pagerduty-plan",
+            "pointer": "/planId"
+          },
+          "reviewedFingerprint": {
+            "$from": "pagerduty-plan",
+            "pointer": "/fingerprint"
+          },
+          "peopleLinks": {}
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
+        }
+      ]
+    },
+    {
+      "id": "pagerduty-adopt",
+      "tool": "oncall.imports.pagerduty",
+      "args": {
+        "action": "account-adopt",
+        "input": {
+          "planId": {
+            "$from": "pagerduty-plan",
+            "pointer": "/planId"
+          },
+          "reviewedFingerprint": {
+            "$from": "pagerduty-plan",
+            "pointer": "/fingerprint"
+          },
+          "workspaceFingerprint": {
+            "$from": "pagerduty-preview",
+            "pointer": "/workspaceFingerprint"
+          },
+          "peopleLinks": {}
+        }
+      },
+      "expect": [
+        {
+          "class": "access",
+          "facts": {
+            "measure": 1,
+            "direction": "widens"
+          }
         }
       ]
     },

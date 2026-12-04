@@ -68,6 +68,13 @@ export default async function prepare({ phase, request, origin, cookie }) {
   await operation('actions', { type: 'action', incident: incident.id, revision: incident.revision,
     title: 'Review the retained receipt evidence', owner, due: '2026-12-01', priority: 'P1', completionPolicy: 'human-review',
   });
+  const phaseId = phase.replace(/[^a-z0-9]/gi, '-');
+  const user = { id: 'P' + phaseId, type: 'user', name: 'Fixture ' + phase, role: 'user',
+    email: phaseId + '@example.invalid', invitation_sent: false, time_zone: 'UTC', teams: [], contact_methods: [], notification_rules: [] };
+  const bytes = Buffer.from(JSON.stringify({ users: [{ users: [user], offset: 0, limit: 1, more: false, total: 1 }] }));
+  const checksum = createHash('sha256').update(bytes).digest('hex');
+  values.accountUpload = { name: 'pagerduty-fixture.json', totalBytes: bytes.length, totalChunks: 1, index: 0,
+    bundleSha256: checksum, chunkSha256: checksum, base64: bytes.toString('base64') };
   return { values, clients };
 }
 

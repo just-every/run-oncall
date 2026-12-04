@@ -1,6 +1,6 @@
 import type { Bindings } from '../auth.server'
-import { runImport } from '../move-in/owner-door'
-import { ToolRefusal, type ToolDefinition } from '../modules/agent-door/index'
+import { adoptionPeople, runImport } from '../move-in/owner-door'
+import { ToolRefusal, type ToolContext, type ToolDefinition } from '../modules/agent-door/index'
 import { nativeAccess, nativeAudit, nativeCall } from './native'
 
 const actions = ['uploads', 'plan', 'account-preview', 'apply', 'reconcile', 'account-adopt']
@@ -8,21 +8,49 @@ const scope = 'imports:write'
 
 /** Reuse the bounded PagerDuty import workflow under the agent's live native authority. */
 export function importTools(env: Bindings): ToolDefinition[] {
+  async function current(args: Record<string,unknown>,ctx:ToolContext) {
+    const access=await nativeAccess(env,ctx,scope,undefined,true)
+    if(args.action==='account-adopt' && !ctx.scopes.includes('access:write')) throw new ToolRefusal('insufficient_scope')
+    return access
+  }
+  async function affected(args:Record<string,unknown>,ctx:ToolContext) {
+    const {member}=await current(args,ctx)
+    const {planId,reviewedFingerprint}=args.input as Record<string,unknown>
+    if(typeof planId!=='string' || typeof reviewedFingerprint!=='string') throw new ToolRefusal('invalid_arguments')
+    return nativeCall(()=>adoptionPeople(env.DB,member.id,planId,reviewedFingerprint))
+  }
   return [{
     name:'oncall.imports.pagerduty', title:'Move a saved PagerDuty account',
-    description:'Upload checksummed chunks, plan the file, preview workspace adoption with reviewed peopleLinks, apply the paused import, reconcile it, and adopt using both preview fingerprints.',
-    scope, readOnly:false, classes:['standard'], clauses:['OC-038','OC-040'], untrusted:true,
+    description:'Upload checksummed chunks, plan the file, preview workspace adoption with reviewed peopleLinks, apply the paused import, reconcile it, and adopt using both preview fingerprints. Adoption requires access:write and a company policy permitting wider access for the reviewed people.',
+    scope, readOnly:false, classes:['standard','access'], clauses:['OC-038','OC-040'], untrusted:true,
     inputSchema:{type:'object', properties:{
       action:{type:'string',enum:actions}, input:{type:'object'},
     }, required:['action','input'], additionalProperties:false},
     outputSchema:{type:'object'},
-    async classify(_args,ctx) {
-      await nativeAccess(env,ctx,scope,undefined,true)
+    async classify(args,ctx) {
+      if(args.action==='account-adopt') {
+        const people=await affected(args,ctx)
+        return [{class:'access',facts:{measure:people.length,direction:'widens'}}]
+      }
+      await current(args,ctx)
       return [{class:'standard',facts:{measure:1}}]
     },
-    summary:args=>({target:{name:'PagerDuty saved import'},items:[String(args.action)]}),
+    async authority(args,ctx) {
+      if(args.action!=='account-adopt') return null
+      const people=await affected(args,ctx)
+      const subject=people.find(id=>id===ctx.agent.id || id===ctx.person.id)
+      return {subject:subject??'pagerduty-import:'+String((args.input as Record<string,unknown>).planId),widens:people.length>0}
+    },
+    summary:async(args,ctx)=>{
+      if(args.action!=='account-adopt') return {target:{name:'PagerDuty saved import'},items:[String(args.action)]}
+      const people=await affected(args,ctx),input=args.input as Record<string,unknown>
+      return {target:{id:String(input.planId),name:'PagerDuty workspace adoption'},items:[
+        'Publish native membership, team access and active status subscriptions',
+        `Reviewed people: ${people.length}`,`Plan: ${input.reviewedFingerprint}`,`Workspace: ${input.workspaceFingerprint}`,
+      ]}
+    },
     async run(args,ctx) {
-      const {member,guard}=await nativeAccess(env,ctx,scope,undefined,true)
+      const {member,guard}=await current(args,ctx)
       const input=args.input as Record<string,unknown>, origin=env.AUTH_ORIGIN
       nativeAudit(env,ctx,'import.pagerduty',typeof input.planId==='string'?input.planId:'pagerduty')
       const request=new Request(new URL('/api/operator/import/'+args.action,origin), {
