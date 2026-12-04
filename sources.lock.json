@@ -456,7 +456,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "26be25614f96af141b4cef176b61885e26ac4c818855cc09bcc8b5b446df2e98",
+      "sha256": "b7504751053060fe32d9429d0baaf1b6a01f70189f931d72b6dee525b644a74b",
       "executable": false
     },
     "migrations/core/0001_initial.sql": {
@@ -779,6 +779,10 @@
       "sha256": "b2db51869a33a76724a60dbf9874e1c48f7ac4ccf95e7459cefcfd1f3d1a8673",
       "executable": false
     },
+    "migrations/core/0177_local_mail_authority.sql": {
+      "sha256": "06c952e8b55cfed24e12ed1bb8f6652e5544dec0c4bc2175ddaa87a94dc68f8f",
+      "executable": false
+    },
     "MOVE-IN.md": {
       "sha256": "d4e45cf62db07781bbf15781ce91e1fc24268b627528d225ef1596bf61a6215c",
       "executable": false
@@ -896,7 +900,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "ca9ce64b6f8126248c064ef703143836fe899bc92ff9e8599371aa64d0871cd1",
+      "sha256": "f1e76356c5ac7595698ca880f8091869cf348450f3196aee1413130c81544f97",
       "executable": false
     },
     "RELEASE.md": {
