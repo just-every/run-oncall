@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "86fb0af52df4db32a51be0ba350f3d80708dbfdd2fd9234d73d7ee1d97bc9991",
+      "sha256": "393bdf6cc11df8d49dd033868c09b96acfc82f22947dcf9aca0d3aa1b2e59759",
       "executable": false
     },
     "CLAUDE.md": {
@@ -800,7 +800,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "fc3371cb8eb3e594e43422b63fca7e1f0f0a8c0ecb1255c01ccaab6250386bcb",
+      "sha256": "02102c38cfb4aa13481e66d108dac37413a092c5f55fff1d406d2a182268d799",
       "executable": false
     },
     "pnpm-lock.yaml": {
@@ -896,7 +896,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "58c9237f870a99b20cf04b7e87b7f4b55d89dd2562db6e95ec2f2d2171a67a93",
+      "sha256": "ca9ce64b6f8126248c064ef703143836fe899bc92ff9e8599371aa64d0871cd1",
       "executable": false
     },
     "RELEASE.md": {
@@ -1731,6 +1731,18 @@
       "sha256": "f5b4d7d11e7eef645b79fe6d2ec3e35b28e34a3dbb024d66910a98b34c9dfa34",
       "executable": false
     },
+    "scripts/qualification/package.json": {
+      "sha256": "050278107696c3b23142514aeae3b717c8121a938d31765d8d488eff944cd74b",
+      "executable": false
+    },
+    "scripts/qualification/patches/fresh-inspection.patch": {
+      "sha256": "c4eb67de51ea428344f6353383e020f51e6ae9c6013b720c0741b20b608c6bfe",
+      "executable": false
+    },
+    "scripts/qualification/pnpm-lock.yaml": {
+      "sha256": "3089696a3fd9b3066efde12837999ef727e3df2ab4174be098f2b751357cb470",
+      "executable": false
+    },
     "scripts/test-budget.mjs": {
       "sha256": "b9a588470f14282145286aa790a3af56385e1b1f098dd8c72b7a0dbfa5d4d33b",
       "executable": false
@@ -1760,7 +1772,7 @@
       "executable": false
     },
     "scripts/verify-oncall.mjs": {
-      "sha256": "9af844b921f78619deb98b117c2f5a2889dc9c593cde7fc2229d695f863c9fd8",
+      "sha256": "4bca96b6cbb87b12b061bd5c1a873e05b162595f5041568199a4b228a2f93c35",
       "executable": false
     },
     "scripts/verify-plan.mjs": {
@@ -1780,7 +1792,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "b29af58b427497e58597c9dd84e2a4ceec65a1b7f9b7b6a3820135ff70d30220",
+      "sha256": "b6caed4a3e81f68fd2257847c9a07bd500038b38a7bf8d695a7427d02ad6610c",
       "executable": false
     },
     "src/agent-door/alert-tools.ts": {
