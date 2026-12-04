@@ -207,7 +207,8 @@ export async function localWorker(bindings = {}, {persistTo,clock=false,fetchSou
  if(ledger)await writeFile(ledger,'',{mode:0o600});
  const origin=`http://127.0.0.1:${port}`,secret=()=>randomBytes(32).toString('hex')
  const vars={AUTH_LOCAL:'true',AUTH_ORIGIN:origin,OWNER_EMAIL:'owner@example.test',SESSION_SECRET:secret(),SETUP_TOKEN:secret(),MAIL_FROM:'auth@localhost.test',RER_DEV_KEY:secret(),...bindings}
- await writeFile(join(dir,'local.env'),Object.entries(vars).map(([k,v])=>`${k}=${v}`).join('\n'),{mode:0o600})
+ const structuredVars=Object.fromEntries(Object.entries(bindings).filter(([,value])=>value!==null&&typeof value==='object'));
+ await writeFile(join(dir,'local.env'),Object.entries(vars).filter(([key])=>!Object.hasOwn(structuredVars,key)).map(([k,v])=>`${k}=${v}`).join('\n'),{mode:0o600})
  const cli='node_modules/wrangler/bin/wrangler.js',env={...process.env,CI:'true',WRANGLER_SEND_METRICS:'false',CLOUDFLARE_INCLUDE_PROCESS_ENV:'false',CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV:'true'}
  const statements=command=>fixtureDatabase(persist,command)
  const sql=command=>statements(command)[0]
@@ -215,12 +216,12 @@ export async function localWorker(bindings = {}, {persistTo,clock=false,fetchSou
  let config='dist/server/wrangler.json',clockFiles=[];
  // A hosted fixture terminates TLS at this local test edge and forwards its
  // canonical origin. Application host, Origin, cookie and authority checks still run.
- if(clock||fetchSource||workspaceSource||requestOrigin||d1PlacementMeta){
+ if(clock||fetchSource||workspaceSource||requestOrigin||d1PlacementMeta||Object.keys(structuredVars).length){
   const name='.test-clock-'+randomBytes(8).toString('hex'),wrapper=resolve('dist/server',name+'.js');
   config=resolve('dist/server',name+'.json');clockFiles=[wrapper,config];
   const built=JSON.parse(await readFile('dist/server/wrangler.json','utf8'));
   await writeFile(wrapper,workspaceFixture(built.main,{clock,fetchSource,workspaceSource,requestOrigin,d1PlacementMeta}));
-  await writeFile(config,JSON.stringify({...built,main:name+'.js'}));
+  await writeFile(config,JSON.stringify({...built,vars:{...built.vars,...structuredVars},main:name+'.js'}));
  }
  let worker,diagnostics,logLines=''
  let failureHandler

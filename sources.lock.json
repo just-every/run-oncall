@@ -7339,8 +7339,12 @@
       "sha256": "d40b7970ea06f79c49981443fdb3c7f387c5eb76ab5c144005d6309ee132af1a",
       "executable": false
     },
+    "tests/owner-mail-authority.mjs": {
+      "sha256": "7cd17cd7b748ed2869161140f03443f6af18d055b43a4cab1736ce37976843f4",
+      "executable": false
+    },
     "tests/owner-signin-mail.mjs": {
-      "sha256": "fd6d308626db873e2d75a72dbf9c436d5f9d079300d6ac4199bfd9d6eba012e5",
+      "sha256": "d287ddf952de6469498e9dcfca8cf1a55c260b85b0f0bd4ad2f321949f51f1d6",
       "executable": false
     },
     "tests/pagerduty-workspace.mjs": {
@@ -7424,7 +7428,7 @@
       "executable": false
     },
     "tests/worker.mjs": {
-      "sha256": "b7646b31490c9f3e93f9a57da2f33a4521f025b860d19c9c6256fa257a50b153",
+      "sha256": "2bd73a26851c4b710db887701096692ec7e095b32df63ae6c9ef9fdc26d629d5",
       "executable": false
     },
     "tsconfig.json": {

@@ -80,3 +80,6 @@ try {
 } finally {
  await w.close();
 }
+
+const {ownerMailAuthority} = await import('./owner-mail-authority.mjs');
+await ownerMailAuthority();
