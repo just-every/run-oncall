@@ -1,3 +1,4 @@
+import { nativeDrill } from './drills/receiver';
 import { installHeldKeys } from './api-keys';
 import { createApi } from './api-boundary';
 import { attributedNativeBearer } from './audit-principal';
@@ -22,6 +23,7 @@ export function installNativeIngress(api: ReturnType<typeof createApi>, deps: Pi
     )
       .bind(sourceId)
       .first<NativeSource>();
+    if (!source && sourceId.startsWith('intake:drill:')) return nativeDrill(c,deps,sourceId.slice('intake:drill:'.length));
     if (!source) return nativeRoutedIngress(c,deps);
     // The debit and final write still require this exact credential and scope.
     // Audit has already authenticated the same Request when it supplies a bearer.

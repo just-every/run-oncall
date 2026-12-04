@@ -998,6 +998,7 @@ async function staleCoordinationRevision(runtime){
 await resourceJourney();
 await resourceParity();
 await (await import('./oncall-agent-alerts.mjs')).alertReads();
+await (await import('./oncall-agent-drills.mjs')).drillJourney();
 await (await import('./oncall-agent-analytics.mjs')).analyticsReads();
 await (await import('./oncall-agent-triage.mjs')).triageReads();
 await agedReplayRetention();

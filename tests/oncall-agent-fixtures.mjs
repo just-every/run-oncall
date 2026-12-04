@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 // Each policy round obtains its own native client and retained API operations.
 // All preparation uses the ordinary owner and scoped service-account doors.
@@ -36,7 +36,7 @@ export default async function prepare({ phase, request, origin, cookie }) {
   }, { bearer: sourceKey, status: 201 });
   if (phase === 'initial') return { clients };
 
-  const values = { manualPage: { operationId: randomUUID() } };
+  const values = { drill: { verifier: createHash('sha256').update(randomBytes(32).toString('hex')).digest('hex') }, manualPage: { operationId: randomUUID() } };
   const eraseClient = (await http('/api/automation/clients', { name: `Synthetic erasure client ${phase}`,
     key: `synthetic-oncall-erasure-client-${phase}-credential`, services: ['agent-service'], permissions: ['incidents:read'] }, { status: 201 })).body;
   values.eraseClient = { id: eraseClient.id, confirmation: 'erase ' + eraseClient.id };

@@ -212,6 +212,63 @@
       ]
     },
     {
+      "name": "oncall.drills.enable",
+      "scope": "drills:write",
+      "readOnly": false,
+      "classes": [
+        "access",
+        "live"
+      ],
+      "clauses": [
+        "OC-001",
+        "OC-065",
+        "OC-070"
+      ],
+      "sponsorEscalation": false
+    },
+    {
+      "name": "oncall.drills.inspect",
+      "scope": "drills:read",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "OC-001",
+        "OC-065",
+        "OC-070"
+      ]
+    },
+    {
+      "name": "oncall.drills.prepare",
+      "scope": "drills:write",
+      "readOnly": false,
+      "classes": [
+        "security"
+      ],
+      "clauses": [
+        "OC-001",
+        "OC-065",
+        "OC-070"
+      ],
+      "sponsorEscalation": false
+    },
+    {
+      "name": "oncall.drills.retire",
+      "scope": "drills:write",
+      "readOnly": false,
+      "classes": [
+        "access",
+        "destructive"
+      ],
+      "clauses": [
+        "OC-001",
+        "OC-065",
+        "OC-070"
+      ],
+      "sponsorEscalation": false
+    },
+    {
       "name": "oncall.endpoints.update",
       "scope": "endpoints:write",
       "readOnly": false,
@@ -740,6 +797,96 @@
         "kind": "service",
         "id": "agent-service"
       }
+    },
+    {
+      "id": "prepare-drill",
+      "tool": "oncall.drills.prepare",
+      "args": {
+        "source": "native:agent-monitor",
+        "service": "agent-service",
+        "credential_sha256": {
+          "$fixture": "drill",
+          "pointer": "/verifier"
+        }
+      },
+      "expect": [
+        {
+          "class": "security",
+          "facts": {
+            "setting": "isolated-intake-credential"
+          }
+        }
+      ]
+    },
+    {
+      "id": "inspect-drill",
+      "tool": "oncall.drills.inspect",
+      "args": {
+        "source": "native:agent-monitor",
+        "service": "agent-service",
+        "id": {
+          "$from": "prepare-drill",
+          "pointer": "/id"
+        }
+      },
+      "expect": [
+        {
+          "class": "sensitive"
+        }
+      ]
+    },
+    {
+      "id": "enable-drill",
+      "tool": "oncall.drills.enable",
+      "args": {
+        "source": "native:agent-monitor",
+        "service": "agent-service",
+        "id": {
+          "$from": "prepare-drill",
+          "pointer": "/id"
+        },
+        "digest": {
+          "$from": "inspect-drill",
+          "pointer": "/digest"
+        }
+      },
+      "expect": [
+        {
+          "class": "access",
+          "facts": {
+            "direction": "widens"
+          }
+        },
+        {
+          "class": "live",
+          "facts": {
+            "service": "agent-service"
+          }
+        }
+      ]
+    },
+    {
+      "id": "retire-drill",
+      "tool": "oncall.drills.retire",
+      "args": {
+        "source": "native:agent-monitor",
+        "service": "agent-service",
+        "id": {
+          "$from": "prepare-drill",
+          "pointer": "/id"
+        }
+      },
+      "expect": [
+        {
+          "class": "access",
+          "facts": {
+            "direction": "narrows"
+          }
+        },
+        {
+          "class": "destructive"
+        }
+      ]
     },
     {
       "id": "service-update",

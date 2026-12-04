@@ -73,7 +73,16 @@ async function adoption() {
   const roster = async () => JSON.stringify((await db.batch([db.prepare('SELECT * FROM bs_settings'),db.prepare('SELECT * FROM bs_team')])).map(result=>result.results));
   const heldRoster = await roster();
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name='bs_retired'").first()).n,0);
-  for (const name of ledger.filter(name=>name>=rosterMigration)) await apply(name);
+  const drillMigration='0176_isolated_intake_drills.sql';
+  for (const name of ledger.filter(name=>name>=rosterMigration && name<drillMigration)) await apply(name);
+  await db.prepare("INSERT INTO oc_intake_credentials(source,key_digest) VALUES('held-receiver','held-verifier')").run();
+  await db.prepare("INSERT INTO oc_alerts(id,ordinal,data) VALUES('held-live-alert',0,?)").bind(JSON.stringify({id:'held-live-alert',state:'active',suppressed:false})).run();
+  const heldPaging=async()=>JSON.stringify((await db.batch([db.prepare('SELECT * FROM oc_intake_credentials'),db.prepare('SELECT * FROM oc_alerts')])).map(r=>r.results));
+  const beforeDrill=await heldPaging();
+  for (const name of ledger.filter(name=>name>=drillMigration)) await apply(name);
+  assert.equal(await heldPaging(),beforeDrill);
+  assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM oc_intake_drills').first('n'),0);
+  console.log('PASS held intake credential and ordinary alert survive drill migration; no route enabled');
   assert.equal(await roster(),heldRoster,'The roster migration rewrites no held roster row');
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM bs_retired').first()).n,0,'bs_retired starts empty');
   assert.deepEqual((await db.prepare('SELECT decision_id,business FROM agent_door_relay ORDER BY sequence').all()).results,[{decision_id:'held-decision',business:'held-business'}],'Relay privacy migration removes only the cross-Business membership');

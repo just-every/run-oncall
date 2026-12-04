@@ -495,6 +495,12 @@
       "name": "0175_owner_mailboxes.sql",
       "sha256": "5f3c2150c47fe1388a4682a4ad690d4849e86efcaad50e06415558ed3e4da3f9",
       "sql": "-- A verified mailbox belongs to this installation's original active owner.\n-- Existing installations record proof on the next verified sign-in.\nCREATE TABLE oa_owner_mailboxes (\n operator_id TEXT PRIMARY KEY REFERENCES oa_operators(id) ON DELETE CASCADE,\n operator_version INTEGER NOT NULL,\n email TEXT NOT NULL\n);\nCREATE TRIGGER oa_owner_mailbox_address_changed AFTER UPDATE OF email ON oa_operators\n WHEN NEW.email<>OLD.email\n BEGIN DELETE FROM oa_owner_mailboxes WHERE operator_id=NEW.id; END;\nCREATE VIEW oa_mail_proof_owner AS\n SELECT o.id,o.version,o.email FROM oa_bootstrap b JOIN oa_operators o ON o.id=b.claim_id\n WHERE o.role='owner' AND o.status='active';\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0176_isolated_intake_drills.sql",
+      "sha256": "b2db51869a33a76724a60dbf9874e1c48f7ac4ccf95e7459cefcfd1f3d1a8673",
+      "sql": "-- Installation-local receiver bindings. Each route owns at most one suppressed\n-- alert. The paging scheduler has no input from this table.\nCREATE TABLE oc_intake_drills (\n  id TEXT PRIMARY KEY,\n  source TEXT NOT NULL,\n  service TEXT NOT NULL,\n  tenant TEXT NOT NULL,\n  sponsor TEXT NOT NULL,\n  agent TEXT NOT NULL,\n  consent TEXT NOT NULL,\n  policy_revision INTEGER,\n  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),\n  alert TEXT UNIQUE,\n  opened TEXT,\n  recovered TEXT,\n  severity TEXT,\n  CHECK ((alert IS NULL) = (opened IS NULL)),\n  CHECK (recovered IS NULL OR opened IS NOT NULL)\n);\n\n-- Use the existing unique intake credential ledger. Its triggers already\n-- exclude incumbent aliases. The reserved source ID cannot name a routed key.\nCREATE TRIGGER oc_drill_retirement AFTER DELETE ON oc_intake_drills\nBEGIN\n  DELETE FROM oc_intake_credentials WHERE source='drill:'||OLD.id;\n  DELETE FROM oc_key_rate_usage WHERE key_id='drill:'||OLD.id;\n  DELETE FROM oc_key_rate_notified WHERE key_id='drill:'||OLD.id;\nEND;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
