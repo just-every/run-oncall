@@ -322,6 +322,8 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
   } else {
    fail('Choose an incident, native integration, API client or endpoint',400)
   }
+  if(kind==='member')eraseCredential('oc_intake_drills','sponsor',[id])
+  if(kind==='intake'||kind==='native')eraseCredential('oc_intake_drills','source',[kind+':'+id])
   if(actor.agent){
    const agent=JSON.parse(JSON.stringify(actor.agent)) as NonNullable<Member['agent']>
    state.audit.push({id:crypto.randomUUID(),at:new Date().toISOString(),actor:agent.agent.id,kind:kind+'.erase',text:'Erased native '+kind,metadata:{agent}})

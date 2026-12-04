@@ -19,12 +19,16 @@ export async function rejectIntake(c:any,deps:IntakeDependencies,state:State,sou
   auditOutcome(c.env.DB,'refused');
   try { await deps.save(c.env.DB,state,state.revision,{sql:'1=1',values:[]}); } finally { auditOutcome(c.env.DB); }
 }
-export async function intakeCredential(c:any,deps:IntakeDependencies,key:unknown,provider:string,sourceId?:string) {
-  const state=await deps.load(c.env.DB),known=sourceId?state.intakeSources?.find(s=>s.id===sourceId):undefined;
+export async function lookupIntakeCredential(db:D1Database,key:unknown) {
   let digest='';
   if(typeof key==='string'&&key.length>0&&key.length<=200)digest=await intakeHash(key);
-  const row=digest?await c.env.DB.prepare('SELECT source,key_digest FROM oc_intake_credentials WHERE key_digest=? UNION ALL SELECT source,key_digest FROM oc_incumbent_credentials WHERE key_digest=?').bind(digest,digest).first():null;
-  const source=state.intakeSources?.find(s=>s.id===row?.source);
+  const row=digest?await db.prepare('SELECT source,key_digest FROM oc_intake_credentials WHERE key_digest=? UNION ALL SELECT source,key_digest FROM oc_incumbent_credentials WHERE key_digest=?').bind(digest,digest).first<{source:string;key_digest:string}>():null;
+  return {row,digest};
+}
+export async function intakeCredential(c:any,deps:IntakeDependencies,key:unknown,provider:string,sourceId?:string,verified?:Awaited<ReturnType<typeof lookupIntakeCredential>>) {
+  const state=await deps.load(c.env.DB),known=sourceId?state.intakeSources?.find(s=>s.id===sourceId):undefined;
+ const {row,digest}=verified??await lookupIntakeCredential(c.env.DB,key);
+ const source=state.intakeSources?.find(s=>s.id===row?.source);
   if(source)auditIdentity(c.env.DB,{actor:{kind:'intake-source',id:source.id},source:{kind:'intake-source',id:source.id}});
   if(!source||!source.active||source.provider!==provider||sourceId!==undefined&&source.id!==sourceId) {
     await rejectIntake(c,deps,state,known??source,provider,'Invalid, revoked or wrong-provider credential');

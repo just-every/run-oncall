@@ -1,3 +1,4 @@
+import {pagerDutyDrill} from '../drills/receiver';
 import {installSnsIntake} from './sns';
 import {rateFaultBody} from '../intake-rate/fault';
 import {beginRate,saveRate,admittedCount} from '../intake-rate/admission';
@@ -7,7 +8,7 @@ import { receiveCompatible } from './lifecycle';
 import type { CompatibleProvider } from './provider-types';
 import { routingInput } from '../routing/input';
 import { readIntakeRequest } from '../monitoring/request.ts';
-import { intakeCredential, credentialGuard, type IntakeDependencies } from '../monitoring/credentials.ts';
+import { lookupIntakeCredential,intakeCredential, credentialGuard, type IntakeDependencies } from '../monitoring/credentials.ts';
 import { incompleteEvidence, retainIncomplete } from '../monitoring/incomplete.ts';
 import { monitoringSanitizer } from '../monitoring/sanitize.ts';
 
@@ -17,7 +18,10 @@ export function installCompatibleIntake(api:any,deps:IntakeDependencies) {
   async function receive(c:any,provider:CompatibleProvider) {
     const request=await readIntakeRequest(c.req.raw,512*1024),payload=validObject(request.payload)?request.payload as Record<string,unknown>:{};
     const key=provider==='pagerduty-v2'?payload.routing_key:provider==='pagerduty-v1'?payload.service_key:provider==='opsgenie'?(c.req.header('authorization')??'').replace(/^GenieKey /,''):c.req.param('endpointKey');
-    const configured=await intakeCredential(c,deps,key,provider.startsWith('pagerduty')?'pagerduty':provider);
+    const verified=await lookupIntakeCredential(c.env.DB,key);
+    if(provider==='pagerduty-v2' && verified.row?.source.startsWith('drill:') && typeof key==='string')
+      return pagerDutyDrill(c,deps,verified.row.source.slice(6),verified.digest,key,payload,request.incomplete);
+    const configured=await intakeCredential(c,deps,key,provider.startsWith('pagerduty')?'pagerduty':provider,undefined,verified);
     const {state,source,digest}=configured,revision=state.revision;
     const rate=await beginRate(c,deps,state,{id:"intake:"+source.id,name:source.name,owner:source.routing?.owner??source.createdBy},credentialGuard(source,digest)),before=structuredClone(state);
     const action=provider==='opsgenie'&&c.req.param('action')?({close:'recover',acknowledge:'acknowledge',notes:'note'} as const)[c.req.param('action') as 'close'|'acknowledge'|'notes']:undefined;

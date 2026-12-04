@@ -17,6 +17,17 @@ Open Agents (`/agents`) to inspect decisions, pending approvals, reviews and Pau
 
 The MCP endpoint is `/mcp`. Discovery and protected-resource metadata describe the current registry. Both supported protocol versions expose the same tools: `2026-07-28` and `2025-11-25`. Tools and scoped resource reads expose the coordination journey. This installation declares tools, resources, policy, pause, audit and idempotency. Specialist prompts, retained event listing and subscriptions remain undeclared and refuse with `capability_not_declared`. Native authorization, short-lived owner-bound tokens, approval and consent checks remain mandatory. Existing `/api/v1` clients use the same policy admission and retain their native service and action scopes, operation keys and ETags.
 
+## Run a no-delivery intake drill
+
+Use the Business agent's own bearer at `/mcp`. The Business sponsor must be the linked installation owner or an active, linked Business administrator who is also a current Oncall administrator. Grant `drills:read` for inspection and `drills:write` for the route lifecycle. Each operation follows signed company policy, consent and Pause. Inspection reads sensitive policy. Preparation registers a security credential. Enablement widens sender access and changes the running receiver. Retirement narrows access and deletes the route and its alert. Native service accounts retain their existing permissions.
+
+1. With `integrations:read`, call `oncall.integrations.read` to find the source ID. A manager who already has the source ID can skip discovery. Call `oncall.drills.inspect` with that `source` and one authorized `service`. The ordinary policy shows the current intake scope, ordered rules and catch-all, service coordination rules, on-call recipients, enabled rule delays and channels, acknowledgment timeout and recovery policy. Inspect each relevant service when a routed key covers several. These are configuration reads. They do not contact a relay.
+2. Call `oncall.drills.prepare` with the same fields, `credential_sha256` and a fresh `idempotency_key`. The sender generates a fresh 32-byte random secret encoded as lowercase hex, keeps it privately, and supplies the lowercase SHA-256 hex digest of that **encoded string** to the manager. Only the digest goes through MCP. Save the returned `id`. The route starts disabled. Inspect again with `source`, `service` and `id`. Check the **drill** policy, exact endpoint, key, disabled state and empty alert. Every match is suppressed, unmatched or incomplete input is rejected, recipients are empty, reminders and recovery are silent and automatic declaration is disabled.
+3. Call `oncall.drills.enable` with those three fields, the inspection's `digest` and a fresh operation key (`idempotency_key`). On conflict, inspect and review again. Inspect to confirm both `route.enabled` and `route.admitting`. A new company policy revision suspends admission until the manager inspects and enables under that revision.
+4. Point the synthetic sender at the exact returned `route.endpoint` using the sender’s dedicated drill credential. For native service or routed intake, send a normal native signal with `source` set to `intake:drill:<id>`, `key` and `generation` both set to the route ID, and the selected service ID and environment. Authenticate with the drill secret as a bearer. If the parent requires HMAC, also sign the body with its current signing key. Send `intent: "trigger"`, then `"recover"`. For PagerDuty Events v2 use the drill secret as the routing credential on the existing `/v2/enqueue` endpoint with `dedup_key` equal to the route ID, then send `trigger` and `resolve` to the drill endpoint. Configure only this sender’s drill events. The receiver has its own request allowance and accepts one alert lifecycle. The dedicated credential selects the isolated route. The ordinary PagerDuty credential still selects ordinary paging, even when a sender supplies a drill ID. The Business pairing, policy, sponsor and source credential must still be active at admission.
+5. Inspect after each admission. The route holds one alert with a stable ID, opening severity and time, suppression, and recovery time. Check the observed `route.paging.queuedRuns` and `deliveryRecords` counts. Both must be zero. Repeated triggers reuse the alert. Recovery is terminal. The isolated receiver retains lifecycle fields only. The ordinary incident, triage, reminder and delivery queues read separate records.
+6. Call `oncall.drills.retire` with the route ID, source, service and a fresh `idempotency_key`. Check the `retired` receipt, then inspect the ID again for `not_found`. The receiver refuses late events. Only the same tenant, sponsoring member and agent with the current grant can remove that route and its alert. Each installation can hold 256 prepared or enabled routes. The parent credential and ordinary routing stay in service. Decision audit and replay custody follow their existing retention rules.
+
 ## Read alerts
 
 Use `oncall.alerts.list` with the existing `incidents:read` permission. Optional `service`, `state` (`active` or `recovered`) and `urgency` (`high` or `low`) filters narrow the current service grants. Each page accepts `limit` from 1 to 100, defaulting to 50. Follow `data.nextCursor` with the same filters and credential; no cursor means the final page. Alerts are ordered by ID, and their observations by acceptance time then ID. A cursor whose anchor is no longer visible is refused.
@@ -101,6 +112,15 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 | Tool | Scope | Possible risk classes | Computed class checks |
 | --- | --- | --- | --- |
 | `oncall.coordination.read` | `workspace:read` | `standard` | `standard`: `tests/agent-door.mjs` (`declare-state`, `second-declare-state`, `access-state`, `access-narrow-state`, `erase-state`, `erase-client-state`) |
+
+### Drills
+
+| Tool | Scope | Possible risk classes | Computed class checks |
+| --- | --- | --- | --- |
+| `oncall.drills.enable` | `drills:write` | `access`, `live` | `access`: `tests/agent-door.mjs` (`enable-drill`); `live`: `tests/agent-door.mjs` (`enable-drill`) |
+| `oncall.drills.inspect` | `drills:read` | `sensitive` | `sensitive`: `tests/agent-door.mjs` (`inspect-drill`) |
+| `oncall.drills.prepare` | `drills:write` | `security` | `security`: `tests/agent-door.mjs` (`prepare-drill`) |
+| `oncall.drills.retire` | `drills:write` | `access`, `destructive` | `access`: `tests/agent-door.mjs` (`retire-drill`); `destructive`: `tests/agent-door.mjs` (`retire-drill`) |
 
 ### Endpoints
 

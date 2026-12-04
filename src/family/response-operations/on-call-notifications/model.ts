@@ -76,17 +76,21 @@ const assignedText = (run:OnCallRun,name:string|null,legacy=false) => name
   ? `Assigned the selected responder for escalation policy ${run.policy.service} revision ${run.policy.revision} (rota ${run.policy.scheduleId}) at ${run.startedAt}; notifications recorded${legacy?' only; no sender, paging OFF':''}.`
   : `No one on call for escalation policy ${run.policy.service} revision ${run.policy.revision} (rota ${run.policy.scheduleId}) at ${run.startedAt}; left unassigned, operator action required${legacy?'; paging OFF':''}.`;
 
-function assignRotaPrimary(state:State,alert:Alert,first:Event,schedules:Schedule[]) {
-  if(alert.owner!==null||alert.coordination||first.decision.policy!==null||first.decision.action!=='unmatched')return;
-  const at = Date.parse(first.acceptedAt);
+export function unmatchedRotaPrimary(state:State, service:string, schedules:Schedule[], at:number) {
   let staffed: {schedule:Schedule;primary:string}|undefined;
   for(const schedule of schedules) {
-    if(!scheduleServices(schedule).includes(first.service))continue;
+    if(!scheduleServices(schedule).includes(service))continue;
     const primary = coverage(schedule,state.members,at).primary;
     if(primary===null)continue;
     if(staffed&&staffed.primary!==primary)return;
     staffed??={schedule,primary};
   }
+  return staffed;
+}
+
+function assignRotaPrimary(state:State,alert:Alert,first:Event,schedules:Schedule[]) {
+  if(alert.owner!==null||alert.coordination||first.decision.policy!==null||first.decision.action!=='unmatched')return;
+  const staffed=unmatchedRotaPrimary(state,first.service,schedules,Date.parse(first.acceptedAt));
   if(!staffed)return;
 
   const {schedule,primary} = staffed;
