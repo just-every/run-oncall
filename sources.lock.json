@@ -439,18 +439,6 @@
       "sha256": "aa5b07fb692b237796becba61cd354304524ac29d6a799d5c256a33cfd40eb72",
       "executable": false
     },
-    "evidence/pagerduty-synthetic-erasure-receipt.json": {
-      "sha256": "de114ca006cf3c529f412582fb01b3d4717432e0ddce2f05da18e4fcefe35c98",
-      "executable": false
-    },
-    "evidence/pagerduty-synthetic-receipt.json": {
-      "sha256": "ffa561c27da7e9cdea99eb3a6aa4115299865a278d10f0a263307d0601d2b99e",
-      "executable": false
-    },
-    "evidence/pagerduty-synthetic-report.json": {
-      "sha256": "d7b6a0cde1e01c67aebb6a06dcea31eb5ae7ad641b7fa2ba6076eb66c48cb2ca",
-      "executable": false
-    },
     "HANDOFF-STAGE.md": {
       "sha256": "a6f3caf18b19e3092707f699b36ff898a6a3959129b754c6805b35b47606b30d",
       "executable": false
