@@ -94,6 +94,7 @@ export async function mailOffJourney() {
   // Exercise the released rer signin handler against the actual native auth D1.
   // Only the provider edge is replaced; receipt and target checks remain real.
   const accountId='a'.repeat(32),worker='synthetic-oncall-recorded-app',versionId=randomUUID(),deploymentId=randomUUID(),etag='synthetic-oncall-etag'
+  const authDatabase={type:'d1',name:'DB',id:'synthetic-oncall-auth'}
   let replaced=false,writes=0
   const providerFetch=async(input,init={})=>{
    const url=new URL(input),path=url.pathname,body=init.body?JSON.parse(init.body):null
@@ -105,9 +106,9 @@ export async function mailOffJourney() {
     result=[{success:true,results:runtime.sql(body.sql)}]
    } else {
     assert.ok(path.includes('/workers/scripts/'+worker+'/'),'only the recorded app Worker may be read')
-    if(path.endsWith('/settings'))result={bindings:[]}
+    if(path.endsWith('/settings'))result={bindings:[authDatabase]}
     else if(path.endsWith('/deployments'))result={deployments:[{id:deploymentId,versions:[{version_id:versionId,percentage:100}]}]}
-    else if(path.endsWith('/versions/'+versionId))result={id:versionId,resources:{script:{etag:replaced?'synthetic-oncall-replaced':etag}}}
+    else if(path.endsWith('/versions/'+versionId))result={id:versionId,resources:{script:{etag:replaced?'synthetic-oncall-replaced':etag},bindings:[authDatabase]}}
     else throw Error('Unexpected provider request')
    }
    return Response.json({success:true,errors:[],messages:[],result})
@@ -115,7 +116,7 @@ export async function mailOffJourney() {
   await mkdir(join(directory,'.rer/deploy'),{recursive:true})
   await writeFile(join(directory,'deploy.json'),JSON.stringify(declaration,null,2)+'\n')
   const state={version:1,kind:'rer-deploy-owner-state',accountId,project:declaration.project,environment:'production',worker,
-   owned:{worker:{status:'created'},d1:{auth:{status:'created',id:'synthetic-oncall-auth'}},r2:{},kv:{},queues:{}},
+   owned:{worker:{status:'created'},d1:{DB:{status:'created',id:authDatabase.id}},r2:{},kv:{},queues:{}},
    receipt:{origin,provider:{versionId,deploymentId,etag}}}
   const record=join(directory,'.rer/deploy/production.json')
   const save=()=>writeFile(record,JSON.stringify(state,null,2)+'\n',{mode:0o600})
