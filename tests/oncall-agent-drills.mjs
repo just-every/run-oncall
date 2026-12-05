@@ -87,6 +87,7 @@ export async function drillJourney() {
     assert.equal(fresh.route.alert,null)
     assert.ok(fresh.policyRevision>reviewed.policyRevision)
     assert.notEqual(fresh.digest,reviewed.digest)
+    await refused(call('acknowledge',args),'drill_not_enabled')
     assert.equal((await success('enable',{...args,digest:fresh.digest})).state,'enabled')
     assert.equal((await success('inspect',args)).route.admitting,true)
     assert.equal((await call('inspect',args,{business:'foreign-business'})).status,401)
@@ -105,14 +106,22 @@ export async function drillJourney() {
     const opened=(await success('inspect',args)).route.alert
     assert.deepEqual((await success('inspect',args)).route.paging,{queuedRuns:0,deliveryRecords:0})
     assert.equal(opened.state,'active');assert.equal(opened.suppressed,true)
+    assert.equal((await success('inspect',args)).route.acknowledgedAt,null)
+    await refused(call('acknowledge',args,other),'not_found')
+    assert.equal((await success('acknowledge',args)).state,'acknowledged')
+    const acknowledged=(await success('inspect',args)).route
+    assert.ok(acknowledged.acknowledgedAt>=opened.openedAt,'the drill records the manager acknowledgment after the alert opened')
+    assert.deepEqual([acknowledged.alert.id,acknowledged.alert.state,acknowledged.paging],[opened.id,'active',{queuedRuns:0,deliveryRecords:0}])
+    assert.equal((await success('acknowledge',args)).state,'acknowledged')
+    assert.equal((await success('inspect',args)).route.acknowledgedAt,acknowledged.acknowledgedAt,'a repeated acknowledgment keeps the first time')
     assert.equal((await send(endpoint,id)).status,202)
     await cron(stamp+60000)
     assert.equal(edge.length,0)
     assert.equal((await send(endpoint,id,'resolve')).status,202)
     assert.equal((await send(endpoint,id)).status,202)
     await cron(stamp+120000)
-    const recovered=(await success('inspect',args)).route.alert
-    assert.deepEqual([recovered.id,recovered.state],[opened.id,'recovered'])
+    const recoveredRoute=(await success('inspect',args)).route, recovered=recoveredRoute.alert
+    assert.deepEqual([recovered.id,recovered.state,recoveredRoute.acknowledgedAt],[opened.id,'recovered',acknowledged.acknowledgedAt])
     assert.equal(edge.length,0)
     const state=await json('/api/state')
     for (const family of ['services','policies','intakeSources','events','alerts','incidents','apiOutbox'])
@@ -164,6 +173,6 @@ export async function drillJourney() {
     await cron(stamp+182000)
     assert.deepEqual(edge.map(e=>e.url),[mail,sms])
     console.log('PASS native single-service and signed routed drills: exact scope, separate sender authentication, recovery, revoked-source retirement, late input refused')
-    console.log('PASS isolated PagerDuty drill: scoped Business MCP, reviewed fallback, denied mutations, suppressed trigger/reminder/recovery, retirement; 2 ordinary recorder pages, 0 drill pages')
+    console.log('PASS isolated PagerDuty drill: scoped Business MCP, reviewed fallback, denied mutations, suppressed trigger/acknowledgment/reminder/recovery, retirement; 2 ordinary recorder pages, 0 drill pages')
   } finally {await w.close()}
 }

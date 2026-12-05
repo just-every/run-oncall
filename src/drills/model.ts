@@ -4,6 +4,7 @@ import type { RateAdmission } from '../intake-rate/admission'
 export type Drill = {
   id: string; source: string; service: string; tenant: string; sponsor: string; agent: string
   enabled: number; alert: string | null; opened: string | null; recovered: string | null; severity: string | null
+  acknowledged: string | null
 }
 export const drillPolicy = {
   action: 'suppress', fallback: 'reject', recipients: [], escalation: 'none',
@@ -38,6 +39,7 @@ export async function drillView(db: D1Database, row: Drill, endpoint: string) {
   const admitting=!!await db.prepare('SELECT 1 WHERE '+drillAdmission).bind(row.id,Date.now()).first()
   return {admitting,id: row.id, source: row.source, service: row.service, enabled: Boolean(row.enabled),
     endpoint: endpoint === '/v2/enqueue' ? endpoint : '/api/ingress/intake:drill:'+row.id, key: row.id, policy: drillPolicy, paging,
+    acknowledgedAt: row.acknowledged,
     alert: row.alert && {id: row.alert, suppressed: true, state: row.recovered ? 'recovered' : 'active',
       severity: row.severity, openedAt: row.opened, recoveredAt: row.recovered}}
 }

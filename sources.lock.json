@@ -6,7 +6,7 @@
   "toolchain": {
     "id": "runeditrun/edition-authoring",
     "version": "1.1.0",
-    "sha256": "cff8799694e7f910e548629e94a14af12f2cdf4eeb2a94e6d946d28c5a0c4137"
+    "sha256": "51457b17637deadbaecbf3b8bad8363ddf99f73776968c64efc39d93c7e62bc9"
   },
   "components": [
     {
@@ -152,7 +152,7 @@
       "executable": false
     },
     "agent-surface.json": {
-      "sha256": "2b84ff3cf76e1ce395400b0a69aea3753bf89331a9e290878cc138feee287666",
+      "sha256": "b2412616696b9d505b7f0a8013066593878e3ce3222520b4a2ba992e22c9a08e",
       "executable": false
     },
     "AGENTS.md": {
@@ -196,7 +196,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "d0cb14c469975d9aa491d855cde81c213605619f8a3ecfe787f65cee41698a49",
+      "sha256": "e70e3cd5e5d6ea5d4adfe3636ec2f6161b220431f04ea2e631b1118e0513dec0",
       "executable": false
     },
     "docs/audit.md": {
@@ -456,7 +456,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "b7504751053060fe32d9429d0baaf1b6a01f70189f931d72b6dee525b644a74b",
+      "sha256": "5f3e08e6eab29974005911d9417750780d1077ec159699d1659db4ae35d15043",
       "executable": false
     },
     "migrations/core/0001_initial.sql": {
@@ -783,6 +783,10 @@
       "sha256": "06c952e8b55cfed24e12ed1bb8f6652e5544dec0c4bc2175ddaa87a94dc68f8f",
       "executable": false
     },
+    "migrations/core/0178_drill_acknowledgements.sql": {
+      "sha256": "72ef4c13af0daaa798c7b16a07ecaa8474a2e6b2204de9d625f5ba99023a248f",
+      "executable": false
+    },
     "MOVE-IN.md": {
       "sha256": "d4e45cf62db07781bbf15781ce91e1fc24268b627528d225ef1596bf61a6215c",
       "executable": false
@@ -900,7 +904,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "f1e76356c5ac7595698ca880f8091869cf348450f3196aee1413130c81544f97",
+      "sha256": "92651d185bdd0082075bb1b1b9030be183714d11109ff417b4c7525d87427a00",
       "executable": false
     },
     "RELEASE.md": {
@@ -1816,7 +1820,7 @@
       "executable": false
     },
     "src/agent-door/drill-tools.ts": {
-      "sha256": "cb8d511ef5ec42f2c5621b2f8a6083f9afaa55be25f0d14b44b6204847d9152a",
+      "sha256": "7a7bd48cc917a6d3c54e9d9aefacf42c75352eb48d690f834e3a91e8506eaae7",
       "executable": false
     },
     "src/agent-door/erasure-classes.ts": {
@@ -2492,7 +2496,7 @@
       "executable": false
     },
     "src/drills/model.ts": {
-      "sha256": "de2f84ad79885cffdf0044e46b9215a1fe350b551ff621a69f5e39354df727fe",
+      "sha256": "ce42f9cf3ede002e11cd274196d564946c5d2d766483ba10650f183f1b955ff5",
       "executable": false
     },
     "src/drills/policy.ts": {
@@ -7244,7 +7248,7 @@
       "executable": false
     },
     "tests/oncall-agent-drills.mjs": {
-      "sha256": "87b515fb36106baf90c0e480291d7087521c99f911eed0b1bc56f93efe3b8924",
+      "sha256": "6de1961c0c14eec52f866f5d350791c67588811646274923c993a589cf112210",
       "executable": false
     },
     "tests/oncall-agent-endpoint-parity.mjs": {

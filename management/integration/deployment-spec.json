@@ -507,6 +507,12 @@
       "name": "0177_local_mail_authority.sql",
       "sha256": "06c952e8b55cfed24e12ed1bb8f6652e5544dec0c4bc2175ddaa87a94dc68f8f",
       "sql": "-- Installation-local proof of the current owner mailbox. Never backfill\n-- this table from a consumed claim or grant ledger. Apply after owner-mailboxes.\nCREATE TABLE IF NOT EXISTS oa_local_mail_authority (\n operator_id TEXT PRIMARY KEY REFERENCES oa_owner_mailboxes(operator_id) ON DELETE CASCADE,\n operator_version INTEGER NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0178_drill_acknowledgements.sql",
+      "sha256": "72ef4c13af0daaa798c7b16a07ecaa8474a2e6b2204de9d625f5ba99023a248f",
+      "sql": "-- The manager's acknowledgment of its own enabled drill route. Local to the\n-- drill row: no incident, page, reminder or notification reads this column.\nALTER TABLE oc_intake_drills ADD COLUMN acknowledged TEXT;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

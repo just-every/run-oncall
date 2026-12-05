@@ -6,7 +6,8 @@
   "extensionPointChanges": [],
   "migrations": [
     "0176_isolated_intake_drills.sql",
-    "0177_local_mail_authority.sql"
+    "0177_local_mail_authority.sql",
+    "0178_drill_acknowledgements.sql"
   ],
   "breaking": false,
   "agentUpdateInstructions": "Save a D1 restore point and apply migrations/core/0176_isolated_intake_drills.sql before deploying v0.5.59. To put back, retire prepared or enabled drills with the same tenant, sponsor and agent, confirm late intake is refused, then redeploy signed v0.5.58 on the same D1. Retain migration 0176 and its tables.",

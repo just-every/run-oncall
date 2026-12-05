@@ -212,6 +212,19 @@
       ]
     },
     {
+      "name": "oncall.drills.acknowledge",
+      "scope": "drills:write",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "OC-001",
+        "OC-065",
+        "OC-070"
+      ]
+    },
+    {
       "name": "oncall.drills.enable",
       "scope": "drills:write",
       "readOnly": false,
@@ -864,6 +877,23 @@
           "facts": {
             "service": "agent-service"
           }
+        }
+      ]
+    },
+    {
+      "id": "acknowledge-drill",
+      "tool": "oncall.drills.acknowledge",
+      "args": {
+        "source": "native:agent-monitor",
+        "service": "agent-service",
+        "id": {
+          "$from": "prepare-drill",
+          "pointer": "/id"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
         }
       ]
     },

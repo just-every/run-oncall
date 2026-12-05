@@ -58,11 +58,13 @@ export function drillTools(env: Bindings): ToolDefinition[] {
     prepare:'Create a disabled, single-service drill route for this sender',
     enable:'Enable the inspected no-delivery route using its current digest',
     retire:'Remove your drill route and its suppressed alert',
+    acknowledge:'Record your acknowledgment of your enabled drill; nobody is paged or notified',
   }
   const writes = Object.entries(effects).map(([action,title]): ToolDefinition=>{
     const risks=(service:string):ClassAndFacts[]=>{
       if(action==='prepare') return [{class:'security',facts:{measure:1,setting:'isolated-intake-credential'}}]
       if(action==='enable') return [{class:'access',facts:{measure:1,direction:'widens'}},{class:'live',facts:{measure:1,service}}]
+      if(action==='acknowledge') return [{class:'standard',facts:{measure:1}}]
       return [{class:'access',facts:{measure:1,direction:'narrows'}},{class:'destructive',facts:{measure:1}}]
     }
     return {
@@ -74,7 +76,7 @@ export function drillTools(env: Bindings): ToolDefinition[] {
       classify:async(args,ctx,completed)=>{
         const {access,row}=await authority(args,ctx,'drills:write')
         if (action!=='prepare' && !row && !completed) throw new ToolRefusal('not_found')
-        if (action!=='retire') await intakePolicy(env,access,String(args.source),String(args.service))
+        if (action==='prepare' || action==='enable') await intakePolicy(env,access,String(args.source),String(args.service))
         return risks(String(args.service))
       },
       authority:async(args,ctx)=>{
@@ -106,9 +108,10 @@ export function drillTools(env: Bindings): ToolDefinition[] {
             const view=await policyView(args,access,row)
             if (view.digest!==args.digest) throw new ToolRefusal('revision_conflict')
           }
-          sql=(action==='enable'?"UPDATE oc_intake_drills SET enabled=1,consent=?,policy_revision=(SELECT json_extract(envelope,'$.revision') FROM agent_door_state WHERE id=1)":'DELETE FROM oc_intake_drills')+
-            ' WHERE id=? AND source=? AND service=? AND tenant=? AND sponsor=? AND agent=?'
-          params=[...(action==='enable'?[ctx.consent??null]:[]),id,source,service,tenant,ctx.person.id,ctx.agent.id]
+          if (action==='acknowledge' && !row.enabled) throw new ToolRefusal('drill_not_enabled','Enable the drill route before acknowledging it')
+          sql=action==='acknowledge'?'UPDATE oc_intake_drills SET acknowledged=coalesce(acknowledged,?)':(action==='enable'?"UPDATE oc_intake_drills SET enabled=1,consent=?,policy_revision=(SELECT json_extract(envelope,'$.revision') FROM agent_door_state WHERE id=1)":'DELETE FROM oc_intake_drills')
+          sql+=' WHERE id=? AND source=? AND service=? AND tenant=? AND sponsor=? AND agent=?'+(action==='acknowledge'?' AND enabled=1':'')
+          params=[...(action==='enable'?[ctx.consent??null]:action==='acknowledge'?[new Date().toISOString()]:[]),id,source,service,tenant,ctx.person.id,ctx.agent.id]
         }
         nativeAudit(env,ctx,'drill.'+action,id)
         const write=env.DB.prepare(sql+' AND ('+guard.sql+') RETURNING id').bind(...params,...guard.values)
@@ -117,7 +120,7 @@ export function drillTools(env: Bindings): ToolDefinition[] {
           SELECT 'drill:'||id,? FROM oc_intake_drills WHERE id=?`).bind(String(args.credential_sha256),id))
         const [changed]=await env.DB.batch<{id:string}>(statements)
         if (changed.results[0]?.id!==id) throw new ToolRefusal('revision_conflict','Authority, capacity or configuration changed, or the credential is already in use')
-        return {result:{id,source,service,state:action==='prepare'?'disabled':action==='enable'?'enabled':'retired'}}
+        return {result:{id,source,service,state:action==='prepare'?'disabled':action==='enable'?'enabled':action==='acknowledge'?'acknowledged':'retired'}}
       },
     }
   })
