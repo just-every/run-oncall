@@ -152,7 +152,7 @@ export interface AuthOptions<R extends string = Role> {
   deferredEmailSignIn?: DeferredEmailSignIn;
   /** The runtime's fetch for provider discovery, JWKS and token calls (it must honour redirect: 'manual' and AbortSignal). */
   fetch?: typeof globalThis.fetch;
-  /** The Worker's waitUntil, so a hidden provider is re-checked after the page answers. */
+  /** The Worker's waitUntil for owner-only link delivery and background provider checks. */
   waitUntil?: (promise: Promise<unknown>) => void;
 }
 /** A person as the identity layer sees them through an accounts adapter. */
@@ -166,8 +166,8 @@ export interface AccountsAdapter<R extends string = Role> {
   findBinding(principal: { issuer: string; subject: string }): Promise<AccountPerson | null>;
   /** Never rebinds a principal bound to someone else; binds only proven emails or explicit associations; revokes earlier passwords. */
   bind(input: { issuer: string; subject: string; person: AccountPerson; associated: boolean }): Promise<boolean>;
-  issueSession(input: { person: AccountPerson; principal: Principal; method: 'oidc'; returnTo?: string; request: Request }): Promise<CompletedSession<R> | null>;
-  bindAndIssueSession?(input: { person: AccountPerson; principal: Principal; method: 'oidc'; returnTo?: string; request: Request }): Promise<CompletedSession<R> | null>;
+  issueSession(input: { person: AccountPerson; principal: Principal; method: 'oidc'; returnTo?: string; request: Request; verifiedOwnerEmail?: string }): Promise<CompletedSession<R> | null>;
+  bindAndIssueSession?(input: { person: AccountPerson; principal: Principal; method: 'oidc'; returnTo?: string; request: Request; verifiedOwnerEmail?: string }): Promise<CompletedSession<R> | null>;
   revokeSession(sessionId: string): Promise<void>;
   owner(): Promise<AccountPerson | null>;
   currentBoundSubject?(input: {personId:string;issuer:string}):Promise<string|null>;
@@ -192,6 +192,7 @@ export interface IdentityProviders {
   readonly callbackPaths?: Readonly<Record<string, string>>;
   begin(request: Request, id: string, input?: { returnTo?: string }): Promise<Response>;
   callback(request: Request, id: string): Promise<Response>;
+  registrationEnabled?(issuer: string): Promise<boolean>;
   list(): Promise<ProviderEntry[]>;
   relink(id: string): Promise<ProviderLink | null>;
   unlink(id: string): Promise<void>;
@@ -230,6 +231,7 @@ export interface OperatorAuth<R extends string = Role> {
   readonly accounts: AccountsAdapter<R>;
   bootstrap(request: Request, input: { token: string; displayName: string; returnTo?: string }): Promise<CompletedSession<R>>;
   /** requiredProvider names the provider the address's domain must use, whoever asks. */
+  requestOwnerMagicLink?(request: Request, input: { email: string; returnTo?: string }): Promise<{ status: 'accepted'; requiredProvider?: string }>;
   requestMagicLink(request: Request, input: { email: string; returnTo?: string }): Promise<{ status: 'accepted'; requiredProvider?: string }>;
   previewLink(request: Request, token: string | null): Promise<LinkPreview | null>;
   confirmLink(request: Request, input: { token: string }): Promise<CompletedSession<R> | StepUpConfirmed>;
@@ -283,6 +285,12 @@ export type { NativeAccountsAdapter, NativeAuthOptions, NativePerson, NativeOper
 export type { NativeProofPersistence } from './identity/email-link/index.mjs';
 export function createOperatorAuth<R extends string>(options: import('./accounts/native.mjs').NativeAuthOptions<R>): import('./accounts/native.mjs').NativeOperatorAuth<R>;
 export function createOperatorAuth(options: AuthOptions): OperatorAuth;
+/** Append both local proof writes to an already verified, guarded native session transaction. */
+export function verifiedOwnerMailboxStatements<S>(db: { prepare(sql: string): { bind(...values: (string | number | null)[]): S } }, person: Pick<Operator, 'id' | 'version'>, verifiedOwnerEmail?: string): S[];
+/** Mount the packaged owner-mail route ahead of an edition's own auth dispatcher. */
+export function createOwnerMailProofHandler<Env>(optionsFor: (env: Env) =>
+  Pick<AuthOptions, 'db' | 'config' | 'mailSender'> & { mailProofDeployment: NonNullable<AuthOptions['mailProofDeployment']> }
+): (request: Request, env: Env) => Promise<Response | null>;
 export function createAuthHandler<R extends string>(auth: OperatorAuth<R>): (request: Request) => Promise<Response | null>;
 export { createSignInHandler } from './signin/index.mjs';
 export type { SignInPageOptions } from './signin/index.mjs';

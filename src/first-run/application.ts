@@ -18,13 +18,13 @@ async function afterClaim<T>(env: Bindings, proceed: () => Promise<T>) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, execution) {
     if (content && !claimed && request.method === 'POST' && ['/auth/bootstrap', '/auth/owner-claim'].includes(new URL(request.url).pathname)) {
-      const response = await worker.fetch(request, env);
+      const response = await worker.fetch(request, env, execution);
       // Make errors visible to the installer on the claim request itself.
       return response.status === 303 ? afterClaim(env, async () => response) : response;
     }
-    return afterClaim(env, () => worker.fetch(request, env));
+    return afterClaim(env, () => worker.fetch(request, env, execution));
   },
   scheduled: (event, env) => afterClaim(env, () => worker.scheduled(event, env)),
   receiveMail: (message, env) => afterClaim(env, () => worker.receiveMail(message, env)),

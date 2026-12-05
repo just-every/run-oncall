@@ -27,7 +27,7 @@ import { devAdmitted } from './dev-admission.mjs';
 import { oneClickAccounts } from './accounts/one-click.mjs';
 import { delegatedAdministration } from './accounts/delegated.mjs';
 import { ownerMailProof } from './mail-proof.mjs';
-import { demoEffectsEnabled } from '../demo/effects.mjs';
+import { verifiedLinkMailbox } from './accounts/owner-mailbox.mjs';
 
 export { STEP_UP_ACTIONS, STEP_UP_SECONDS } from './identity/email-link/index.mjs';
 export function createOperatorAuth(options) {
@@ -62,7 +62,7 @@ export function createOperatorAuth(options) {
       || !await rolePolicy({ actor: issuer, action: 'operators:invite', role: link.role })) return null;
     return { link, issuer };
   }
-  const email = createEmailLinkLifecycle({ config, clock, mailSender, clientIp, hash, hooks: { beforeMagicLink: hooks.beforeMagicLink }, afterConfirm: admission.afterConfirm,
+  const email = createEmailLinkLifecycle({ config, clock, waitUntil, mailSender, clientIp, hash, hooks: { beforeMagicLink: hooks.beforeMagicLink }, afterConfirm: admission.afterConfirm,
     deferred: deferredEmailSignIn && {
       issue: input => deferredEmailSignIn.issue(input),
       revoke: digest => deferredEmailSignIn.revoke(digest),
@@ -75,7 +75,7 @@ export function createOperatorAuth(options) {
     },
     persistence: {
       authenticate, requiredProvider: value => accounts.requiredProvider(value),
-      limits: (...args) => store.limits(...args), byEmail: value => store.byEmail(value), token: value => store.token(value),
+      limits: (...args) => store.limits(...args), owner: () => accounts.owner(), byEmail: value => store.byEmail(value), token: value => store.token(value), ownerToken: value => store.token(value, undefined, true),
       authorizedLink, stepUpPreview: (...args) => store.stepUpPreview(...args), consumeStepUp: (...args) => store.consumeStepUp(...args),
       stepUpChallenge: (...args) => store.stepUpChallenge(...args), steppedUp: (...args) => store.steppedUp(...args),
       revokeLink: (id, now) => store.run('UPDATE oa_tokens SET revoked_at=? WHERE id=?', [now, id]),
@@ -84,8 +84,7 @@ export function createOperatorAuth(options) {
         const { link } = approval;
         await requireRoute({ email: link.email, role: link.role, status: link.kind === 'invite' ? 'invited' : 'active' });
         const session = await newSession();
-        const verifiedOwnerEmail = !config.local && !demoEffectsEnabled() && link.kind === 'magic' && !link.dev &&
-          link.role === 'owner' && link.email === config.OWNER_EMAIL ? link.email : undefined;
+        const verifiedOwnerEmail = verifiedLinkMailbox(config, link, link.role === 'owner');
         const record = await store.consume(digest, now, session, config.allowList, approval.issuer, null, verifiedOwnerEmail);
         return completed(session, record, record?.returnTo);
       },
@@ -143,7 +142,7 @@ export function createOperatorAuth(options) {
       if (!record) deny('already_initialized', 409);
       return completed(session, record, returnTo);
     },
-    requestMagicLink: email.requestMagicLink,
+    requestMagicLink: email.requestMagicLink, requestOwnerMagicLink: email.requestOwnerMagicLink,
     previewLink: email.previewLink,
     confirmLink: email.confirmLink,
     async expireLimits() {

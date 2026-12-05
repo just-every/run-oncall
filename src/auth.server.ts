@@ -69,8 +69,8 @@ const ownerSignInOnly = (env: Bindings) => mailRecipients(env) === 'owner'
  ? { beforeMagicLink: ({ email, operator }: { email: string; operator: { role: string; status: string; email: string } }) =>
   Boolean(ownerAddress(env)) && email === ownerAddress(env) && operator.email === email && operator.role === 'owner' && operator.status === 'active' }
  : {}
-export function operatorAuth(env: Bindings) {
- return createOperatorAuth({ db: env.DB, config: authConfig(env), mailProofDeployment: env, mailSender: operatorMail(env), hooks: ownerSignInOnly(env), clientIp: request => request.headers.get('CF-Connecting-IP') ?? '' })
+export function operatorAuth(env: Bindings, waitUntil?: (promise: Promise<unknown>) => void) {
+ return createOperatorAuth({ db: env.DB, config: authConfig(env), mailProofDeployment: env, waitUntil, mailSender: operatorMail(env), hooks: ownerSignInOnly(env), clientIp: request => request.headers.get('CF-Connecting-IP') ?? '' })
 }
 
 export function ownerClaimConfig(env:Bindings):OwnerClaimConfig|null {
@@ -96,7 +96,7 @@ async function finishProvisioning(env: Bindings, response: Response) {
   throw error
  }
 }
-export async function authResponse(request: Request, original: Bindings, document: InstallationDocumentRead): Promise<Response | null> {
+export async function authResponse(request: Request, original: Bindings, document: InstallationDocumentRead, waitUntil: (promise: Promise<unknown>) => void): Promise<Response | null> {
  const env = runtimeBindings(original), url = new URL(request.url)
  // The signed claim exists only on its own route, and only while the platform still holds SETUP_TOKEN. The trust stays bound after the
  // claim (the import and agent doors read it), but the platform then retires the token: every other route must not build the handler.
@@ -170,7 +170,7 @@ export async function authResponse(request: Request, original: Bindings, documen
   }
   const settings=await importSettingsResponse(request,env)
   if(settings)return rejectedResponse(request,settings)
-  let auth = operatorAuth(env)
+  let auth = operatorAuth(env, waitUntil)
   if (['/auth/confirm', '/auth/owner-signin'].includes(url.pathname) && ['GET', 'HEAD'].includes(request.method)) {
    const read = await installationNameRead(env.DB).first<InstallationNameRow>()
    if (!read) throw new Error('Installation name unavailable')

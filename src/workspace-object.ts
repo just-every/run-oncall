@@ -8,7 +8,7 @@ import type { InboundEmail } from './email/parse.mjs';
 export class OncallWorkspace extends DurableObject<Bindings> {
   async fetch(request: Request) {
     const { default: app } = await import('./first-run/application');
-    return app.fetch(request, this.env);
+    return app.fetch(request, this.env, this.ctx);
   }
 
   private scheduledRun?: Promise<void>;

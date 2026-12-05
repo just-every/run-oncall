@@ -35,7 +35,7 @@ export default withDemo({
   async scheduled(_event: unknown, env: Env) {
     await (await import('./scheduled')).scheduled(env);
   },
-  async fetch(request: Request, original: Env) {
+  async fetch(request: Request, original: Env, execution: Pick<DurableObjectState, 'waitUntil'>) {
    const path = new URL(request.url).pathname;
    // Buffer bounded API uploads before auditPrincipal performs asynchronous authentication.
    // Keep refusals and read failures inside the audited boundary after transport is consumed.
@@ -143,7 +143,7 @@ export default withDemo({
       const imports = await importDoorResponse(received, bindings);
       if (imports) return imports;
     }
-    const auth=await authResponse(received,env,document); if(auth) return auth;
+    const auth=await authResponse(received,env,document,promise => execution.waitUntil(promise)); if(auth) return auth;
     const response = await dispatch(received, () => apiFetch(received), () =>
       workspace && !import.meta.env.DEV ? workspaceShell(received, env) : render(received));
     if(response.headers.get('content-type')?.startsWith('text/html')) {

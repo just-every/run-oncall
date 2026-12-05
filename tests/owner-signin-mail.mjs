@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {setTimeout as delay} from 'node:timers/promises';
 import {localWorker} from './worker.mjs';
 
 // MAIL_RECIPIENTS=owner on a hosted Worker: the sign-in page mails a link to the owner and nobody else.
@@ -76,6 +77,25 @@ try {
  assert.equal(refused.status, 303, 'a refusal is answered the same way');
  const dead = new URL((await calls())[0].link).searchParams.get('token');
  assert.equal((await request('/auth/confirm', {token: dead})).status, 400, 'a refused link is revoked');
+ // The released CLI uses the owner-only route, which schedules delivery after its public answer.
+ await control('normal');
+ for (const email of ['stranger@example.test', 'admin@example.test', owner]) {
+  const answer = await request('/auth/owner-magic-link', {email});
+  assert.equal(answer.status, 202);
+  assert.deepEqual(answer.value, {status:'accepted'});
+ }
+ let deliveries = await calls();
+ const deadline = Date.now() + 5000;
+ while (!deliveries.length && Date.now() < deadline) {
+  await delay(25);
+  deliveries = await calls();
+ }
+ assert.deepEqual(deliveries.map(message => message.to), [[owner]]);
+ const cliToken = new URL(deliveries[0].link).searchParams.get('token');
+ const cliSession = await request('/auth/confirm', {token: cliToken});
+ assert.equal(cliSession.status, 303);
+ assert.equal((await request('/auth/session', undefined, cliSession.cookie)).value.operator.email, owner);
+ console.log('PASS owner-only CLI mail: neutral replies for all three addresses, one recorder delivery and confirmed owner session');
  console.log('PASS owner-only sign-in mail: the owner gets one working single-use link; a member and a stranger get the same answer and no mail; invitations stay unsent; a relay 504 keeps the link live, a 4xx revokes it');
 } finally {
  await w.close();

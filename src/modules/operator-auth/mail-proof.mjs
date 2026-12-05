@@ -1,4 +1,4 @@
-import { reserveProof } from '@runeditrun/rer/internal/modules/operator-auth/mail-proof-reservation.mjs';
+import { reserveProof } from './mail-proof-reservation.mjs';
 import { constantEqual, hashToken, validToken } from './crypto.mjs';
 import { deny } from './errors.mjs';
 import { requirePost } from './http.mjs';
