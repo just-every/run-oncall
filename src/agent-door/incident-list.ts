@@ -1,0 +1,34 @@
+import type { Bindings } from '../auth.server'
+import { incidentWithinServices } from '../incident-workflows/scope'
+import { ToolRefusal, type ToolDefinition } from '../modules/agent-door/index'
+import { requireFence, sponsorFence } from './effect-authority'
+import { nativeAccess, type NativeAccess } from './native'
+
+export function visibleIncidents(access: NativeAccess, id?: unknown) {
+  const rows = access.state.incidents.filter(row => incidentWithinServices(access.state, row, access.services) && (!id || row.id === id))
+  if (id && !rows.length) throw new ToolRefusal('not_found')
+  return rows.map(row => ({...row, erasureConfirmation:`erase ${row.id}`}))
+}
+
+export function incidentListEffect(env: Bindings): NonNullable<ToolDefinition['effectPolicy']> {
+  const surfaceId = 'oncall.incidents.list'
+  return {
+    surfaces:[surfaceId],
+    async prepare(_args, ctx) {
+      const access = await nativeAccess(env, ctx, 'incidents:read')
+      if (access.client || !ctx.consent) throw new ToolRefusal('effect_evidence_unavailable')
+      return {surfaceId, surface:'business-tool', operation:'ordinary', complete:true,
+        effects:[{kind:'internal'}], evidence:{workspaceRevision:access.state.revision}}
+    },
+    async execute(_args, ctx, fence) {
+      const access = await nativeAccess(env, ctx, 'incidents:read')
+      if (access.client || access.state.revision !== fence.plan.evidence.workspaceRevision) throw new ToolRefusal('revision_conflict')
+      const data = visibleIncidents(access)
+      const guarded = sponsorFence(ctx, fence)
+      guarded.sql += ` AND (${access.guard.sql}) AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?)`
+      guarded.values.push(...access.guard.values, access.state.revision)
+      await requireFence(env.DB, guarded)
+      return {result:{data, paging:'OFF'}}
+    },
+  }
+}

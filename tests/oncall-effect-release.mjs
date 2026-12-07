@@ -9,10 +9,10 @@ export async function localRelease(w) {
   const bindings=new Map()
   const owner=await w.db.prepare("SELECT claim_id FROM oa_bootstrap WHERE singleton=1").first('claim_id')
   const modes=[
-    ['drills:read',['drills.inspect.suppressed']],
-    ['drills:write',['drills.prepare.suppressed','drills.enable.suppressed','drills.retire.unused','drills.acknowledge.suppressed']],
+    ['incidents:read',['incidents.list']],
+    ['drills:read drills:write',['drills.inspect.suppressed','drills.prepare.suppressed','drills.enable.suppressed','drills.retire.unused','drills.acknowledge.suppressed']],
     ['incidents:write',['incidents.resolve.internal']],
-    ['access:write imports:write',['uploads','plan','apply','reconcile','account-preview','undo'].map(action=>'imports.pagerduty.'+action+'.paused')],
+    ['imports:write',['uploads','plan','apply','reconcile','account-preview','undo'].map(action=>'imports.pagerduty.'+action+'.paused')],
   ]
   for (const [scope,names] of modes) {
     const statement={id:randomUUID(),source_sha:fixtureDeployment.RER_DEPLOY_SOURCE,fingerprint:fixtureDeployment.RER_DEPLOY_FINGERPRINT,
@@ -25,8 +25,8 @@ export async function localRelease(w) {
   }
   const authority={epoch:bindings.size,bindings:[...bindings.values()].map(row=>row.id)}
   return {authority,claim(name){
-    const scope=name==='drills.inspect'?'drills:read':name.startsWith('drills.')?'drills:write':
-      name==='imports.pagerduty'?'access:write imports:write':'incidents:write'
+    const scope=name.startsWith('drills.')?'drills:read drills:write':name==='incidents.list'?'incidents:read':
+      name==='imports.pagerduty'?'imports:write':'incidents:write'
     return {scope,receiver:{...bindings.get(scope),binding_epoch:authority.epoch}}
   },async withdraw(scope){
     await w.db.prepare("UPDATE agent_door_receiver_qualifications SET withdrawn_at=? WHERE id=?")

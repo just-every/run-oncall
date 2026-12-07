@@ -1,3 +1,4 @@
+import { incidentListEffect, visibleIncidents } from './incident-list'
 import type { Bindings } from '../auth.server'
 import { ToolRefusal, type ToolDefinition, type ToolContext, type ClassAndFacts, type JsonSchema } from '../modules/agent-door/index.ts'
 import { nativeAccess, nativeCall } from './native'
@@ -47,9 +48,7 @@ export function readTools(env: Bindings): ToolDefinition[] {
   }
   const incidents = async (args: Record<string, unknown>, ctx: ToolContext) => {
     const access = await nativeAccess(env, ctx, 'incidents:read')
-    const rows = access.state.incidents.filter(row => incidentWithinServices(access.state, row, access.services) && (!args.id || row.id === args.id))
-    if (args.id && !rows.length) throw new ToolRefusal('not_found')
-    return rows.map(row=>({...row,erasureConfirmation:`erase ${row.id}`}))
+    return visibleIncidents(access,args.id)
   }
   return [
     ...['services','schedules','incidents','actions'].map(family=>read(`${family}.receipt`,`${family}:write`,['OC-053'],input({key:string},['key']),async(args,ctx)=>{
@@ -61,7 +60,7 @@ export function readTools(env: Bindings): ToolDefinition[] {
     })),
     read('services.list', 'services:read', ['OC-003', 'OC-053'], list, serviceRead),
     read('services.read', 'services:read', ['OC-003', 'OC-005', 'OC-053'], id, serviceRead),
-    read('incidents.list', 'incidents:read', ['OC-003', 'OC-053'], list, incidents, 'computed'),
+    {...read('incidents.list', 'incidents:read', ['OC-003', 'OC-053'], list, incidents, 'computed'), effectPolicy:incidentListEffect(env)},
     read('incidents.read', 'incidents:read', ['OC-003', 'OC-004', 'OC-053'], id, incidents, 'computed'),
     read('alerts.list', 'incidents:read', ['OC-001', 'OC-002', 'OC-059'], input({
       service: string, state: { enum: ['active', 'recovered'] }, urgency: { enum: ['high', 'low'] },

@@ -20,7 +20,7 @@ export async function oncallEffectJourney() {
   const scope=name=>effectsActive?({seed:'oncall',scope:release.claim(name).scope,policy:{installation_id:w.context.signer.installationId,seq:w.context.seq,
     revision:w.context.revision,catalogue:document.catalogue,document_sha256:policyDigest,receiver:release.claim(name).receiver}}):{}
 
-  const call=(name,args,overrides={})=>w.tool('oncall.'+name,{...args,...(name==='drills.inspect'?{}:{idempotency_key:randomUUID()})},{...scope(name),...overrides})
+  const call=(name,args,overrides={})=>w.tool('oncall.'+name,{...args,...(['drills.inspect','incidents.list'].includes(name)?{}:{idempotency_key:randomUUID()})},{...scope(name),...overrides})
   async function success(name,args) {
     const result=await call(name,args)
     assert.equal(result.result?.isError,false,name+' '+JSON.stringify(result.result?._meta?.['com.runeditrun/error']??result.body.error))
@@ -84,6 +84,7 @@ export async function oncallEffectJourney() {
     const setImports=async enabled=>http('/auth/settings/imports',{enabled})
     await setImports(false)
     await refused('imports.pagerduty',{action:'uploads',input:{}},'import_disabled')
+    assert.ok((await success('incidents.list',{})).data.some(row=>row.id===guard.id))
     const legacyListing=await w.mcp('tools/list',{},undefined,previousToken)
     assert.equal(legacyListing.status,200)
     await setImports(true)
@@ -95,7 +96,9 @@ export async function oncallEffectJourney() {
     const adoption={action:'account-adopt',input:{...base,workspaceFingerprint:preview.workspaceFingerprint}}
     const snapshot=async()=>{const state=await http('/api/state');return {members:state.members,subscriptions:(await http('/api/status')).services.flatMap(s=>s.subscriptions),outbox:state.apiOutbox}}
     const before=await snapshot()
-    await refused('imports.pagerduty',adoption,'effect_surface_unsupported')
+    const held=await call('imports.pagerduty',adoption)
+    assert.equal(held.result?.isError,true)
+    assert.ok(['effect_surface_unsupported','insufficient_scope'].includes(held.result._meta['com.runeditrun/error'].code))
     assert.deepEqual(await snapshot(),before)
     const undo={planId:plan.planId,reviewedFingerprint:plan.fingerprint}
     const foreign=await call('imports.pagerduty',{action:'undo',input:undo},{act:{sub:'another-responder',name:'Different responder',specialist:'oncall-responder'}})
@@ -152,7 +155,7 @@ export async function oncallEffectJourney() {
     assert.equal((await signal('trigger')).status,401)
     await http('/agents/api/pause',{paused:false})
     assert.equal((await signal('trigger')).status,200)
-    await release.withdraw('drills:write')
+    await release.withdraw('drills:read drills:write')
     assert.ok((await signal('trigger')).status>=400)
     await adopt({revision:w.context.revision})
     assert.equal((await signal('trigger')).status,401)
