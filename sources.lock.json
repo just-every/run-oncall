@@ -2004,7 +2004,7 @@
       "executable": false
     },
     "src/app/IncidentTriage.tsx": {
-      "sha256": "4744025f6b24cacf45b5dd40df596ae2cf397c649ac20969e409e1316638c7be",
+      "sha256": "516d5b307a144e4bc0bf7ee78fab6ee8442ffd123df9365f223934b35c87faf1",
       "executable": false
     },
     "src/app/lobbyPaths.ts": {
@@ -6688,7 +6688,7 @@
       "executable": false
     },
     "src/sections/incidents.tsx": {
-      "sha256": "cd4ee50a3d546b7c24ec91ef4c9374c9a501bb43125df35ce200479d0c488d68",
+      "sha256": "7420b79ab609cc358b107b2d307a48264b51c6280400992ff214d57d4b77273f",
       "executable": false
     },
     "src/sections/integrations.tsx": {
@@ -6932,7 +6932,7 @@
       "executable": false
     },
     "src/useWorkspace.ts": {
-      "sha256": "465bb8e5429f27e07f284c363a449e09747c50057785052529b024c35da9691b",
+      "sha256": "a144600c118f91bb90e8a246f8437d0c12e70c6adf5b5bd3ddf3f5270d8c465f",
       "executable": false
     },
     "src/workspace-document.ts": {

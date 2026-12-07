@@ -95,6 +95,12 @@ export function useWorkspace({alerts = false, incidentId = '', coverage = false,
     if (reading.current) await reading.current.catch(() => {});
     await refresh();
   }
+  // A separate read (incident triage) reported a newer workspace revision than
+  // this state: read the workspace now instead of waiting for the next poll.
+  function observeRevision(revision: number) {
+    const current = currentState.current;
+    if (current && current.revision < revision) void refreshAfterPendingRead().catch(readFailed);
+  }
   function applyCoverage(session: Pick<WorkspaceSnapshot, 'onCall' | 'coverageVersion' | 'pagingRevision'>) {
     coverageVersion.current = session.coverageVersion;
     setOnCall(session.onCall ?? null);
@@ -297,5 +303,5 @@ export function useWorkspace({alerts = false, incidentId = '', coverage = false,
     void execute();
     return completion;
   }
-  return {localSignInSettings, state, onCall, pagingRevision, demo, member, setup, pagerdutyConnect, ready, error, busy, notice, run, refresh, refreshAfterPendingRead, commitIncident, setError, setNotice, failure: failures.failure};
+  return {localSignInSettings, state, onCall, pagingRevision, demo, member, setup, pagerdutyConnect, ready, error, busy, notice, run, refresh, refreshAfterPendingRead, observeRevision, commitIncident, setError, setNotice, failure: failures.failure};
 }

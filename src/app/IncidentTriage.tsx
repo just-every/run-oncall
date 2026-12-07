@@ -18,6 +18,7 @@ export function IncidentTriage({state, actor, current, select, children, busy, r
   const [query, setQuery] = useState<TriageQuery>(readQuery);
   const [page, setPage] = useState<{items: TriageItem[]; total: number; nextCursor: string | null; workspaceRevision: number; query: string} | null>(null);
   const continuationScope = useRef<symbol | null>(null);
+  const shown = useRef(page);
   const [views, setViews] = useState<SavedView[]>([]);
   const [selection, setSelection] = useState<BulkSelection[]>([]);
   const [clearedBulk, setClearedBulk] = useState<BulkDisplay | null>(null);
@@ -52,6 +53,7 @@ export function IncidentTriage({state, actor, current, select, children, busy, r
     // Invalidate outstanding continuations when the displayed cursor, query or
     // workspace changes, before the new first-page effect can start.
     continuationScope.current = Symbol();
+    shown.current = page;
     return () => {continuationScope.current = null;};
   }, [params, state.revision, page]);
   function applyQuery(next: TriageQuery) {
@@ -62,9 +64,13 @@ export function IncidentTriage({state, actor, current, select, children, busy, r
   }
   useEffect(() => { const pop = () => {setQuery(readQuery()); setSelection([]); setAllMatching(false);}; window.addEventListener('popstate', pop); return () => window.removeEventListener('popstate', pop); }, []);
   useEffect(() => {
-    let live = true; failures.clear(); setLoading(true);
-    request('/api/triage?' + params).then(v => {if (live) {setPage({...v, query: params});onUpdated?.(v.workspaceRevision);}}).catch(e => {if (live) {failures.show(e,{read:true,target:null});onUpdated?.(state.revision);}}).finally(() => {if (live) setLoading(false);});
+    let live = true;
     request('/api/triage/views').then(v => {if (live) setViews(v.views);}).catch(e => {if (live) failures.show(e,{read:true,target:null});});
+    // The workspace read caught up to rows this query already shows: re-reading
+    // them would only disable selection while the same rows come back.
+    if (shown.current?.query === params && shown.current.workspaceRevision >= state.revision) {setLoading(false); return () => {live = false;};}
+    failures.clear(); setLoading(true);
+    request('/api/triage?' + params).then(v => {if (live) {setPage({...v, query: params});onUpdated?.(v.workspaceRevision);}}).catch(e => {if (live) {failures.show(e,{read:true,target:null});onUpdated?.(state.revision);}}).finally(() => {if (live) setLoading(false);});
     return () => {live = false;};
   }, [params, state.revision]);
   async function loadMore() {
