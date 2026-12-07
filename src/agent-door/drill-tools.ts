@@ -90,9 +90,9 @@ export function drillTools(env: Bindings): ToolDefinition[] {
           guard.values.push(...fence.values,Number(fence.plan.evidence.workspaceRevision))
           if (action==='retire') guard.sql+=' AND '+unusedDrill
           if (row) {
-            const prepared=fence.plan.evidence.drill as {enabled:boolean;alert:string|null;opened:string|null;recovered:string|null}
-            guard.sql+=' AND EXISTS(SELECT 1 FROM oc_intake_drills existing WHERE existing.id=? AND existing.enabled=? AND existing.alert IS ? AND existing.opened IS ? AND existing.recovered IS ?)'
-            guard.values.push(row.id,Number(prepared.enabled),prepared.alert,prepared.opened,prepared.recovered)
+            const prepared=fence.plan.evidence.drill as {enabled:boolean;alert:string|null;opened:string|null;recovered:string|null;acknowledged:string|null}
+            guard.sql+=' AND EXISTS(SELECT 1 FROM oc_intake_drills existing WHERE existing.id=? AND existing.enabled=? AND existing.alert IS ? AND existing.opened IS ? AND existing.recovered IS ? AND existing.acknowledged IS ?)'
+            guard.values.push(row.id,Number(prepared.enabled),prepared.alert,prepared.opened,prepared.recovered,prepared.acknowledged)
           }
         }
         const id=action==='prepare'?crypto.randomUUID():String(args.id)

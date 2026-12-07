@@ -7,7 +7,7 @@ import type { Drill } from './model'
 
 type Args=Record<string,unknown>
 type Execute=(args:Args,ctx:ToolContext,fence?:EffectFence)=>ReturnType<ToolDefinition['run']>
-export const unusedDrill = `alert IS NULL AND NOT EXISTS(SELECT 1 FROM oc_key_rate_usage WHERE key_id='drill:'||oc_intake_drills.id)
+export const unusedDrill = `alert IS NULL AND acknowledged IS NULL AND NOT EXISTS(SELECT 1 FROM oc_key_rate_usage WHERE key_id='drill:'||oc_intake_drills.id)
   AND NOT EXISTS(SELECT 1 FROM oc_key_rate_notified WHERE key_id='drill:'||oc_intake_drills.id)`
 
 /** Only the isolated receiver handles this verifier. Its write set is separate
@@ -23,7 +23,7 @@ export function drillEffects(action:string, inspect: (args:Args,ctx:ToolContext)
     if (action==='retire' && (!row || !await ctx.db.prepare('SELECT 1 FROM oc_intake_drills WHERE id=? AND '+unusedDrill).bind(row.id).first()))
       throw new ToolRefusal('effect_evidence_unavailable')
     return {workspaceRevision:access.state.revision,policyRevision:view.policyRevision,digest:view.digest,
-      drill:row && {id:row.id,enabled:!!row.enabled,alert:row.alert,opened:row.opened,recovered:row.recovered},
+      drill:row && {id:row.id,enabled:!!row.enabled,alert:row.alert,opened:row.opened,recovered:row.recovered,acknowledged:row.acknowledged},
       source:args.source,service:args.service,recipients:[],queues:[],action}
   }
   return {surfaces:[surfaceId],prepare:async(args,ctx)=>({
