@@ -3477,7 +3477,7 @@
     {
       "path": "src/modules/agent-door",
       "originPath": "modules/agent-door",
-      "revision": "3a2132ae229cc4aba2acaf318316b8e7119ea2b3",
+      "revision": "edf24f1d01739fdae10148d58bf9dda38315cd36",
       "files": {
         "src/modules/agent-door/ADOPTING.md": "716d88a977ed13c9595a8744e67104374965dda4dcfb22b58ca0270848b59897",
         "src/modules/agent-door/CLAUSES.md": "403180752aaf21591740d2e484e3ccc998914de0207d7e29a5ca3e8685a5b323",

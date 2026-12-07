@@ -96,9 +96,9 @@ export async function oncallEffectJourney() {
     const adoption={action:'account-adopt',input:{...base,workspaceFingerprint:preview.workspaceFingerprint}}
     const snapshot=async()=>{const state=await http('/api/state');return {members:state.members,subscriptions:(await http('/api/status')).services.flatMap(s=>s.subscriptions),outbox:state.apiOutbox}}
     const before=await snapshot()
-    const held=await call('imports.pagerduty',adoption)
-    assert.equal(held.result?.isError,true)
-    assert.ok(['effect_surface_unsupported','insufficient_scope'].includes(held.result._meta['com.runeditrun/error'].code))
+    const held=await call('imports.pagerduty',adoption,scope('account-adopt'))
+    assert.equal(held.result?._meta?.['com.runeditrun/error']?.code,'effect_surface_unsupported')
+    assert.equal(held.result.structuredContent,undefined)
     assert.deepEqual(await snapshot(),before)
     const undo={planId:plan.planId,reviewedFingerprint:plan.fingerprint}
     const foreign=await call('imports.pagerduty',{action:'undo',input:undo},{act:{sub:'another-responder',name:'Different responder',specialist:'oncall-responder'}})
