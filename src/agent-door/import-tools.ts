@@ -31,7 +31,7 @@ export function importTools(env: Bindings): ToolDefinition[] {
       const input=args.input as Record<string,unknown>, origin=env.AUTH_ORIGIN
       nativeAudit(env,ctx,'import.pagerduty',typeof input.planId==='string'?input.planId:'pagerduty')
       const request=new Request(new URL('/api/operator/import/'+args.action,origin), {
-        method:'POST',headers:{Origin:origin,'Content-Type':'application/json','X-Import-Source':'pagerduty'},body:JSON.stringify(input),
+        method:'POST',headers:{Origin:origin,'Content-Type':'application/json','X-Import-Source':'pagerduty'},body:JSON.stringify(args.action==='undo'?{planId:input.planId}:input),
       })
       const authority=()=>({
         sql:`(${guard.sql}) AND EXISTS(SELECT 1 FROM bs_settings WHERE singleton=1 AND stopped=0 AND owner_id IS NOT NULL)`,

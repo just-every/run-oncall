@@ -44,6 +44,7 @@ export function importEffects(env:Bindings, run:(args:Args,ctx:ToolContext,fence
       evidence.bundle=upload.bundle_sha256
     }
     if (action==='uploads'||action==='plan') return {...common,operation:'ordinary' as const,effects,evidence}
+    if (action==='undo' && Object.keys(input).some(key=>!['planId','reviewedFingerprint'].includes(key))) return held()
     if (typeof input.planId!=='string') return held()
     const row=await planRow(reader,input.planId)
     const snapshot=await loadSnapshot(reader,row)
