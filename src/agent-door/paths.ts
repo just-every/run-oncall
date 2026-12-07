@@ -4,6 +4,7 @@ export function isAgentPath(path: string) {
     path === '/.well-known/oauth-protected-resource' ||
     path === '/.well-known/oauth-protected-resource/mcp' ||
     path === '/api/rer/agent-grants' ||
+    path === '/api/rer/native-approval-read' ||
     path === '/api/rer/agent-decisions' ||
     path === '/api/rer/agent-policy' ||
     path === '/agents' ||
