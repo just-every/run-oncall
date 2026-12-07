@@ -808,11 +808,15 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "5a614f01edc6214ca056a3961bdcb2532b2ff1daa9104fc5c20c7f61fac2b9c0",
+      "sha256": "4e1ba9102c9b26bd88960a539d0d199d91d78076f62446b5b19ba0667c77f113",
+      "executable": false
+    },
+    "patches/miniflare@5.20260907.0-alpha.patch": {
+      "sha256": "9751f9c5ed79171ed70eb94667e6bb26ba08a0d5392f86d09a6ae7ad4819ddeb",
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "70958fec1f8427b72a0189418eaec79d24a6e56c715b2721a83cfc013fe3ac1a",
+      "sha256": "dd064eccd54346c885f1ca3aeb94c1b1a7d4467664c8ebff08fb9df86ce2c365",
       "executable": false
     },
     "public/brand/badge-rail-1x.webp": {
