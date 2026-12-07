@@ -7568,7 +7568,7 @@
       "executable": false
     },
     "tests/readiness.mjs": {
-      "sha256": "830b653649e5f8b7970f2171be0d3eea93ec5e7bc816fc0ae9ddc6ff0a3a7d2c",
+      "sha256": "b747e50437231b85f83305586e77bc1bd7137c6d494653020f3ed43584e743e2",
       "executable": false
     },
     "tests/response-report-fixture.mjs": {

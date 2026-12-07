@@ -54,9 +54,27 @@ export async function readinessHealth(deployment) {
   const call=(path,input,as=cookie,headers={})=>runtime.request(path,input,as,headers);
   const value=async(path,input,status=200)=>{const result=await call(path,input);assert.equal(result.status,status,`${path}: ${JSON.stringify(result.value)}`);return result.value;};
   const signal=(report,id)=>{const row=report.signals.find(row=>row.id===id);assert.ok(row,`signal ${id} remains present`);return row;};
-  const tables=runtime.sql("SELECT m.name,json_group_array(p.name) AS columns FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type='table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%' GROUP BY m.name ORDER BY m.name");
+  const tables=runtime.sql(`SELECT m.name,t.wr AS withoutRowid,
+    json_group_array(json_object('name',p.name,'pk',p.pk) ORDER BY p.cid) AS columns
+    FROM sqlite_master m JOIN pragma_table_list t ON t.schema='main' AND t.name=m.name
+    JOIN pragma_table_info(m.name) p WHERE m.type='table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%'
+    GROUP BY m.name,t.wr ORDER BY m.name`);
   const quote=name=>'"'+name.replaceAll('"','""')+'"';
-  const snapshots=tables.map(table=>`SELECT rowid AS position,json_array(${JSON.parse(table.columns).map(name=>`json_array(typeof(${quote(name)}),CASE WHEN typeof(${quote(name)})='blob' THEN hex(${quote(name)}) ELSE ${quote(name)} END)`).join(',')}) AS data FROM ${quote(table.name)} ORDER BY rowid`);
+  const typed=name=>`json_array(typeof(${name}),CASE WHEN typeof(${name})='blob' THEN hex(${name}) ELSE ${name} END)`;
+  const snapshots=tables.map(table=>{
+   const columns=JSON.parse(table.columns);
+   const values=columns.map(column=>typed(quote(column.name)));
+   const keys=columns.filter(column=>column.pk>0).sort((a,b)=>a.pk-b.pk).map(column=>quote(column.name));
+   if(table.withoutRowid){
+    // All primary-key components are already present in the typed row.
+    assert.ok(keys.length);
+    return `SELECT json_array(${values}) AS data FROM ${quote(table.name)} ORDER BY ${keys}`;
+   }
+   const names=new Set(columns.map(column=>column.name.toLowerCase()));
+   const rowid=['rowid','_rowid_','oid'].find(alias=>!names.has(alias));
+   assert.ok(rowid,`Row identity is shadowed in ${table.name}`);
+   return `SELECT CAST(${rowid} AS TEXT) AS position,json_array(${values}) AS data FROM ${quote(table.name)} ORDER BY ${rowid}`;
+  });
   const digest=()=>createHash('sha256').update(JSON.stringify(runtime.statements(snapshots.join(';')))).digest('hex');
   assert.equal((await call('/api/readiness',undefined,'')).status,401);
   const roles={};
