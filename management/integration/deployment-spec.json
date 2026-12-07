@@ -513,6 +513,42 @@
       "name": "0178_drill_acknowledgements.sql",
       "sha256": "72ef4c13af0daaa798c7b16a07ecaa8474a2e6b2204de9d625f5ba99023a248f",
       "sql": "-- The manager's acknowledgment of its own enabled drill route. Local to the\n-- drill row: no incident, page, reminder or notification reads this column.\nALTER TABLE oc_intake_drills ADD COLUMN acknowledged TEXT;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0179_drill_effect_binding.sql",
+      "sha256": "481dcde3c0222f6c9a2a83fbc4ba9e751792c18fb171a56ad5720e707a2ec954",
+      "sql": "-- Legacy enables have no catalogue /2 continuation. The signed authority\n-- and settings generation must still be current when a drill signal arrives.\nALTER TABLE oc_intake_drills ADD COLUMN effect_seq INTEGER;\nALTER TABLE oc_intake_drills ADD COLUMN settings_token TEXT;\nALTER TABLE oc_intake_drills ADD COLUMN grant_subject TEXT;\nALTER TABLE oc_intake_drills ADD COLUMN grant_expires INTEGER;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0180_agent_effect_head.sql",
+      "sha256": "8e08e30935508ca95d8f904b983ca2dc74002324617df902dc213f285a38992d",
+      "sql": "CREATE TABLE IF NOT EXISTS agent_door_effect_head (\n  id INTEGER PRIMARY KEY CHECK(id=1),\n  business TEXT NOT NULL,\n  installation TEXT NOT NULL,\n  seq INTEGER NOT NULL,\n  revision INTEGER NOT NULL,\n  authority TEXT NOT NULL,\n  iat INTEGER NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0181_outbox_native_origin.sql",
+      "sha256": "e72ae6012ad80e216083a5deac6291de1f6b02ebe66d0c3a10b079bc128a9309",
+      "sql": "-- Installation-local evidence for a newly enqueued, session-authored webhook.\n-- Historical and restored rows have no inferred origin.\nCREATE TABLE oc_outbox_native_origin (\n  outbox TEXT PRIMARY KEY REFERENCES oc_api_outbox(id) ON DELETE CASCADE\n);\n\n-- Qualifying a row as delegated permanently supersedes its original authority.\nCREATE TRIGGER oc_outbox_native_delegated AFTER INSERT ON oc_agent_outbox\nBEGIN\n  DELETE FROM oc_outbox_native_origin WHERE outbox=NEW.outbox;\nEND;\n\n-- Preserve delivery-state transitions only. A changed operation, destination,\n-- credential generation, or restore cutoff requires a new native operation.\nCREATE TRIGGER oc_outbox_native_changed AFTER UPDATE OF data ON oc_api_outbox\nWHEN json_extract(NEW.data,'$.authorized') IS NOT 1 OR\n  json_extract(NEW.data,'$.id','$.endpoint','$.client','$.owner','$.service','$.incident','$.entry','$.event','$.at','$.payload','$.endpointRevision','$.clientRevision','$.receiverRevision')\n    IS NOT json_extract(OLD.data,'$.id','$.endpoint','$.client','$.owner','$.service','$.incident','$.entry','$.event','$.at','$.payload','$.endpointRevision','$.clientRevision','$.receiverRevision')\nBEGIN\n  DELETE FROM oc_outbox_native_origin WHERE outbox=NEW.id;\nEND;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0182_paused_import_origin.sql",
+      "sha256": "3d8a9d897f59fd085dce4c11281556a8c8ab4c0eb72caf846de5a4fd99c34586",
+      "sql": "-- Only a catalogue-2 apply that creates a job records its initiating identity.\nCREATE TABLE oc_effect_import_origins (\n  job TEXT PRIMARY KEY REFERENCES ik_jobs(id) ON DELETE CASCADE,\n  principal TEXT NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0183_agent_receiver_qualification.sql",
+      "sha256": "9f8d1fbac6e6c15b4184369e501af658d8d3a744c7aa334d155fb1f5e61bfb48",
+      "sql": "CREATE TABLE IF NOT EXISTS agent_door_receiver_qualifications (\n  id TEXT PRIMARY KEY NOT NULL,\n  business_id TEXT NOT NULL,\n  installation_id TEXT NOT NULL,\n  seed TEXT NOT NULL,\n  scope TEXT NOT NULL,\n  statement_json TEXT NOT NULL CHECK(json_valid(statement_json)),\n  withdrawn_at TEXT\n);\nCREATE UNIQUE INDEX IF NOT EXISTS agent_door_receiver_active_scope\n  ON agent_door_receiver_qualifications(business_id, installation_id, seed, scope) WHERE withdrawn_at IS NULL;\nCREATE TRIGGER IF NOT EXISTS agent_door_receiver_qualification_new_id\n  BEFORE INSERT ON agent_door_receiver_qualifications\n  WHEN EXISTS (SELECT 1 FROM agent_door_receiver_qualifications WHERE id=NEW.id OR\n    (business_id=NEW.business_id AND installation_id=NEW.installation_id AND seed=NEW.seed AND scope=NEW.scope AND withdrawn_at IS NULL))\n  BEGIN SELECT RAISE(ABORT,'receiver_qualification_exists'); END;\nCREATE TRIGGER IF NOT EXISTS agent_door_receiver_qualification_withdraw_only\n  BEFORE UPDATE ON agent_door_receiver_qualifications\n  WHEN OLD.withdrawn_at IS NOT NULL OR NEW.withdrawn_at IS NULL OR NEW.id IS NOT OLD.id\n    OR NEW.business_id IS NOT OLD.business_id OR NEW.installation_id IS NOT OLD.installation_id\n    OR NEW.seed IS NOT OLD.seed OR NEW.scope IS NOT OLD.scope OR NEW.statement_json IS NOT OLD.statement_json\n  BEGIN SELECT RAISE(ABORT,'receiver_qualification_immutable'); END;\nCREATE TRIGGER IF NOT EXISTS agent_door_receiver_qualification_keep\n  BEFORE DELETE ON agent_door_receiver_qualifications\n  BEGIN SELECT RAISE(ABORT,'receiver_qualification_immutable'); END;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0184_drill_receiver_grant.sql",
+      "sha256": "cd952ae5f88aae903dbdc43ab0e97094bf715b2b67fb7f1ff2b60e1f785fee5f",
+      "sql": "-- Preserve the original signed grant's enrollment, scopes and epoch for intake.\nALTER TABLE oc_intake_drills ADD COLUMN receiver_grant TEXT;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
