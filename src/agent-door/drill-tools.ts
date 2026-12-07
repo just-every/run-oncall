@@ -112,10 +112,15 @@ export function drillTools(env: Bindings): ToolDefinition[] {
             if (view.digest!==args.digest) throw new ToolRefusal('revision_conflict')
           }
           if (action==='acknowledge' && !row.enabled) throw new ToolRefusal('drill_not_enabled','Enable the drill route before acknowledging it')
-          if (action==='enable' && fence && !ctx.grant?.receiver) throw new ToolRefusal('receiver_unqualified')
+          const grant=fence ? ctx.grant : undefined
+          if (action==='enable' && fence && (!grant || grant.catalogue==='rer-agent-classes/2' && !grant.receiver))
+            throw new ToolRefusal('receiver_unqualified')
+          const continuation=grant && (grant.catalogue==='rer-agent-classes/1'
+            ? {catalogue:grant.catalogue,seq:grant.seq,revision:grant.revision,digest:grant.policyDigest}
+            : {catalogue:grant.catalogue,claim:grant.receiver,scopes:ctx.scopes})
           sql=(action==='acknowledge'?'UPDATE oc_intake_drills SET acknowledged=coalesce(acknowledged,?)':action==='enable'?"UPDATE oc_intake_drills SET enabled=1,consent=?,receiver_grant=?,grant_subject=?,grant_expires=?,effect_seq=CASE WHEN ? THEN (SELECT json_extract(envelope,'$.seq') FROM agent_door_state WHERE id=1) END,settings_token=CASE WHEN ? THEN (SELECT token FROM bs_settings WHERE singleton=1) END,policy_revision=(SELECT json_extract(envelope,'$.revision') FROM agent_door_state WHERE id=1)":'DELETE FROM oc_intake_drills')+
             ' WHERE id=? AND source=? AND service=? AND tenant=? AND sponsor=? AND agent=?'+(action==='acknowledge'?' AND enabled=1':'')
-          params=[...(action==='enable'?[ctx.consent??null,fence?JSON.stringify({claim:ctx.grant!.receiver,scopes:ctx.scopes}):null,fence?ctx.grant!.subject:null,fence?ctx.grant!.expires:null,Number(!!fence),Number(!!fence)]:action==='acknowledge'?[new Date().toISOString()]:[]),id,source,service,tenant,ctx.person.id,ctx.agent.id]
+          params=[...(action==='enable'?[ctx.consent??null,continuation?JSON.stringify(continuation):null,fence?ctx.grant!.subject:null,fence?ctx.grant!.expires:null,Number(!!fence),Number(!!fence)]:action==='acknowledge'?[new Date().toISOString()]:[]),id,source,service,tenant,ctx.person.id,ctx.agent.id]
         }
         nativeAudit(env,ctx,'drill.'+action,id)
         const write=env.DB.prepare(sql+' AND ('+guard.sql+') RETURNING id').bind(...params,...guard.values)

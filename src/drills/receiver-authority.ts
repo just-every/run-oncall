@@ -12,7 +12,18 @@ export async function signalFence(env:Bindings,row:Drill) {
   if (row.effect_seq===null) return {sql:'1',values:[]}
   const origin=ownerClaimConfig(env)
   if (!origin || !row.receiver_grant) return denied
-  const {claim,scopes}=JSON.parse(row.receiver_grant) as {claim:ReceiverClaim;scopes:string[]}
+  const saved=JSON.parse(row.receiver_grant)
+  if (saved.catalogue==='rer-agent-classes/1') {
+    return {sql:`EXISTS(SELECT 1 FROM agent_door_state p JOIN oc_intake_drills d ON d.id=? WHERE p.id=1 AND d.receiver_grant=?
+      AND json_extract(p.envelope,'$.effect_adoption.predecessor.seq')=?
+      AND json_extract(p.envelope,'$.effect_adoption.predecessor.revision')=?
+      AND json_extract(p.envelope,'$.effect_adoption.predecessor.document_sha256')=?
+      AND NOT EXISTS(SELECT 1 FROM json_each(p.envelope,'$.effect_adoption.predecessor.revoked.agents') WHERE value=d.agent)
+      AND NOT EXISTS(SELECT 1 FROM json_each(p.envelope,'$.effect_adoption.predecessor.revoked.consents') WHERE value=d.consent))`,
+      values:[row.id,row.receiver_grant,saved.seq,saved.revision,saved.digest]}
+  }
+  if (saved.catalogue!=='rer-agent-classes/2') return denied
+  const {claim,scopes}=saved as {claim:ReceiverClaim;scopes:string[]}
   const owner=await claimedOncallOwner(env)
   if (!owner) return denied
   const gate=await receiverFence({db:env.DB,seed:'oncall',receiverQualification:receiverQualification(env)},row.tenant,
