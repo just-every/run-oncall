@@ -3,7 +3,7 @@ import { adoptionPeople, runImport } from '../move-in/owner-door'
 import { ToolRefusal, type ToolContext, type ToolDefinition } from '../modules/agent-door/index'
 import { nativeAccess, nativeAudit, nativeCall } from './native'
 
-import { importEffects, importPrincipal, importEnabled } from './import-effects'
+import { importEffects, importPrincipal } from './import-effects'
 import type { EffectFence } from './effect-authority'
 
 const actions = ['uploads', 'plan', 'account-preview', 'apply', 'reconcile', 'account-adopt', 'undo']
@@ -14,8 +14,6 @@ export function importTools(env: Bindings): ToolDefinition[] {
   async function current(args: Record<string,unknown>,ctx:ToolContext) {
     if (args.action==='undo' && ctx.grant?.catalogue!=='rer-agent-classes/2') throw new ToolRefusal('insufficient_scope')
     const access=await nativeAccess(env,ctx,scope,undefined,true)
-    if (!await env.DB.prepare('SELECT 1 WHERE '+importEnabled).first()) throw new ToolRefusal('import_disabled')
-    access.guard.sql+=' AND '+importEnabled
     if(args.action==='account-adopt' && !ctx.scopes.includes('access:write')) throw new ToolRefusal('insufficient_scope')
     return access
   }
@@ -27,7 +25,28 @@ export function importTools(env: Bindings): ToolDefinition[] {
   }
   async function run(args:Record<string,unknown>,ctx:ToolContext,fence?:EffectFence) {
       const {member,guard}=await current(args,ctx)
-      if (fence) { guard.sql+=' AND ('+fence.sql+')'; guard.values.push(...fence.values) }
+      if (fence) {
+        guard.sql+=' AND ('+fence.sql+')'
+        guard.values.push(...fence.values)
+      } else {
+        // The queued /1 operator workflow uses native admin authority. Bind its
+        // decision to the transaction so adoption cannot race an earlier call.
+        const policy=ctx.decidedPolicy
+        if (!policy || ctx.grant?.catalogue==='rer-agent-classes/2') throw new ToolRefusal('policy_changed')
+        guard.sql+=' AND NOT EXISTS(SELECT 1 FROM agent_door_effect_head WHERE id=1)'
+        if (policy.source==='business') {
+          guard.sql+=` AND EXISTS(SELECT 1 FROM agent_door_state WHERE id=1 AND local_paused=0
+            AND json_extract(envelope,'$.catalogue')='rer-agent-classes/1' AND json_extract(envelope,'$.document.catalogue')='rer-agent-classes/1'
+            AND json_extract(envelope,'$.revision')=? AND json_extract(envelope,'$.paused')=0 AND json_extract(envelope,'$.exp')>unixepoch()
+            AND NOT EXISTS(SELECT 1 FROM json_each(envelope,'$.revoked.agents') WHERE value=?)
+            AND NOT EXISTS(SELECT 1 FROM json_each(envelope,'$.revoked.consents') WHERE value=?))`
+          guard.values.push(policy.revision,ctx.agent.id,ctx.consent??null)
+        } else {
+          guard.sql+=` AND EXISTS(SELECT 1 FROM agent_door_state WHERE id=1 AND local_paused=0 AND local_revision=?
+            AND (local_document IS NULL OR json_extract(local_document,'$.catalogue')='rer-agent-classes/1'))`
+          guard.values.push(policy.revision)
+        }
+      }
       const input=args.input as Record<string,unknown>, origin=env.AUTH_ORIGIN
       nativeAudit(env,ctx,'import.pagerduty',typeof input.planId==='string'?input.planId:'pagerduty')
       const request=new Request(new URL('/api/operator/import/'+args.action,origin), {

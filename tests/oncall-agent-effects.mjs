@@ -52,9 +52,10 @@ export async function oncallEffectJourney() {
   }
   try {
     assert.equal((await w.adopt()).status,200)
-    const previousToken=await accessToken(w.context,{act:{sub:w.context.agentId,name:'Responder assistant',specialist:'oncall-responder'},seed:'oncall',
-      scope:'drills:read',policy:{installation_id:w.context.signer.installationId,catalogue:'rer-agent-classes/1',revision:w.context.revision,
+    const predecessorToken=scope=>accessToken(w.context,{act:{sub:w.context.agentId,name:'Responder assistant',specialist:'oncall-responder'},seed:'oncall',
+      scope,policy:{installation_id:w.context.signer.installationId,catalogue:'rer-agent-classes/1',revision:w.context.revision,
         seq:w.context.seq,document_sha256:createHash('sha256').update(canonical(autonomousPolicy())).digest('hex')}})
+    const previousToken=await predecessorToken('drills:read'),previousImport=await predecessorToken('imports:write')
     const explicitPolicy=catalogue=>({policy:{catalogue}})
     const known=await w.mcp('tools/list',{},explicitPolicy('rer-agent-classes/1'))
     assert.equal(known.status,200)
@@ -84,6 +85,13 @@ export async function oncallEffectJourney() {
     const setImports=async enabled=>http('/auth/settings/imports',{enabled})
     await setImports(false)
     await refused('imports.pagerduty',{action:'uploads',input:{}},'import_disabled')
+    const bytes=Buffer.from('{"users":[]}'), hash=createHash('sha256').update(bytes).digest('hex')
+    const upload={name:'predecessor.json',bundleSha256:hash,totalBytes:bytes.length,totalChunks:1,index:0,chunkSha256:hash,base64:bytes.toString('base64')}
+    const countUploads=()=>w.db.prepare('SELECT COUNT(*) AS count FROM ik_door_uploads').first('count')
+    const beforeUploads=await countUploads()
+    const retained=await w.tool('oncall.imports.pagerduty',{action:'uploads',input:upload,idempotency_key:randomUUID()},{},previousImport)
+    assert.equal(retained.result?._meta?.['com.runeditrun/error']?.code,'import_disabled')
+    assert.equal(await countUploads(),beforeUploads)
     assert.ok((await success('incidents.list',{})).data.some(row=>row.id===guard.id))
     const legacyListing=await w.mcp('tools/list',{},undefined,previousToken)
     assert.equal(legacyListing.status,200)

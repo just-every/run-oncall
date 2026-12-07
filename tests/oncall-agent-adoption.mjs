@@ -36,6 +36,7 @@ export async function adoptionConsent() {
       assert.ok(!reply.result?.structuredContent)
     }
     await policy()
+    assert.equal((await json('/auth/settings/imports')).enabled,false)
     const file=await readFile('tests/fixtures/pagerduty-aster-quay.json')
     const sourceId=JSON.parse(file).users[0].users[0].id
     const owner=(await json('/api/workspace')).member
