@@ -8,7 +8,7 @@ const attempted = new Set();
 
 // The isolated paid edge has no native database, permissions or network access.
 export default {
-  async fetch(request, { fixture } = {}) {
+  async fetch(request, { fixture, allowNative=false } = {}) {
     const url = new URL(request.url);
     const key = fixture?.keys?.[url.pathname] ?? (url.pathname === '/oncall-agent' ? fixture?.key : undefined);
     if (url.origin !== 'https://8.8.8.8' || !['/oncall-revoke', '/oncall-agent', '/oncall-retry'].includes(url.pathname) || url.search || url.hash || request.method !== 'POST' ||
@@ -27,7 +27,9 @@ export default {
       request.headers.get('x-oncall-operation') !== body.operationId ||
       request.headers.get('x-oncall-signature') !== await sign(key, `${timestamp}.${raw}`)) return refuse();
     let actor;try{actor=decodeURIComponent(request.headers.get('x-oncall-prepared-by')??'')}catch{return refuse()}
-    if(!actor.includes(' for ')||request.headers.get('x-oncall-actor-signature')!==await sign(key,`${timestamp}.${raw}.${actor}`))return refuse();
+    if(actor){
+      if(!actor.includes(' for ')||request.headers.get('x-oncall-actor-signature')!==await sign(key,`${timestamp}.${raw}.${actor}`))return refuse();
+    }else if(!allowNative||request.headers.has('x-oncall-actor-signature')) return refuse();
     // A deterministic transient at the paid edge exercises the real explicit
     // native replay operation. The adapter never initiates a retry itself.
     const retry = url.pathname === '/oncall-retry' && !attempted.has(body.operationId);

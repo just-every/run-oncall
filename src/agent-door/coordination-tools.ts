@@ -2,6 +2,8 @@ import type { Bindings } from '../auth.server'
 import { command, fail, type Incident } from '../family/response-operations/domain'
 import { defineTool, ToolRefusal, type JsonSchema, type ToolContext, type ToolDefinition } from '../modules/agent-door/index.ts'
 import { nativeAccess, nativeActor, nativeAudit, nativeCall, persistNative } from './native'
+import { eventReceivers } from '../automation/model'
+import { type EffectFence, sponsorFence } from './effect-authority'
 import { protectedRecords } from './resources'
 import { pagingSnapshot } from '../paging-store'
 import { responseContext } from '../manual-pages/context'
@@ -52,6 +54,17 @@ const operations: Operation[] = [
     input: a => ({ type: 'complete', incident: a.incident, revision: a.revision, action: a.action, evidence: a.evidence }) },
 ]
 
+function resolutionEvidence(args:Args, access:Awaited<ReturnType<typeof nativeAccess>>, incident:Incident|undefined) {
+  if (!incident || incident.state!=='recovered' || !incident.recovery || incident.revision!==args.revision)
+    throw new ToolRefusal('revision_conflict')
+  // A receiver URL and active administrator do not establish its downstream audience.
+  if (args.native_operation!==undefined || access.client || eventReceivers(access.state,incident.service).length ||
+      incident.manualPage || incident.sourceRecovery || incident.deadlines?.length || incident.responderRequests?.length)
+    throw new ToolRefusal('effect_evidence_unavailable')
+  return {workspaceRevision:access.state.revision,incident:incident.id,incidentRevision:incident.revision,
+    service:incident.service,before:'recovered',after:'resolved',receivers:[],automaticObligations:[]}
+}
+
 export function coordinationTools(env: Bindings): ToolDefinition[] {
   return operations.map(operation => {
     const access = async (args: Args, ctx: ToolContext) => {
@@ -75,6 +88,46 @@ export function coordinationTools(env: Bindings): ToolDefinition[] {
       }
       return { current, incident, manual }
     }
+    const run = (args:Args, ctx:ToolContext, fence?:EffectFence) => nativeCall(async () => {
+        if(operation.name==='incidents.update'&&args.change==='expire-deadline')return expireAgentDeadline(env,args,ctx)
+        const { current, incident } = await access(args, ctx)
+        if (fence) {
+          fence=sponsorFence(ctx,fence)
+          const evidence=resolutionEvidence(args, current, incident)
+          if (fence.plan.evidence.workspaceRevision!==evidence.workspaceRevision) throw new ToolRefusal('revision_conflict')
+          current.guard.sql+=' AND ('+fence.sql+')'
+          current.guard.values.push(...fence.values)
+        }
+        const currentRevision = incident?.revision ?? current.state.revision
+        if ((incident||args.revision!==undefined)&&args.revision !== currentRevision) throw new ToolRefusal('revision_conflict', 'Native revision changed; reload before applying', { current_revision: currentRevision })
+        const actor = nativeActor(current, ctx)
+        actor.agent = { ...actor.agent!, approvers: ctx.approvers.map(({ id, name }) => ({ id, name })) }
+        const nativeInput=operation.input(args)
+        // A cleared Scribe is also null. Read the pre-command timeline to distinguish the first assignment.
+        const firstScribeAssignment = operation.name === 'incidents.update' && nativeInput.type === 'assign-role'
+          && nativeInput.role === 'scribe' && typeof nativeInput.member === 'string' && incident
+          && incident.scribe == null && !protectedRecords(incident)
+          && !incident.timeline.some(entry => entry.kind === 'assign-role' && entry.text.startsWith('scribe: '))
+        let context
+        if(['manual-page','snooze','cancel-deadline'].includes(String(nativeInput.type))){
+          const snapshot=await pagingSnapshot(env.DB)
+          if(snapshot.workspace.revision!==current.state.revision)fail('Native revision changed; reload before applying',409)
+          current.guard.sql+=' AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)';current.guard.values.push(snapshot.revision)
+          context=responseContext(snapshot,ctx.now())
+        }
+        const result = command(current.state, actor, nativeInput, new Date(ctx.now()).toISOString(),context) as Incident
+        const auditType = operation.name === 'incidents.resolve' ? 'command.transition'
+          : operation.name === 'incidents.declare' ? 'command.declare'
+          : operation.name === 'incidents.acknowledge' ? 'command.transition'
+          : firstScribeAssignment ? 'command.assign-role' : operation.name
+        nativeAudit(env, ctx, auditType, result.id)
+        if(operation.name==='incidents.acknowledge')auditIdentity(env.DB,{namedMember:{kind:'member',id:String(args.member)}})
+        await persistNative(env, current)
+        const uri = `oncall://incidents/${result.id}`
+        ctx.emit(operation.name, uri, { incident: result.id, revision: result.revision })
+        if(['action','complete'].includes(String(nativeInput.type))){const action=result.actions.find(row=>row.id===args.action)??result.actions.at(-1);if(action)ctx.emit('action.updated',`oncall://actions/${action.id}`,{incident:result.id,action:action.id,revision:result.revision})}
+        return { result, resources: [{ uri, name: result.title }] }
+      })
     return defineTool({
       name: `oncall.${operation.name}`, title: operation.title, description: operation.description,
       scope: operation.scope, readOnly: false, classes: operation.name === 'incidents.resolve' ? ['commitment', 'sensitive'] : operation.name === 'incidents.declare' ? ['standard'] : operation.name === 'incidents.update' ? ['standard', 'sensitive', 'live'] : ['standard', 'sensitive'], clauses: operation.clauses, untrusted: true,
@@ -127,39 +180,16 @@ export function coordinationTools(env: Bindings): ToolDefinition[] {
         } as Record<string, string>)[String(args.change)] : undefined
         return { target: { id: target.id, name: 'title' in target ? target.title : target.name }, items: [operation.title, ...(deadlineSummary ? [deadlineSummary, `Paging revision ${deadlinePaging}`] : []), manual ? `Native revision ${current.state.revision}:${manual.pagingRevision}` : `Revision ${args.revision}`, ...(action ? [action.title] : []), ...Object.entries(operation.input(args)).filter(([key, value]) => !['type', 'incident', 'revision'].includes(key) && value !== undefined).map(([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`)] }
       }),
-      run: (args, ctx) => nativeCall(async () => {
-        if(operation.name==='incidents.update'&&args.change==='expire-deadline')return expireAgentDeadline(env,args,ctx)
-        const { current, incident } = await access(args, ctx)
-        const currentRevision = incident?.revision ?? current.state.revision
-        if ((incident||args.revision!==undefined)&&args.revision !== currentRevision) throw new ToolRefusal('revision_conflict', 'Native revision changed; reload before applying', { current_revision: currentRevision })
-        const actor = nativeActor(current, ctx)
-        actor.agent = { ...actor.agent!, approvers: ctx.approvers.map(({ id, name }) => ({ id, name })) }
-        const nativeInput=operation.input(args)
-        // A cleared Scribe is also null. Read the pre-command timeline to distinguish the first assignment.
-        const firstScribeAssignment = operation.name === 'incidents.update' && nativeInput.type === 'assign-role'
-          && nativeInput.role === 'scribe' && typeof nativeInput.member === 'string' && incident
-          && incident.scribe == null && !protectedRecords(incident)
-          && !incident.timeline.some(entry => entry.kind === 'assign-role' && entry.text.startsWith('scribe: '))
-        let context
-        if(['manual-page','snooze','cancel-deadline'].includes(String(nativeInput.type))){
-          const snapshot=await pagingSnapshot(env.DB)
-          if(snapshot.workspace.revision!==current.state.revision)fail('Native revision changed; reload before applying',409)
-          current.guard.sql+=' AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)';current.guard.values.push(snapshot.revision)
-          context=responseContext(snapshot,ctx.now())
-        }
-        const result = command(current.state, actor, nativeInput, new Date(ctx.now()).toISOString(),context) as Incident
-        const auditType = operation.name === 'incidents.resolve' ? 'command.transition'
-          : operation.name === 'incidents.declare' ? 'command.declare'
-          : operation.name === 'incidents.acknowledge' ? 'command.transition'
-          : firstScribeAssignment ? 'command.assign-role' : operation.name
-        nativeAudit(env, ctx, auditType, result.id)
-        if(operation.name==='incidents.acknowledge')auditIdentity(env.DB,{namedMember:{kind:'member',id:String(args.member)}})
-        await persistNative(env, current)
-        const uri = `oncall://incidents/${result.id}`
-        ctx.emit(operation.name, uri, { incident: result.id, revision: result.revision })
-        if(['action','complete'].includes(String(nativeInput.type))){const action=result.actions.find(row=>row.id===args.action)??result.actions.at(-1);if(action)ctx.emit('action.updated',`oncall://actions/${action.id}`,{incident:result.id,action:action.id,revision:result.revision})}
-        return { result, resources: [{ uri, name: result.title }] }
-      }),
+      run,
+      ...(operation.name==='incidents.resolve'?{effectPolicy:{
+        surfaces:['oncall.incidents.resolve.internal'],
+        prepare:async(args:Args,ctx:ToolContext)=>{
+          const {current,incident}=await access(args,ctx)
+          return {surfaceId:'oncall.incidents.resolve.internal',surface:'business-tool' as const,operation:'ordinary' as const,
+            complete:true as const,effects:[{kind:'agreement',action:'internal-resolution'},{kind:'delivery',customerRecipients:0}],
+            evidence:resolutionEvidence(args,current,incident)}
+        },execute:run,
+      }}:{}),
     })
   })
 }

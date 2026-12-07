@@ -5,6 +5,8 @@ import { input, string } from './read-tools'
 import { changeHash } from '../changes/credentials'
 import { canonical } from '../paging-store'
 import { drillPolicy, drillView, managerBinding, readDrill } from '../drills/model'
+import { drillEffects, unusedDrill } from '../drills/effects'
+import { type EffectFence, requireFence } from './effect-authority'
 import { intakePolicy } from '../drills/policy'
 
 const fields = {source:string, service:string}
@@ -45,6 +47,19 @@ export function drillTools(env: Bindings): ToolDefinition[] {
     const digest=await changeHash(canonical({source:args.source,service:args.service,id:row?.id??null,ordinary,policy:drillPolicy,policyRevision}))
     return {ordinary,route,policy:drillPolicy,policyRevision,digest}
   }
+  const inspectEffect=(scope:string)=>async(args:Args,ctx:ToolContext)=>{
+    const {access,row}=await authority(args,ctx,scope)
+    if (args.id && !row) throw new ToolRefusal('not_found')
+    return {access,row,view:await policyView(args,access,row)}
+  }
+  const readDrillView=async(args:Args,ctx:ToolContext,fence?:EffectFence)=>{
+    const result=await inspect(args,ctx,'drills:read')
+    if (fence) {
+      if (fence.plan.evidence.digest!==result.digest) throw new ToolRefusal('revision_conflict')
+      await requireFence(env.DB,fence)
+    }
+    return {result}
+  }
   const read: ToolDefinition = {
     name:'oncall.drills.inspect',title:'Inspect ordinary intake and isolated drill policy',
     description:'Read the current source grant, routing fallback, selected service response and notification rules, and your isolated route and alert. Contact addresses and credentials are excluded.',
@@ -52,7 +67,7 @@ export function drillTools(env: Bindings): ToolDefinition[] {
     inputSchema:input(target,['source','service']), outputSchema:{type:'object'},
     classify:async(args,ctx)=>{await inspect(args,ctx,'drills:read');return [{class:'sensitive',facts:{measure:1,kind:'intake_and_responder_policy'}}]},
     target:async(args,ctx)=>{await authority(args,ctx,'drills:read');return {kind:'service',id:String(args.service)}},
-    run:async(args,ctx)=>({result:await inspect(args,ctx,'drills:read')}),
+    run:readDrillView, effectPolicy:drillEffects('inspect',inspectEffect('drills:read'),readDrillView),
   }
   const effects = {
     prepare:'Create a disabled, single-service drill route for this sender',
@@ -67,6 +82,49 @@ export function drillTools(env: Bindings): ToolDefinition[] {
       if(action==='acknowledge') return [{class:'standard',facts:{measure:1}}]
       return [{class:'access',facts:{measure:1,direction:'narrows'}},{class:'destructive',facts:{measure:1}}]
     }
+    const run=async(args:Args,ctx:ToolContext,fence?:EffectFence)=>{
+        const {access,tenant,row}=await authority(args,ctx,'drills:write')
+        const {guard}=access
+        if (fence) {
+          guard.sql+=' AND ('+fence.sql+') AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?)'
+          guard.values.push(...fence.values,Number(fence.plan.evidence.workspaceRevision))
+          if (action==='retire') guard.sql+=' AND '+unusedDrill
+          if (row) {
+            const prepared=fence.plan.evidence.drill as {enabled:boolean;alert:string|null;opened:string|null;recovered:string|null}
+            guard.sql+=' AND EXISTS(SELECT 1 FROM oc_intake_drills existing WHERE existing.id=? AND existing.enabled=? AND existing.alert IS ? AND existing.opened IS ? AND existing.recovered IS ?)'
+            guard.values.push(row.id,Number(prepared.enabled),prepared.alert,prepared.opened,prepared.recovered)
+          }
+        }
+        const id=action==='prepare'?crypto.randomUUID():String(args.id)
+        const source=String(args.source), service=String(args.service)
+        let sql: string, params: (string|number|null)[]
+        if (action==='prepare') {
+          await intakePolicy(env,access,source,service)
+          sql='INSERT INTO oc_intake_drills(id,source,service,tenant,sponsor,agent,consent) SELECT ?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM oc_intake_drills)<256'
+          guard.sql+=' AND NOT EXISTS(SELECT 1 FROM sources WHERE digest=? OR id=?) AND NOT EXISTS(SELECT 1 FROM oc_intake_credentials WHERE key_digest=?) AND NOT EXISTS(SELECT 1 FROM oc_incumbent_credentials WHERE key_digest=?)'
+          const digest=String(args.credential_sha256)
+          guard.values.push(digest,'intake:drill:'+id,digest,digest)
+          params=[id,source,service,tenant,ctx.person.id,ctx.agent.id,ctx.consent??null]
+        } else {
+          if (!row) throw new ToolRefusal('not_found')
+          if (action==='enable') {
+            const view=await policyView(args,access,row)
+            if (view.digest!==args.digest) throw new ToolRefusal('revision_conflict')
+          }
+          if (action==='acknowledge' && !row.enabled) throw new ToolRefusal('drill_not_enabled','Enable the drill route before acknowledging it')
+          sql=(action==='acknowledge'?'UPDATE oc_intake_drills SET acknowledged=coalesce(acknowledged,?)':action==='enable'?"UPDATE oc_intake_drills SET enabled=1,consent=?,grant_subject=?,grant_expires=?,effect_seq=CASE WHEN ? THEN (SELECT json_extract(envelope,'$.seq') FROM agent_door_state WHERE id=1) END,settings_token=CASE WHEN ? THEN (SELECT token FROM bs_settings WHERE singleton=1) END,policy_revision=(SELECT json_extract(envelope,'$.revision') FROM agent_door_state WHERE id=1)":'DELETE FROM oc_intake_drills')+
+            ' WHERE id=? AND source=? AND service=? AND tenant=? AND sponsor=? AND agent=?'+(action==='acknowledge'?' AND enabled=1':'')
+          params=[...(action==='enable'?[ctx.consent??null,fence?ctx.grant!.subject:null,fence?ctx.grant!.expires:null,Number(!!fence),Number(!!fence)]:action==='acknowledge'?[new Date().toISOString()]:[]),id,source,service,tenant,ctx.person.id,ctx.agent.id]
+        }
+        nativeAudit(env,ctx,'drill.'+action,id)
+        const write=env.DB.prepare(sql+' AND ('+guard.sql+') RETURNING id').bind(...params,...guard.values)
+        const statements=[write]
+        if (action==='prepare') statements.push(env.DB.prepare(`INSERT INTO oc_intake_credentials(source,key_digest)
+          SELECT 'drill:'||id,? FROM oc_intake_drills WHERE id=?`).bind(String(args.credential_sha256),id))
+        const [changed]=await env.DB.batch<{id:string}>(statements)
+        if (changed.results[0]?.id!==id) throw new ToolRefusal('revision_conflict','Authority, capacity or configuration changed, or the credential is already in use')
+        return {result:{id,source,service,state:action==='prepare'?'disabled':action==='enable'?'enabled':action==='acknowledge'?'acknowledged':'retired'}}
+      }
     return {
       name:'oncall.drills.'+action,title,description:title+'. Requires current native administrator authority and explicit drill permission.',
       readOnly:false,scope:'drills:write',clauses,classes:risks('').map(r=>r.class),
@@ -89,39 +147,7 @@ export function drillTools(env: Bindings): ToolDefinition[] {
           ...(action==='enable'?[String(args.digest)]:[])]}
       },
       target:async(args,ctx)=>{await authority(args,ctx,'drills:write');return {kind:'service',id:String(args.service)}},
-      run:async(args,ctx)=>{
-        const {access,tenant,row}=await authority(args,ctx,'drills:write')
-        const {guard}=access
-        const id=action==='prepare'?crypto.randomUUID():String(args.id)
-        const source=String(args.source), service=String(args.service)
-        let sql: string, params: (string|number|null)[]
-        if (action==='prepare') {
-          await intakePolicy(env,access,source,service)
-          sql='INSERT INTO oc_intake_drills(id,source,service,tenant,sponsor,agent,consent) SELECT ?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM oc_intake_drills)<256'
-          guard.sql+=' AND NOT EXISTS(SELECT 1 FROM sources WHERE digest=? OR id=?) AND NOT EXISTS(SELECT 1 FROM oc_intake_credentials WHERE key_digest=?) AND NOT EXISTS(SELECT 1 FROM oc_incumbent_credentials WHERE key_digest=?)'
-          const digest=String(args.credential_sha256)
-          guard.values.push(digest,'intake:drill:'+id,digest,digest)
-          params=[id,source,service,tenant,ctx.person.id,ctx.agent.id,ctx.consent??null]
-        } else {
-          if (!row) throw new ToolRefusal('not_found')
-          if (action==='enable') {
-            const view=await policyView(args,access,row)
-            if (view.digest!==args.digest) throw new ToolRefusal('revision_conflict')
-          }
-          if (action==='acknowledge' && !row.enabled) throw new ToolRefusal('drill_not_enabled','Enable the drill route before acknowledging it')
-          sql=action==='acknowledge'?'UPDATE oc_intake_drills SET acknowledged=coalesce(acknowledged,?)':(action==='enable'?"UPDATE oc_intake_drills SET enabled=1,consent=?,policy_revision=(SELECT json_extract(envelope,'$.revision') FROM agent_door_state WHERE id=1)":'DELETE FROM oc_intake_drills')
-          sql+=' WHERE id=? AND source=? AND service=? AND tenant=? AND sponsor=? AND agent=?'+(action==='acknowledge'?' AND enabled=1':'')
-          params=[...(action==='enable'?[ctx.consent??null]:action==='acknowledge'?[new Date().toISOString()]:[]),id,source,service,tenant,ctx.person.id,ctx.agent.id]
-        }
-        nativeAudit(env,ctx,'drill.'+action,id)
-        const write=env.DB.prepare(sql+' AND ('+guard.sql+') RETURNING id').bind(...params,...guard.values)
-        const statements=[write]
-        if (action==='prepare') statements.push(env.DB.prepare(`INSERT INTO oc_intake_credentials(source,key_digest)
-          SELECT 'drill:'||id,? FROM oc_intake_drills WHERE id=?`).bind(String(args.credential_sha256),id))
-        const [changed]=await env.DB.batch<{id:string}>(statements)
-        if (changed.results[0]?.id!==id) throw new ToolRefusal('revision_conflict','Authority, capacity or configuration changed, or the credential is already in use')
-        return {result:{id,source,service,state:action==='prepare'?'disabled':action==='enable'?'enabled':action==='acknowledge'?'acknowledged':'retired'}}
-      },
+      run,effectPolicy:drillEffects(action,inspectEffect('drills:write'),run),
     }
   })
   return [read,...writes]

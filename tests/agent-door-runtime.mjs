@@ -51,14 +51,14 @@ export function assertAgentReadUnchanged(before,after){
 }
 
 /** Real emitted Worker, native D1 and native owner lifecycle; only paid egress is replaced. */
-export async function agentRuntime({clock, pagingRecorder}={}){
+export async function agentRuntime({clock, pagingRecorder, allowNativeWebhook=false, businessId='northline-response', ownerId=randomUUID()}={}){
  let platformTime=clock;
  const pair=await webcrypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
  const kid=randomUUID(),publicKeys={[kid]:await webcrypto.subtle.exportKey('jwk',pair.publicKey)};
- const issuer='https://oncall-fixture.invalid',installationId=randomUUID(),sub=randomUUID(),email='alex@example.invalid',setupToken=randomBytes(32).toString('hex');
+ const issuer='https://oncall-fixture.invalid',installationId=randomUUID(),sub=ownerId,email='alex@example.invalid',setupToken=randomBytes(32).toString('hex');
  let providerFixture=null;
  const fixtures={set(origin,value){assert.equal(origin,'https://8.8.8.8');providerFixture=value}};
- const runtime=await automationRuntime(request=>pagingRecorder ? pagingRecorder.fetch(request) : edge.fetch(request,{fixture:providerFixture}),{clock,bindings:origin=>({
+ const runtime=await automationRuntime(request=>pagingRecorder ? pagingRecorder.fetch(request) : edge.fetch(request,{fixture:providerFixture,allowNative:allowNativeWebhook}),{clock,bindings:origin=>({
   ...pagingRecorder?.bindings,OWNER_EMAIL:email,SETUP_TOKEN:setupToken,INBOUND_EMAIL_DOMAIN:'inbound.example.test',RER_OWNER_CLAIM_ISSUER:issuer,RER_OWNER_CLAIM_INSTALLATION_ID:installationId,RER_OWNER_CLAIM_PUBLIC_KEYS:JSON.stringify(publicKeys),
   RER_BUSINESS_TRUST:JSON.stringify({v:1,issuer,audience:origin,subject:installationId,email,keys:publicKeys}),
  })});
@@ -68,7 +68,7 @@ export async function agentRuntime({clock, pagingRecorder}={}){
   const bootstrap=await initialize({request,origin:runtime.origin,email,sub,displayName:'Alex Chen',token:setupToken,returnTo:'/',fixtures});
   const cookie=bootstrap.headers.getSetCookie().map(value=>value.split(';',1)[0]).join('; ');await bootstrap.body?.cancel();
   const surface=JSON.parse(await readFile('agent-surface.json','utf8'));
-  const context={origin:runtime.origin,business:'northline-response',signer:{issuer,installationId,kid,privateKey:pair.privateKey},person:{email,sub},agentId:'responder-'+randomUUID(),consent:randomUUID(),surface,seq:0,revision:0,now:()=>platformTime??Date.now()};
+  const context={origin:runtime.origin,business:businessId,signer:{issuer,installationId,kid,privateKey:pair.privateKey},person:{email,sub},agentId:'responder-'+randomUUID(),consent:randomUUID(),surface,seq:0,revision:0,now:()=>platformTime??Date.now()};
   async function http(path,input,method=input===undefined?'GET':'POST'){
    return request(runtime.origin+path,{method,redirect:'manual',headers:{Origin:runtime.origin,Cookie:cookie,'Content-Type':'application/json'},...(input===undefined?{}:{body:JSON.stringify(input)})});
   }

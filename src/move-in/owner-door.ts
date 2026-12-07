@@ -48,7 +48,7 @@ async function approver(db: D1Database, member: Member) {
 }
 
 /** Read-only access to this source's retained door rows, for the review list and refusals. */
-function reader(db: D1Database, vendor: Vendor, principal: string): DoorRequest {
+export function importReader(db: D1Database, vendor: Vendor, principal: string): DoorRequest {
  return { options: { database: db, targets, destination: 'oncall', format: 'json', limits: DOOR_LIMITS, ownerPrincipalId: principal, ...importSource(vendor)! },
   access: { action: 'status', installationId: IMPORT_DOOR_KEY, email: '', namespace: vendor, maxBytes: DOOR_LIMITS.maxBytes, maxChunks: 1024, maxRecords: DOOR_LIMITS.maxRecords },
   via: 'operator', authority: { sql: '0' }, epoch: 0 }
@@ -56,7 +56,7 @@ function reader(db: D1Database, vendor: Vendor, principal: string): DoorRequest 
 
 // Use the same immutable, installation- and principal-bound plan as native adoption.
 export async function adoptionPeople(db:D1Database, principal:string, planId:string, fingerprint:string) {
- const saved=await reviewedAccountSnapshot(reader(db,'pagerduty',principal),planId)
+ const saved=await reviewedAccountSnapshot(importReader(db,'pagerduty',principal),planId)
  if(saved.plan.fingerprint!==fingerprint) throw new Fault(409,'Reviewed import changed')
  return saved.plan.source.records.filter(record=>record.kind==='users').map(record=>nativeId(record.sourceId))
 }
@@ -74,7 +74,7 @@ const importFiles = (db: D1Database, principal: string) => async (job: string, n
  try {
   const plan = await db.prepare(`SELECT d.id FROM ik_door_plans d WHERE d.job_id=? LIMIT 1`).bind(job).first<{ id: string }>()
   if (!plan) return null
-  const names = (await loadSnapshot(reader(db, namespace as Vendor, principal), await planRow(reader(db, namespace as Vendor, principal), plan.id))).plan.source.artifacts.map(artifact => artifact.name)
+  const names = (await loadSnapshot(importReader(db, namespace as Vendor, principal), await planRow(importReader(db, namespace as Vendor, principal), plan.id))).plan.source.artifacts.map(artifact => artifact.name)
   return names.length ? names.join(', ') : null
  } catch { return null }
 }
@@ -114,7 +114,7 @@ async function pendingReview(c: any): Promise<Response> {
   const pending = await pendingPlan(db, vendor)
   if (!pending?.preview || pending.started || pending.withdrawn) continue
   try {
-   const read = reader(db, vendor as Vendor, actor.id), snapshot = await loadSnapshot(read, await planRow(read, pending.id))
+   const read = importReader(db, vendor as Vendor, actor.id), snapshot = await loadSnapshot(read, await planRow(read, pending.id))
    return answer({ vendor, review: await reviewAnswer(db, vendor, actor.id, snapshot, previewResponse(snapshot, false)) })
   } catch { continue }
  }
@@ -144,7 +144,7 @@ async function readPagerDutyAccount(c: any, input: Record<string, unknown> | und
  if (input.planId !== undefined && head.plan_id !== input.planId) return answer({ error: 'import_account_changed' }, 409)
  if (!head.plan_id || !head.principal_id) return answer({ planId: null })
  if (!head.held) return answer({ error: 'snapshot_withdrawn' }, 410)
- const read = reader(db, 'pagerduty', member.id)
+ const read = importReader(db, 'pagerduty', member.id)
  try {
   const { plan } = await loadSnapshot(read, await planRow(read, head.plan_id))
   const account = pagerdutyAccount(plan)
@@ -179,7 +179,7 @@ export async function ownerImport(c: any): Promise<Response> {
 }
 
 /** Shared import workflow. The browser and agent mounts supply independent live authority. */
-export async function runImport(request:Request, env:Bindings, actor:Member, authority:()=>D1Sql, agent = false):Promise<Response> {
+export async function runImport(request:Request, env:Bindings, actor:Member, authority:()=>D1Sql, agent = false, effectPrincipal?:string):Promise<Response> {
  const base=env.DB
  const vendor = request.headers.get('X-Import-Source') ?? '', source = importSource(vendor)
  if (!source) return answer({ error: 'unknown_import_source' }, 400)
@@ -190,7 +190,7 @@ export async function runImport(request:Request, env:Bindings, actor:Member, aut
  if(typeof input?.planId==='string')auditIdentity(base,{subject:{kind:'import-plan',id:input.planId}})
  if(action==='uploads'&&typeof input?.totalBytes==='number'&&input.totalBytes>DOOR_LIMITS.maxBytes)
   return refusal(new Refusal(413,`The saved export is ${input.totalBytes} bytes, above the ${DOOR_LIMITS.maxBytes}-byte (512 KiB) limit; narrow the export and preview again. Nothing was imported or truncated.`,'SOURCE_BYTE_LIMIT'))
- const attempt = action === 'apply' && typeof input?.planId === 'string' ? importAttempt(base, { planId: input.planId }) : undefined
+ const attempt = action === 'apply' && typeof input?.planId === 'string' ? importAttempt(base, { planId: input.planId },effectPrincipal) : undefined
  const db = (attempt?.database ?? base) as D1Database
  const session = authority()
  // Reconcile uses the saved job's custody identity with the current admin's live session.
@@ -207,7 +207,7 @@ export async function runImport(request:Request, env:Bindings, actor:Member, aut
   await attempt?.finish(response.ok)
   return response
  }
- const read = reader(db, vendor as Vendor, actor.id)
+ const read = importReader(db, vendor as Vendor, actor.id)
  if (action==='account-preview'||action==='account-adopt') {
   const origin=runtimeBindings(env).AUTH_ORIGIN
   if(new URL(request.url).origin!==origin || request.headers.get('Origin')!==origin) return answer({error:'origin_required'},403)
@@ -222,6 +222,7 @@ export async function runImport(request:Request, env:Bindings, actor:Member, aut
   const resend = (path: string, value: unknown) => send(new Request(new URL(PREFIX + path, request.url), { method: 'POST', headers, body: JSON.stringify(value) }) as Request)
   const before = (await pendingPlan(db, vendor))?.id
   let response = await send(request)
+  if (effectPrincipal && !response.ok) return response
   // A plan that can never apply gives way to the next preview: this screen's own unconfirmed preview of another
   // file, as a preview always did, or any unapplied plan an erasure withdrew. It is cancelled through the door.
   for (let attempt = 0; attempt < 2 && [409, 410].includes(response.status); attempt++) {

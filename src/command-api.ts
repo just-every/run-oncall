@@ -9,6 +9,7 @@ import { isResponseChange } from './family/response-operations/incident-controls
 import { responseContext } from './manual-pages/context';
 import { pagingSnapshot } from './paging-store';
 import { loadWorkspace } from './workspace-store';
+import { recordNativeOrigins } from './automation/dispatch-origin';
 import { saveWorkspace } from './workspace-write';
 
 export function installCommand(api: ReturnType<typeof createApi>) {
@@ -25,6 +26,7 @@ export function installCommand(api: ReturnType<typeof createApi>) {
         if (!record || fields.some(field => JSON.stringify((record as any)[field]) !== JSON.stringify(input.baseValues?.[field])))
           fail('This record changed. Review the saved value before applying your edit.', 409);
       }
+      const priorOutbox=state.apiOutbox?.length??0;
       const result=command(state,actor,input,new Date(Date.now()).toISOString(),snapshot?responseContext(snapshot,Date.now()):undefined);
       if(['declare','manual-page'].includes(input.type)&&result&&typeof result==='object'&&'id' in result)setAuditSubject(c.env.DB,'entity',String(result.id));
       const guard=sessionGuard(c);
@@ -41,7 +43,10 @@ export function installCommand(api: ReturnType<typeof createApi>) {
         return {changed:false,message:'Nothing to change'};
       }
       if(snapshot){guard.sql+=' AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)';guard.values.push(snapshot.revision);}
-      await saveWorkspace(c.env.DB,state,revision,guard);return result;
+      const created=(state.apiOutbox??[]).slice(priorOutbox);
+      await saveWorkspace(c.env.DB,state,revision,guard,token=>actor.agent||actor.machine?[]:
+        recordNativeOrigins(c.env.DB,token,actor.id,created.map(item=>item.id)));
+      return result;
     };
     if(input.type==='manual-page'){
       const current=state.members.find(m=>m.id===actor.id&&m.active);if(!current||!['admin','responder'].includes(current.role))fail('Only responders and admins may create manual pages',403);

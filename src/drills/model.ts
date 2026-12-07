@@ -20,6 +20,23 @@ export const drillAdmission = `EXISTS(SELECT 1 FROM oc_intake_drills d, agent_do
     WHERE d.id=? AND d.enabled=1
     AND p.id=1 AND p.local_paused=0 AND d.policy_revision=json_extract(p.envelope,'$.revision') AND d.tenant=json_extract(p.envelope,'$.business')
     AND json_extract(p.envelope,'$.paused')=0 AND json_extract(p.envelope,'$.exp')*1000>?
+    AND ((json_extract(p.envelope,'$.catalogue')='rer-agent-classes/1' AND d.effect_seq IS NULL AND NOT EXISTS(SELECT 1 FROM agent_door_effect_head WHERE id=1))
+      OR (json_extract(p.envelope,'$.catalogue')='rer-agent-classes/2' AND d.effect_seq=json_extract(p.envelope,'$.seq')
+        AND EXISTS(SELECT 1 FROM agent_door_effect_head h WHERE h.id=1 AND h.business=d.tenant AND h.seq=d.effect_seq
+          AND h.revision=d.policy_revision AND h.installation=json_extract(p.envelope,'$.sub') AND h.iat=json_extract(p.envelope,'$.iat')
+          AND json_extract(h.authority,'$.document_sha256')=json_extract(p.envelope,'$.effect_adoption.document_sha256')
+          AND json_extract(p.envelope,'$.document.catalogue')='rer-agent-classes/2')
+        AND EXISTS(SELECT 1 FROM json_each(p.envelope,'$.effect_adoption.surfaces') WHERE value='oncall.drills.enable.suppressed')
+        AND d.grant_expires>unixepoch()
+        AND EXISTS(SELECT 1 FROM agent_door_agents a WHERE a.id=d.agent AND a.sponsor=d.sponsor AND a.revoked=0)
+        AND EXISTS(SELECT 1 FROM bs_settings s WHERE s.singleton=1 AND s.token=d.settings_token AND s.stopped=0
+          AND s.owner_id=json_extract(s.document,'$.owner_id') AND s.owner_id=json_extract(p.envelope,'$.effect_adoption.owner') AND json_extract(s.document,'$.business')=d.tenant
+          AND json_extract(s.document,'$.sub')=json_extract(p.envelope,'$.sub')
+          AND EXISTS(SELECT 1 FROM oa_bootstrap b JOIN oa_operators o ON o.id=b.claim_id JOIN operator_members l ON l.operator_id=o.id
+            JOIN oc_members m ON m.id=l.member_id WHERE b.singleton=1 AND o.status='active' AND o.role='owner'
+            AND o.email=json_extract(s.document,'$.email') AND json_extract(m.data,'$.active')=1 AND json_extract(m.data,'$.role')='admin'
+            AND ((s.owner_id=d.grant_subject AND l.member_id=d.sponsor) OR EXISTS(SELECT 1 FROM bs_team t
+              WHERE t.business_id=d.grant_subject AND t.operator_id=d.sponsor AND t.state='active' AND t.business_role='admin'))))))
     AND NOT EXISTS(SELECT 1 FROM json_each(p.envelope,'$.revoked.consents') WHERE value=d.consent)
     AND NOT EXISTS(SELECT 1 FROM agent_door_agents WHERE id=d.agent AND revoked=1)
     AND NOT EXISTS(SELECT 1 FROM json_each(p.envelope,'$.revoked.agents') WHERE value=d.agent)

@@ -28,6 +28,10 @@ export async function dispatchOutbox(env:Bindings,guard:DispatchGuard={sql:'1',v
  if(work.item&&(!held||held.revision!==revision))fail('Outbox state or authority changed; retry',409);
  let item=work.item;
  const access=held?.access;
+ if(item&&held?.effectActive&&!held.principal&&!held.nativeOrigin){
+  if(expired.length){auditOutcome(env.DB,'uncertain');await persist();}
+  return {processed:0,id:item.id,held:'effect_origin_unavailable'};
+ }
  if(item&&held?.principal){
   const who=JSON.parse(held.principal);
   // Agent work can leave only through typed invocation with its retained actor.
@@ -60,20 +64,24 @@ export async function dispatchOutbox(env:Bindings,guard:DispatchGuard={sql:'1',v
  const lease=crypto.randomUUID();item.lease=lease;item.leaseUntil=new Date(Date.now()+30000).toISOString();item.attempts++;updateOutcome(item,'sending','dispatch');
  await persist(item);
  // No network effect precedes the durable lease/audit commit. Re-read all authority after custody work.
- const beforeSend=await dispatchAuthority(env.DB,item.id);
+ const body=JSON.stringify(item.payload),timestamp=String(Math.floor(Date.now()/1000)),signature=await changeHmac(key,timestamp+'.'+body);
+ const actor=admission.agent?.label;
+ const headers={'content-type':'application/json','x-oncall-operation':item.id,'x-oncall-timestamp':timestamp,'x-oncall-signature':signature,...(actor?{'x-oncall-prepared-by':encodeURIComponent(actor),'x-oncall-actor-signature':await changeHmac(key,timestamp+'.'+body+'.'+actor)}:{})};
+ const finalGuard={sql:`EXISTS(SELECT 1 FROM oc_endpoint_credentials WHERE endpoint=? AND custody=?)
+   AND EXISTS(SELECT 1 FROM oc_api_credentials WHERE client=?) AND EXISTS(SELECT 1 FROM oc_api_credentials WHERE client=?)
+   AND (${guard.sql})`,values:[item.endpoint,credential.custody,access.origin.id,access.receiver.id,...guard.values]};
+ const beforeSend=await dispatchAuthority(env.DB,item.id,finalGuard);
  const sending=beforeSend?.item.lease===lease&&beforeSend.item.status==='sending'?beforeSend.item:null,current=beforeSend?.access;
- const keys=await env.DB.prepare('SELECT custody FROM oc_endpoint_credentials WHERE endpoint=? AND custody=? AND EXISTS(SELECT 1 FROM oc_api_credentials WHERE client=?) AND EXISTS(SELECT 1 FROM oc_api_credentials WHERE client=?)').bind(item.endpoint,credential.custody,access.origin.id,access.receiver.id).first();
- const finalAuthority=await env.DB.prepare(`SELECT 1 WHERE ${guard.sql}`).bind(...guard.values).first();
- if(!sending||!current||!finalAuthority||current.endpoint.revision!==access.endpoint.revision||current.origin.revision!==access.origin.revision||current.receiver.revision!==access.receiver.revision||!keys) {
+ // This is the final await before fetch. A delegated send has no v2 continuation.
+ const originAllowed=beforeSend&&(!beforeSend.effectActive||(!admission.agent&&!beforeSend.principal&&beforeSend.nativeOrigin));
+ if(!sending||!current||!originAllowed||!beforeSend?.useAuthority||current.endpoint.revision!==access.endpoint.revision||current.origin.revision!==access.origin.revision||current.receiver.revision!==access.receiver.revision) {
   if(sending&&beforeSend){updateOutcome(sending,'terminal','authority-revoked');await persistDispatch(env.DB,beforeSend.revision,[sending],guard);}
   return {processed:1,id:item.id,status:'terminal'};
  }
- const body=JSON.stringify(sending.payload),timestamp=String(Math.floor(Date.now()/1000)),signature=await changeHmac(key,timestamp+'.'+body);
  let status:OutboxState='uncertain',reason='network-ambiguous';
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
  try {
-  const actor=admission.agent?.label;
-  const response=await fetch(url,{method:'POST',redirect:'manual',signal:controller.signal,headers:{'content-type':'application/json','x-oncall-operation':item.id,'x-oncall-timestamp':timestamp,'x-oncall-signature':signature,...(actor?{'x-oncall-prepared-by':encodeURIComponent(actor),'x-oncall-actor-signature':await changeHmac(key,timestamp+'.'+body+'.'+actor)}:{})},body});
+  const response=await fetch(url,{method:'POST',redirect:'manual',signal:controller.signal,headers,body});
   const disposition=response.headers.get('x-oncall-result')??'',receipt=response.headers.get('x-oncall-receipt')??'';
   const verified=equalSignature(receipt,await changeHmac(key,item.id+'.'+timestamp+'.'+disposition));
   if(verified&&disposition==='accepted'&&response.status>=200&&response.status<300){status='sent';reason='accepted';}

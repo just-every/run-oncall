@@ -40,7 +40,9 @@ export function automationTools(env: Bindings): ToolDefinition[] {
         const endpoint = current.state.apiEndpoints?.find(row => row.id === item.endpoint && row.active), origin = current.state.apiClients?.find(row => row.id === item.client && row.active), receiver = current.state.apiClients?.find(row => row.id === endpoint?.client && row.active)
         if (!endpoint || !origin || !receiver || ![endpoint.owner,origin.owner,receiver.owner].every(id => activeOwner(current.state,id)) || !origin.services.includes(item.service) || !receiver.services.includes(item.service) || !receiver.permissions.includes('incidents:read')) throw new ToolRefusal('native_authority_required')
         item.clientRevision=origin.revision;item.receiverRevision=receiver.revision;item.endpointRevision=endpoint.revision;item.authorized=true;item.due=new Date(ctx.now()).toISOString();updateOutcome(item,'queued','protected-replay')
-        await persistNative(env,current)
+        // A delegated replay cannot inherit the original human command's send authority.
+        await persistNative(env,current,token=>[env.DB.prepare(`DELETE FROM oc_outbox_native_origin
+          WHERE outbox=? AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?)`).bind(item.id,token)])
       } else {
         if(!bound){
           try{await env.DB.prepare(`INSERT OR IGNORE INTO oc_agent_outbox(outbox,principal) SELECT ?,? WHERE ${current.guard.sql}`).bind(item.id,JSON.stringify({person:{id:ctx.person.id},agent:ctx.agent,scopes:ctx.scopes,clientId:ctx.clientId,consent:ctx.consent}),...current.guard.values).run()}

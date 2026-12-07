@@ -1,5 +1,7 @@
+import { agentPage } from './presentation/pages'
 import { createAgentDoor, type ToolDefinition, type ToolContext } from '../modules/agent-door/index.ts'
 import { ownerClaimConfig, type Bindings } from '../auth.server'
+import { effectAuthority } from './effect-authority'
 import { oncallPeople } from './people'
 import { localCredentials, currentScopes, runNativeOperation } from './native'
 import { importTools } from './import-tools'
@@ -36,7 +38,7 @@ export const oncallNotTools = [
 export function oncallAgentDoor(env: Bindings) {
   const claim = ownerClaimConfig(env)
   return createAgentDoor({
-    capabilities: oncallCapabilities,
+    capabilities: oncallCapabilities, effectAuthority:effectAuthority(env),
     seed: 'oncall', name: 'Oncall', specialist: 'oncall-responder', db: env.DB, origin: env.AUTH_ORIGIN,
     trust: claim ? { issuer: claim.issuer, installationId: claim.installationId, appOrigin: claim.appOrigin, publicKeys: claim.publicKeys } : null,
     erasure: { secret: env.SESSION_SECRET, async fenced(name, args) {
@@ -46,6 +48,7 @@ export function oncallAgentDoor(env: Bindings) {
       const identity = await subjectErasureIdentity(kind, args.id)
       return !!await env.DB.prepare('SELECT 1 FROM oc_erasure_fences WHERE id=?').bind(identity).first()
     } },
+    presentPage:agentPage,
     presentSummary: (tool, summary) => presentCoordinationSummary(env.DB, tool, summary),
     people: oncallPeople(env), tools: oncallTools(env), resources: oncallResources(env), notTools: oncallNotTools,
     localCredentials: request => localCredentials(env, request), currentScopes: principal => currentScopes(env, principal),

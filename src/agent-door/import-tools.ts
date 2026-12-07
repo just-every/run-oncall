@@ -3,13 +3,19 @@ import { adoptionPeople, runImport } from '../move-in/owner-door'
 import { ToolRefusal, type ToolContext, type ToolDefinition } from '../modules/agent-door/index'
 import { nativeAccess, nativeAudit, nativeCall } from './native'
 
-const actions = ['uploads', 'plan', 'account-preview', 'apply', 'reconcile', 'account-adopt']
+import { importEffects, importPrincipal, importEnabled } from './import-effects'
+import type { EffectFence } from './effect-authority'
+
+const actions = ['uploads', 'plan', 'account-preview', 'apply', 'reconcile', 'account-adopt', 'undo']
 const scope = 'imports:write'
 
 /** Reuse the bounded PagerDuty import workflow under the agent's live native authority. */
 export function importTools(env: Bindings): ToolDefinition[] {
   async function current(args: Record<string,unknown>,ctx:ToolContext) {
+    if (args.action==='undo' && ctx.grant?.catalogue!=='rer-agent-classes/2') throw new ToolRefusal('insufficient_scope')
     const access=await nativeAccess(env,ctx,scope,undefined,true)
+    if (!await env.DB.prepare('SELECT 1 WHERE '+importEnabled).first()) throw new ToolRefusal('import_disabled')
+    access.guard.sql+=' AND '+importEnabled
     if(args.action==='account-adopt' && !ctx.scopes.includes('access:write')) throw new ToolRefusal('insufficient_scope')
     return access
   }
@@ -18,6 +24,23 @@ export function importTools(env: Bindings): ToolDefinition[] {
     const {planId,reviewedFingerprint}=args.input as Record<string,unknown>
     if(typeof planId!=='string' || typeof reviewedFingerprint!=='string') throw new ToolRefusal('invalid_arguments')
     return nativeCall(()=>adoptionPeople(env.DB,member.id,planId,reviewedFingerprint))
+  }
+  async function run(args:Record<string,unknown>,ctx:ToolContext,fence?:EffectFence) {
+      const {member,guard}=await current(args,ctx)
+      if (fence) { guard.sql+=' AND ('+fence.sql+')'; guard.values.push(...fence.values) }
+      const input=args.input as Record<string,unknown>, origin=env.AUTH_ORIGIN
+      nativeAudit(env,ctx,'import.pagerduty',typeof input.planId==='string'?input.planId:'pagerduty')
+      const request=new Request(new URL('/api/operator/import/'+args.action,origin), {
+        method:'POST',headers:{Origin:origin,'Content-Type':'application/json','X-Import-Source':'pagerduty'},body:JSON.stringify(input),
+      })
+      const authority=()=>({
+        sql:`(${guard.sql}) AND EXISTS(SELECT 1 FROM bs_settings WHERE singleton=1 AND stopped=0 AND owner_id IS NOT NULL)`,
+        params:guard.values,
+      })
+      const response=await nativeCall(()=>runImport(request,env,member,authority,true,fence?importPrincipal(ctx):undefined))
+      const result=await response.json() as {code?:string;error?:string}
+      if(!response.ok)throw new ToolRefusal(result.code ?? result.error ?? 'import_refused',result.error,{reason:result.error})
+      return {result}
   }
   return [{
     name:'oncall.imports.pagerduty', title:'Move a saved PagerDuty account',
@@ -49,21 +72,6 @@ export function importTools(env: Bindings): ToolDefinition[] {
         `Reviewed people: ${people.length}`,`Plan: ${input.reviewedFingerprint}`,`Workspace: ${input.workspaceFingerprint}`,
       ]}
     },
-    async run(args,ctx) {
-      const {member,guard}=await current(args,ctx)
-      const input=args.input as Record<string,unknown>, origin=env.AUTH_ORIGIN
-      nativeAudit(env,ctx,'import.pagerduty',typeof input.planId==='string'?input.planId:'pagerduty')
-      const request=new Request(new URL('/api/operator/import/'+args.action,origin), {
-        method:'POST',headers:{Origin:origin,'Content-Type':'application/json','X-Import-Source':'pagerduty'},body:JSON.stringify(input),
-      })
-      const authority=()=>({
-        sql:`(${guard.sql}) AND EXISTS(SELECT 1 FROM bs_settings WHERE singleton=1 AND stopped=0 AND owner_id IS NOT NULL)`,
-        params:guard.values,
-      })
-      const response=await nativeCall(()=>runImport(request,env,member,authority,true))
-      const result=await response.json() as {code?:string;error?:string}
-      if(!response.ok)throw new ToolRefusal(result.code ?? result.error ?? 'import_refused',result.error,{reason:result.error})
-      return {result}
-    },
+    run, effectPolicy:importEffects(env,run),
   }]
 }

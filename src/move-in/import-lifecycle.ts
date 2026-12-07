@@ -32,7 +32,7 @@ type Scope = { planId: string } | { jobId: string }
 /** Each bounded apply owns a lease only when its first real job mutation
  * commits. The acceptance and lease share the kit's authority transaction.
  * A competing request cannot renew or release another Worker's lease. */
-export function importAttempt(db: ImportDatabase, scope: Scope) {
+export function importAttempt(db: ImportDatabase, scope: Scope, effectPrincipal?: string) {
  const token = crypto.randomUUID(), key = 'planId' in scope ? 'plan:' + scope.planId : 'job:' + scope.jobId
  const wrapped = new WeakMap<object, { statement: D1Statement; query: string }>()
  const wrap = (statement: D1Statement, query: string): D1Statement => {
@@ -63,10 +63,13 @@ export function importAttempt(db: ImportDatabase, scope: Scope) {
    const failed = queries.some(query => query && /\bUPDATE\s+ik_jobs\s+SET\s+state='failed'/i.test(query.query))
    if (failed) auditOutcome(db as unknown as D1Database, 'failed')
    let result: unknown[]
-   try { result = await db.batch([accepted, guard, lease, ...native]) }
+   const origin = effectPrincipal && 'planId' in scope && queries.some(q=>q && /\bINSERT\s+INTO\s+ik_jobs\b/i.test(q.query))
+    ? [db.prepare(`INSERT INTO oc_effect_import_origins(job,principal)
+      SELECT id,? FROM ik_jobs WHERE operation_key=?`).bind(effectPrincipal,'door:'+scope.planId)] : []
+   try { result = await db.batch([accepted, guard, lease, ...native, ...origin]) }
    finally { if (failed) auditOutcome(db as unknown as D1Database) }
    touched = true
-   return result.slice(3)
+   return result.slice(3,3+native.length)
   },
  }
  return { database, async finish(success: boolean) {

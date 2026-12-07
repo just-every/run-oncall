@@ -33,14 +33,20 @@ export function endpointUrl(value:unknown) {
  if(!/^\/[A-Za-z0-9/_-]{0,256}$/.test(u.pathname)||u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.port&&u.port!=='443'||parts.length!==4||parts.some(n=>!Number.isInteger(n)||n<0||n>255)||u.hostname!==parts.join('.')||a===0||a===10||a===127||a>=224||a===169&&b===254||a===172&&b>=16&&b<=31||a===192&&(b===168||b===0||b===2||b===88&&c===99)||a===100&&b>=64&&b<=127||a===198&&(b===18||b===19||b===51&&c===100)||a===203&&b===0&&c===113)fail('Endpoint must use a globally routable HTTPS IPv4 address, port 443, without credentials, query or fragment');
  return u.href;
 }
+/** The same receiver expansion governs effect admission and native enqueue. */
+export function eventReceivers(state:State,service:string) {
+ return (state.apiEndpoints??[]).flatMap(endpoint=>{
+  const client=state.apiClients?.find(c=>c.id===endpoint.client&&c.active);
+  if(!endpoint.active||!client||!client.permissions.includes('incidents:read')||!activeOwner(state,client.owner)||!activeOwner(state,endpoint.owner)||!endpoint.services.includes(service)||!client.services.includes(service))return [];
+  return [{endpoint,client}];
+ });
+}
 export function enqueueEvents(state:State,incident:Incident,input:any,actor:Member) {
  const event:EventType|undefined=['declare','manual-page'].includes(input.type)?'trigger':input.type==='reassign'?'reassignment':input.type==='assign-role'?'role':['action','complete','accept-action'].includes(input.type)?'follow-up':input.type==='bulk-acknowledge'||input.type==='transition'&&input.state==='acknowledged'?'acknowledgment':input.type==='bulk-resolve'||input.type==='transition'&&input.state==='resolved'?'resolution':undefined;
  if(!event)return;
  const entry=incident.timeline.at(-1)!;
  let pending=unfinishedDeliveries(state);
- for(const endpoint of state.apiEndpoints??[]) {
-  const client=state.apiClients?.find(c=>c.id===endpoint.client&&c.active);
-  if(!endpoint.active||!client||!client.permissions.includes('incidents:read')||!activeOwner(state,client.owner)||!activeOwner(state,endpoint.owner)||!endpoint.services.includes(incident.service)||!client.services.includes(incident.service))continue;
+ for(const {endpoint,client} of eventReceivers(state,incident.service)) {
   // Machine-originated work is also fenced by its own originating client at dispatch.
   const origin=actor.machine?(actor.agent?actor.agent.client??client.id:actor.id):client.id;
   const id=crypto.randomUUID(),at=entry.at;

@@ -23,7 +23,7 @@ export function fixtureDurableObjects(config) {
  ]));
 }
 
-function workspaceFixture(main, {clock=false,initialTime,fetchSource='',workspaceSource='',requestOrigin,d1PlacementMeta} = {}) {
+function workspaceFixture(main, {clock=false,initialTime,fetchSource='',workspaceSource='',requestOrigin,d1PlacementMeta,d1Clock=false} = {}) {
  const entry=JSON.stringify('./'+main);
  // Clock, outbound fetch and measurement controls must run in the same object
  // as application requests and scheduled work. Origin and placement metadata are ingress controls.
@@ -89,6 +89,16 @@ export * from ${entry};
 ${clockSource}
 ${fetchSource}
 class WorkspaceControls extends OncallWorkspace {
+ ${d1Clock?`
+ constructor(state, env){
+  const db=env.DB;
+  const clocked=new Proxy(db,{get(target,key){
+   if(key==='prepare')return sql=>target.prepare(sql.replaceAll('unixepoch()',String(Math.floor(Date.now()/1000))));
+   const value=Reflect.get(target,key,target);
+   return typeof value==='function'?value.bind(target):value;
+  }});
+  super(state,{...env,DB:clocked});
+ }`:''}
  async fetch(request){
   const path=new URL(request.url).pathname;
   ${clockControl}
@@ -117,7 +127,7 @@ export async function automationRuntime(edge=()=>new Response('refused',{status:
  const directory=await mkdtemp(join(tmpdir(),'oncall-automation-')),build=resolve('dist/server'),config=JSON.parse(await readFile(join(build,'wrangler.json'),'utf8')),entry=join(build,config.main);
  const modules=[entry,...(await walk(build)).filter(p=>p!==entry&&types[extname(p)])].map(path=>({type:types[extname(path)],path}));
  if(native.clock!==undefined){
-  modules.unshift({type:'ESModule',path:join(build,'.automation-clock.mjs'),contents:workspaceFixture(config.main,{clock:true,initialTime:native.clock})});
+  modules.unshift({type:'ESModule',path:join(build,'.automation-clock.mjs'),contents:workspaceFixture(config.main,{clock:true,initialTime:native.clock,requestOrigin:native.requestOrigin,d1Clock:native.d1Clock})});
  }
  const freePort=async()=>{const socket=createServer();await new Promise(r=>socket.listen(0,'127.0.0.1',r));const selected=socket.address().port;await new Promise(r=>socket.close(r));return selected;};
  let port=await freePort();
