@@ -40,7 +40,7 @@ export function drillTools(env: Bindings): ToolDefinition[] {
   }
   async function policyView(args: Args, access: NativeAccess, row: Awaited<ReturnType<typeof readDrill>>) {
     const ordinary=await intakePolicy(env,access,String(args.source),String(args.service))
-    const route=row && await drillView(env.DB,row,ordinary.endpoint)
+    const route=row && await drillView(env,row,ordinary.endpoint)
     const policyRevision=await env.DB.prepare(`SELECT json_extract(envelope,'$.revision') AS revision
       FROM agent_door_state WHERE id=1 AND (${access.guard.sql})`).bind(...access.guard.values).first<number>('revision')
     if (policyRevision===null || !Number.isSafeInteger(policyRevision)) throw new ToolRefusal('revision_conflict')
@@ -112,9 +112,10 @@ export function drillTools(env: Bindings): ToolDefinition[] {
             if (view.digest!==args.digest) throw new ToolRefusal('revision_conflict')
           }
           if (action==='acknowledge' && !row.enabled) throw new ToolRefusal('drill_not_enabled','Enable the drill route before acknowledging it')
-          sql=(action==='acknowledge'?'UPDATE oc_intake_drills SET acknowledged=coalesce(acknowledged,?)':action==='enable'?"UPDATE oc_intake_drills SET enabled=1,consent=?,grant_subject=?,grant_expires=?,effect_seq=CASE WHEN ? THEN (SELECT json_extract(envelope,'$.seq') FROM agent_door_state WHERE id=1) END,settings_token=CASE WHEN ? THEN (SELECT token FROM bs_settings WHERE singleton=1) END,policy_revision=(SELECT json_extract(envelope,'$.revision') FROM agent_door_state WHERE id=1)":'DELETE FROM oc_intake_drills')+
+          if (action==='enable' && fence && !ctx.grant?.receiver) throw new ToolRefusal('receiver_unqualified')
+          sql=(action==='acknowledge'?'UPDATE oc_intake_drills SET acknowledged=coalesce(acknowledged,?)':action==='enable'?"UPDATE oc_intake_drills SET enabled=1,consent=?,receiver_grant=?,grant_subject=?,grant_expires=?,effect_seq=CASE WHEN ? THEN (SELECT json_extract(envelope,'$.seq') FROM agent_door_state WHERE id=1) END,settings_token=CASE WHEN ? THEN (SELECT token FROM bs_settings WHERE singleton=1) END,policy_revision=(SELECT json_extract(envelope,'$.revision') FROM agent_door_state WHERE id=1)":'DELETE FROM oc_intake_drills')+
             ' WHERE id=? AND source=? AND service=? AND tenant=? AND sponsor=? AND agent=?'+(action==='acknowledge'?' AND enabled=1':'')
-          params=[...(action==='enable'?[ctx.consent??null,fence?ctx.grant!.subject:null,fence?ctx.grant!.expires:null,Number(!!fence),Number(!!fence)]:action==='acknowledge'?[new Date().toISOString()]:[]),id,source,service,tenant,ctx.person.id,ctx.agent.id]
+          params=[...(action==='enable'?[ctx.consent??null,fence?JSON.stringify({claim:ctx.grant!.receiver,scopes:ctx.scopes}):null,fence?ctx.grant!.subject:null,fence?ctx.grant!.expires:null,Number(!!fence),Number(!!fence)]:action==='acknowledge'?[new Date().toISOString()]:[]),id,source,service,tenant,ctx.person.id,ctx.agent.id]
         }
         nativeAudit(env,ctx,'drill.'+action,id)
         const write=env.DB.prepare(sql+' AND ('+guard.sql+') RETURNING id').bind(...params,...guard.values)

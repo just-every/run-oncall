@@ -1,3 +1,4 @@
+import { receiverQualification } from './receiver-qualification'
 import { agentPage } from './presentation/pages'
 import { createAgentDoor, type ToolDefinition, type ToolContext } from '../modules/agent-door/index.ts'
 import { ownerClaimConfig, type Bindings } from '../auth.server'
@@ -48,6 +49,7 @@ export function oncallAgentDoor(env: Bindings) {
       const identity = await subjectErasureIdentity(kind, args.id)
       return !!await env.DB.prepare('SELECT 1 FROM oc_erasure_fences WHERE id=?').bind(identity).first()
     } },
+    receiverQualification:receiverQualification(env),
     presentPage:agentPage,
     presentSummary: (tool, summary) => presentCoordinationSummary(env.DB, tool, summary),
     people: oncallPeople(env), tools: oncallTools(env), resources: oncallResources(env), notTools: oncallNotTools,

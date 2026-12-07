@@ -24,7 +24,7 @@ export function effectAuthority(env: Bindings) {
       AND o.email=json_extract(s.document,'$.email') AND o.id=? AND o.version=? AND l.member_id=? AND m.data=?)`,
       values:[...authority.guard.values,native.operatorId,native.operatorVersion,native.id,native.data]}
     if (!await env.DB.prepare('SELECT 1 WHERE '+guard.sql).bind(...guard.values).first()) return null
-    return {owner:authority.owner, guard}
+    return {owner:authority.owner,receiverOwnerId:native.operatorId,guard}
   }
 }
 

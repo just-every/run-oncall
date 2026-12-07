@@ -1,3 +1,4 @@
+import {signalFence} from './receiver-authority'
 import {admitDrill,drillAdmission,readDrill} from './model'
 import {fail} from '../family/response-operations/domain'
 import {parseNativeRequest} from '../native-incomplete'
@@ -48,6 +49,9 @@ async function receiver(c:any, deps:IntakeDependencies, id:string, digest:string
   auditIdentity(db,{actor:{kind:'intake-source',id:child},source:{kind:'intake-source',id:child}})
   guard.sql+=' AND '+drillAdmission+' AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?)'
   guard.values.push(id,Date.now(),state.revision)
+  const effect=await signalFence(c.env,row)
+  guard.sql+=' AND ('+effect.sql+')'
+  guard.values.push(...effect.values)
   const budget=()=>beginRate(c,deps,state,{id:child,name:'Isolated intake drill',owner:row.sponsor},guard)
   return {state,budget,row,signing}
 }

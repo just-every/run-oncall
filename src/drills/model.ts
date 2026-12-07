@@ -1,10 +1,12 @@
+import type { Bindings } from '../auth.server'
+import { signalFence } from './receiver-authority'
 import { fail } from '../family/response-operations/domain'
 import type { RateAdmission } from '../intake-rate/admission'
 
 export type Drill = {
   id: string; source: string; service: string; tenant: string; sponsor: string; agent: string
   enabled: number; alert: string | null; opened: string | null; recovered: string | null; severity: string | null
-  acknowledged: string | null
+  effect_seq:number|null; receiver_grant:string|null; acknowledged: string | null
 }
 export const drillPolicy = {
   action: 'suppress', fallback: 'reject', recipients: [], escalation: 'none',
@@ -48,12 +50,13 @@ export function readDrill(db: D1Database, id: string) {
   return db.prepare('SELECT * FROM oc_intake_drills WHERE id=?').bind(id).first<Drill>()
 }
 
-export async function drillView(db: D1Database, row: Drill, endpoint: string) {
+export async function drillView(env: Bindings, row: Drill, endpoint: string) {
+  const db=env.DB, fence=await signalFence(env,row)
   const paging = await db.prepare(`SELECT
     (SELECT COUNT(*) FROM oc_on_call_due WHERE alert=?) AS queuedRuns,
     (SELECT COUNT(*) FROM oc_page_deliveries WHERE alert=?) AS deliveryRecords`)
     .bind(row.alert,row.alert).first<{queuedRuns:number;deliveryRecords:number}>()
-  const admitting=!!await db.prepare('SELECT 1 WHERE '+drillAdmission).bind(row.id,Date.now()).first()
+  const admitting=!!await db.prepare('SELECT 1 WHERE '+drillAdmission+' AND ('+fence.sql+')').bind(row.id,Date.now(),...fence.values).first()
   return {admitting,id: row.id, source: row.source, service: row.service, enabled: Boolean(row.enabled),
     endpoint: endpoint === '/v2/enqueue' ? endpoint : '/api/ingress/intake:drill:'+row.id, key: row.id, policy: drillPolicy, paging,
     acknowledgedAt: row.acknowledged,

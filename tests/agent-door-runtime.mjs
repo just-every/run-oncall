@@ -51,7 +51,7 @@ export function assertAgentReadUnchanged(before,after){
 }
 
 /** Real emitted Worker, native D1 and native owner lifecycle; only paid egress is replaced. */
-export async function agentRuntime({clock, pagingRecorder, allowNativeWebhook=false, businessId='northline-response', ownerId=randomUUID()}={}){
+export async function agentRuntime({deployment={},clock, pagingRecorder, allowNativeWebhook=false, businessId='northline-response', ownerId=randomUUID()}={}){
  let platformTime=clock;
  const pair=await webcrypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
  const kid=randomUUID(),publicKeys={[kid]:await webcrypto.subtle.exportKey('jwk',pair.publicKey)};
@@ -59,7 +59,7 @@ export async function agentRuntime({clock, pagingRecorder, allowNativeWebhook=fa
  let providerFixture=null;
  const fixtures={set(origin,value){assert.equal(origin,'https://8.8.8.8');providerFixture=value}};
  const runtime=await automationRuntime(request=>pagingRecorder ? pagingRecorder.fetch(request) : edge.fetch(request,{fixture:providerFixture,allowNative:allowNativeWebhook}),{clock,bindings:origin=>({
-  ...pagingRecorder?.bindings,OWNER_EMAIL:email,SETUP_TOKEN:setupToken,INBOUND_EMAIL_DOMAIN:'inbound.example.test',RER_OWNER_CLAIM_ISSUER:issuer,RER_OWNER_CLAIM_INSTALLATION_ID:installationId,RER_OWNER_CLAIM_PUBLIC_KEYS:JSON.stringify(publicKeys),
+  ...pagingRecorder?.bindings,...deployment,OWNER_EMAIL:email,SETUP_TOKEN:setupToken,INBOUND_EMAIL_DOMAIN:'inbound.example.test',RER_OWNER_CLAIM_ISSUER:issuer,RER_OWNER_CLAIM_INSTALLATION_ID:installationId,RER_OWNER_CLAIM_PUBLIC_KEYS:JSON.stringify(publicKeys),
   RER_BUSINESS_TRUST:JSON.stringify({v:1,issuer,audience:origin,subject:installationId,email,keys:publicKeys}),
  })});
  try{

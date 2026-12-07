@@ -6,18 +6,21 @@ import { agentRuntime } from './agent-door-runtime.mjs'
 import { recoveredResolutionTarget } from './oncall-agent-fixtures.mjs'
 import { previewSavedFile, completeSavedImport } from '../scripts/move-pagerduty.mjs'
 
+import {fixtureDeployment,localRelease} from './oncall-effect-release.mjs'
+
 const document=JSON.parse(await readFile(new URL('./fixtures/effect-policy.json',import.meta.url)))
 const secret=()=>randomBytes(32).toString('hex')
 
 export async function oncallEffectJourney() {
   const ownerId=document.rules.find(r=>r.class==='customer-send').approver[0].slice(7)
-  const w=await agentRuntime({clock:Date.now(),allowNativeWebhook:true,ownerId,businessId:'9ef6565d-96e8-483c-99ba-a496b0bb2af1'})
+  const w=await agentRuntime({deployment:fixtureDeployment,clock:Date.now(),allowNativeWebhook:true,ownerId,businessId:'9ef6565d-96e8-483c-99ba-a496b0bb2af1'})
   const policyDigest=createHash('sha256').update(canonical(document)).digest('hex')
   let effectsActive=false
-  const scope=()=>effectsActive?({seed:'oncall',policy:{installation_id:w.context.signer.installationId,seq:w.context.seq,
-    revision:w.context.revision,catalogue:document.catalogue,document_sha256:policyDigest}}):{}
+  const release=await localRelease(w)
+  const scope=name=>effectsActive?({seed:'oncall',scope:release.claim(name).scope,policy:{installation_id:w.context.signer.installationId,seq:w.context.seq,
+    revision:w.context.revision,catalogue:document.catalogue,document_sha256:policyDigest,receiver:release.claim(name).receiver}}):{}
 
-  const call=(name,args,overrides={})=>w.tool('oncall.'+name,{...args,...(name==='drills.inspect'?{}:{idempotency_key:randomUUID()})},{...scope(),...overrides})
+  const call=(name,args,overrides={})=>w.tool('oncall.'+name,{...args,...(name==='drills.inspect'?{}:{idempotency_key:randomUUID()})},{...scope(name),...overrides})
   async function success(name,args) {
     const result=await call(name,args)
     assert.equal(result.result?.isError,false,name+' '+JSON.stringify(result.result?._meta?.['com.runeditrun/error']??result.body.error))
@@ -42,7 +45,7 @@ export async function oncallEffectJourney() {
       catalogue:document.catalogue,confirmed_by:ownerId,confirmed_at:new Date(iat*1000).toISOString(),iat,
     })
     revisions.set(revision,revision_signature)
-    const response=await w.adopt(document,{catalogue:document.catalogue,revision_signature,...options})
+    const response=await w.adopt(document,{receiver_authority:release.authority,catalogue:document.catalogue,revision_signature,...options})
     assert.equal(response.status,200,response.ok?'':await response.text())
     effectsActive=true
     return (await response.json()).door.effects
@@ -105,7 +108,7 @@ export async function oncallEffectJourney() {
     await setImports(false)
     const item=before.outbox.find(row=>row.incident===queued.id)
     assert.ok(item)
-    await refused('automation.dispatch',{id:item.id,revision:item.revision},'effect_surface_unsupported')
+    await refused('automation.dispatch',{id:item.id,revision:item.revision},'insufficient_scope')
     const dispatched=await http('/api/automation/dispatch',{})
     assert.equal(dispatched.processed,0)
     assert.deepEqual((await snapshot()).outbox,before.outbox)
@@ -145,6 +148,8 @@ export async function oncallEffectJourney() {
     assert.equal(checked.route.alert.state,'recovered')
     assert.deepEqual(checked.route.paging,{queuedRuns:0,deliveryRecords:0})
     await refused('drills.retire',drill,'effect_evidence_unavailable')
+    await release.withdraw('drills:write')
+    assert.ok((await signal('trigger')).status>=400)
     await adopt({revision:w.context.revision})
     assert.equal((await signal('trigger')).status,400)
     assert.deepEqual((await snapshot()).outbox,before.outbox)
