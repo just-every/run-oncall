@@ -31,7 +31,7 @@ export function createApi() {
       const conflict=/CONFLICT|GUARD|SUPERSEDED|BUSY/.test(importCode);
       return c.json({error:`The import journal refused this ${conflict?'change because imported data or current authority changed meanwhile':'request'}; check the job's state before trying again.`,code:importCode},conflict?409:400);
     }
-    console.error("oncall request failure", error.name);
+    console.error("oncall request failure", error.name, c.req.method, c.req.path, String(error.message).slice(0, 300), String(error.stack ?? "").split("\n").slice(1, 6).join(" | "));
     return c.json(
       { error: "Storage or server failure; no success confirmed" },
       503,

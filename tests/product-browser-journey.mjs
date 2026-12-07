@@ -1,4 +1,5 @@
 import {readableErasure,coveredSwap,nextCoverageBrowser} from './stranger-trip-steps.mjs'
+import {explainReset,memorySnapshot} from './reset-diagnostics.mjs'
 import {localPart,mail,recoveryRules,savedEmailBundle} from './email-fixtures.mjs'
 import {durableSnapshot,ruleDeclarationAuditFault} from './worker.mjs'
 import {alertTriageTimeFixture} from './triage-time-fixture.mjs'
@@ -2848,9 +2849,12 @@ export async function importedEmailBrowser(page,context,worker) {
  const directory=process.env.ONCALL_BROWSER_EVIDENCE??'./evidence/browser',origin=new URL(page.url()).origin;
  await mkdir(directory,{recursive:true});await page.setViewportSize({width:1440,height:1000});
  const api=async(path,data)=>{
-  const response=data===undefined?await context.request.get(path):await context.request.post(path,{headers:{origin},data});
+  let response;
+  try{response=data===undefined?await context.request.get(path):await context.request.post(path,{headers:{origin},data});}
+  catch(error){await explainReset(error,{path,context,worker});throw error}
   assert.ok(response.ok(),path+' '+response.status());return response.json();
  };
+ memorySnapshot('email-import-start');
  const session=await api('/api/session');
  const service='synthetic-oncall-email-browser';
  await api('/api/command',{type:'service',id:service,name:'Email monitor',environment:'test',owner:session.member.id,runbook:[],pager:''});
@@ -2892,10 +2896,10 @@ export async function importedEmailBrowser(page,context,worker) {
   await screens(vendor+'-inactive');
   await panel.getByRole('button',{name:'Activate email integration',exact:true}).click();
   const confirmation=panel.getByRole('button',{name:'Confirm email activation',exact:true});
-  await confirmation.click();
+  memorySnapshot('before-activation-'+vendor);await confirmation.click();
   await page.getByLabel('Private email address',{exact:true}).waitFor();
   const address=await page.getByLabel('Private email address',{exact:true}).inputValue();assert.ok(address.endsWith('@inbound.example.test'));
-  const created=await api('/api/email'),active=created.addresses.find(a=>!before.addresses.some(old=>old.id===a.id));assert.ok(active);
+  memorySnapshot('after-activation-'+vendor);const created=await api('/api/email'),active=created.addresses.find(a=>!before.addresses.some(old=>old.id===a.id));assert.ok(active);
   assert.equal(active.service,service);assert.equal(created.versions.find(v=>v.address===active.id).version,1);
   await screens(vendor+'-activated');await page.getByRole('button',{name:'Done',exact:true}).click();
   assert.ok(!(await page.content()).includes(address),'one-time address leaves the document');

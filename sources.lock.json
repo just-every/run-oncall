@@ -1924,7 +1924,7 @@
       "executable": false
     },
     "src/api-boundary.ts": {
-      "sha256": "29ad35411845f50f9f747a627e4fc99a24371b9330341f313b71223313348193",
+      "sha256": "8f0723fd9a85b99588e30db4fc4aed729b1ed7a42a2c311289531b86d36ef2cf",
       "executable": false
     },
     "src/api-keys.ts": {
@@ -7384,7 +7384,7 @@
       "executable": false
     },
     "tests/product-browser-journey.mjs": {
-      "sha256": "d83a2d9fdb4483d00d5040b25192a38507af61eb8097f7282ea78eb12ccebc0d",
+      "sha256": "7b804f47b5241b1fc223a2eb73ce7c13e406ff1e5e92002486a03c7e4273b0ed",
       "executable": false
     },
     "tests/product-browser.mjs": {
@@ -7405,6 +7405,10 @@
     },
     "tests/readiness.mjs": {
       "sha256": "830b653649e5f8b7970f2171be0d3eea93ec5e7bc816fc0ae9ddc6ff0a3a7d2c",
+      "executable": false
+    },
+    "tests/reset-diagnostics.mjs": {
+      "sha256": "921cffec0a1df5e9b4355aadf6da031b2a1acbc941060cad56a8b1e7c8d7fcc3",
       "executable": false
     },
     "tests/response-report-fixture.mjs": {
