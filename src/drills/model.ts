@@ -6,7 +6,7 @@ import type { RateAdmission } from '../intake-rate/admission'
 export type Drill = {
   id: string; source: string; service: string; tenant: string; sponsor: string; agent: string
   enabled: number; alert: string | null; opened: string | null; recovered: string | null; severity: string | null
-  effect_seq:number|null; receiver_grant:string|null; acknowledged: string | null
+  effect_seq:number|null; receiver_grant:string|null; grant_subject:string|null; acknowledged: string | null
 }
 export const drillPolicy = {
   action: 'suppress', fallback: 'reject', recipients: [], escalation: 'none',
