@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { autonomousPolicy, accessToken, canonical, signJws } from '../src/modules/agent-door/conformance/crypto.mjs'
 import { agentRuntime } from './agent-door-runtime.mjs'
 import { recoveredResolutionTarget } from './oncall-agent-fixtures.mjs'
@@ -115,7 +115,7 @@ export async function oncallEffectJourney() {
     assert.equal(resolved.state,'resolved')
     assert.deepEqual((await snapshot()).outbox,before.outbox)
     const service='agent-foreign-service',sourceKey=secret()
-    await http('/api/routing/keys',{id:'tested',name:'Synthetic ordinary intake',provider:'pagerduty',scope:[service],owner,
+    await http('/api/routing/keys',{id:'tested',name:'Synthetic signed Uptime source',provider:'native',authentication:'signed',scope:[service],owner,
       key:sourceKey,revision:0,rules:[],catchAll:service},201)
     const target={service,source:'intake:tested'}
     const prepare=async key=>({...target,id:(await success('drills.prepare',{...target,credential_sha256:createHash('sha256').update(key).digest('hex')})).id})
@@ -128,10 +128,15 @@ export async function oncallEffectJourney() {
     assert.equal(legacyInspect.result?.isError,false)
     assert.deepEqual(legacyInspect.result.structuredContent.policy.recipients,[])
     assert.equal((await success('drills.enable',{...drill,digest:view.digest})).state,'enabled')
-    const signal=async(action)=>w.request(w.origin+view.route.endpoint,{method:'POST',headers:{'content-type':'application/json'},
-      body:JSON.stringify({routing_key:key,event_action:action,dedup_key:drill.id,...(action==='trigger'?{payload:{summary:'Synthetic signal',severity:'critical',source:'fixture'}}:{})})})
-    assert.equal((await signal('trigger')).status,202)
-    assert.equal((await signal('resolve')).status,202)
+    const signal=async intent=>{
+      const timestamp=String(Math.floor(w.context.now()/1000))
+      const body=JSON.stringify({source:'intake:drill:'+drill.id,eventId:randomUUID(),service,environment:'production',
+        key:drill.id,generation:drill.id,intent,severity:'critical',title:'Isolated Uptime rehearsal',observedAt:new Date(w.context.now()).toISOString()})
+      return w.request(w.origin+view.route.endpoint,{method:'POST',body,headers:{'content-type':'application/json',
+        authorization:'Bearer '+key,'x-oncall-timestamp':timestamp,'x-oncall-signature':createHmac('sha256',sourceKey).update(timestamp+'.'+body).digest('hex')}})
+    }
+    assert.equal((await signal('trigger')).status,200)
+    assert.equal((await signal('recover')).status,200)
     const tick=await w.request(w.origin+'/cdn-cgi/local/scheduled')
     assert.equal(tick.status,200)
     await tick.text()
