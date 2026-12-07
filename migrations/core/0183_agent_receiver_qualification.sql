@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS agent_door_receiver_qualifications (
   scope TEXT NOT NULL,
   statement_json TEXT NOT NULL CHECK(json_valid(statement_json)),
   withdrawn_at TEXT
-);
+) WITHOUT ROWID;
 CREATE UNIQUE INDEX IF NOT EXISTS agent_door_receiver_active_scope
   ON agent_door_receiver_qualifications(business_id, installation_id, seed, scope) WHERE withdrawn_at IS NULL;
 CREATE TRIGGER IF NOT EXISTS agent_door_receiver_qualification_new_id
@@ -16,9 +16,13 @@ CREATE TRIGGER IF NOT EXISTS agent_door_receiver_qualification_new_id
   BEGIN SELECT RAISE(ABORT,'receiver_qualification_exists'); END;
 CREATE TRIGGER IF NOT EXISTS agent_door_receiver_qualification_withdraw_only
   BEFORE UPDATE ON agent_door_receiver_qualifications
-  WHEN OLD.withdrawn_at IS NOT NULL OR NEW.withdrawn_at IS NULL OR NEW.id IS NOT OLD.id
-    OR NEW.business_id IS NOT OLD.business_id OR NEW.installation_id IS NOT OLD.installation_id
-    OR NEW.seed IS NOT OLD.seed OR NEW.scope IS NOT OLD.scope OR NEW.statement_json IS NOT OLD.statement_json
+  WHEN NEW.id IS NOT OLD.id OR NEW.withdrawn_at IS NULL
+    OR (OLD.withdrawn_at IS NOT NULL AND NEW.withdrawn_at IS NOT OLD.withdrawn_at)
+    OR NOT (
+      (OLD.withdrawn_at IS NULL AND NEW.business_id IS OLD.business_id AND NEW.installation_id IS OLD.installation_id
+       AND NEW.seed IS OLD.seed AND NEW.scope IS OLD.scope AND NEW.statement_json IS OLD.statement_json)
+      OR (NEW.business_id='' AND NEW.installation_id='' AND NEW.seed='' AND NEW.scope='' AND NEW.statement_json='{}')
+    )
   BEGIN SELECT RAISE(ABORT,'receiver_qualification_immutable'); END;
 CREATE TRIGGER IF NOT EXISTS agent_door_receiver_qualification_keep
   BEFORE DELETE ON agent_door_receiver_qualifications

@@ -190,7 +190,7 @@ export async function oncallEffectJourney() {
     assert.equal(cutoff.status,'terminal')
     assert.equal((await w.outboundRequests()).length,attempts.length)
     console.log('PASS /2 dispatch: legacy and missing delegated custody hold, confirmed native session dispatch reaches signed recorder once')
-    await adopt({paused:true,revision:w.context.revision})
+    await adopt({paused:true,revision:w.context.revision,receiver_authority:{epoch:release.authority.epoch+1,bindings:[]}})
     const stopped=await signal('trigger')
     assert.ok(stopped.status>=400)
     assert.deepEqual(await w.outboundRequests(),attempts)
