@@ -17,7 +17,7 @@ const modes=['uploads','plan','account-preview','apply','reconcile','undo']
 type Args=Record<string,unknown>
 type Policy=NonNullable<ToolDefinition['effectPolicy']>
 const held=():never=>{throw new ToolRefusal('effect_evidence_unavailable')}
-const importEnabled="EXISTS(SELECT 1 FROM ik_door_settings WHERE installation_id='oncall' AND enabled=1)"
+export const importEnabled="EXISTS(SELECT 1 FROM ik_door_settings WHERE installation_id='oncall' AND enabled=1)"
 export function importPrincipal(ctx:ToolContext) {
   return sha256(canonicalJson([ctx.grant!.business,ctx.grant!.installation,ctx.agent.id,ctx.person.id]))
 }

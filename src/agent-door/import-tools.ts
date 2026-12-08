@@ -3,7 +3,7 @@ import { adoptionPeople, runImport } from '../move-in/owner-door'
 import { ToolRefusal, type ToolContext, type ToolDefinition } from '../modules/agent-door/index'
 import { nativeAccess, nativeAudit, nativeCall } from './native'
 
-import { importEffects, importPrincipal } from './import-effects'
+import { importEffects, importPrincipal, importEnabled } from './import-effects'
 import type { EffectFence } from './effect-authority'
 
 const actions = ['uploads', 'plan', 'account-preview', 'apply', 'reconcile', 'account-adopt', 'undo']
@@ -14,6 +14,11 @@ export function importTools(env: Bindings): ToolDefinition[] {
   async function current(args: Record<string,unknown>,ctx:ToolContext) {
     if (args.action==='undo' && ctx.grant?.catalogue!=='rer-agent-classes/2') throw new ToolRefusal('insufficient_scope')
     const access=await nativeAccess(env,ctx,scope,undefined,true)
+    // /1 calls never meet the /2 effect policy's own check (import-effects prepare/execute), so the switch is held here and in the write predicate.
+    if(ctx.grant?.catalogue!=='rer-agent-classes/2'){
+      if(!await env.DB.prepare('SELECT 1 WHERE '+importEnabled).first()) throw new ToolRefusal('import_disabled')
+      access.guard.sql+=' AND '+importEnabled
+    }
     if(args.action==='account-adopt' && !ctx.scopes.includes('access:write')) throw new ToolRefusal('insufficient_scope')
     return access
   }
