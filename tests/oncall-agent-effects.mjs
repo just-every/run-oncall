@@ -7,6 +7,7 @@ import { recoveredResolutionTarget } from './oncall-agent-fixtures.mjs'
 import { previewSavedFile, completeSavedImport } from '../scripts/move-pagerduty.mjs'
 
 import {fixtureDeployment,localRelease} from './oncall-effect-release.mjs'
+import {intakeOriginCase} from './oncall-agent-intake-origin.mjs'
 
 const document=JSON.parse(await readFile(new URL('./fixtures/effect-policy.json',import.meta.url)))
 const secret=()=>randomBytes(32).toString('hex')
@@ -191,7 +192,7 @@ export async function oncallEffectJourney() {
     const sent=after.find(row=>row.id===delivered.id)
     assert.equal(sent.incident,own.id)
     assert.deepEqual(after.filter(row=>row.incident===queued.id),before.outbox.filter(row=>row.incident===queued.id))
-    const attempts=await w.outboundRequests()
+    let attempts=await w.outboundRequests()
     assert.equal(attempts.length,legacyRequests.length+1)
     assert.equal(JSON.parse(attempts.at(-1).body).operationId,delivered.id)
     // Drop the next native receipt at the lease commit to exercise the last check before fetch.
@@ -201,6 +202,8 @@ export async function oncallEffectJourney() {
     assert.equal(cutoff.status,'terminal')
     assert.equal((await w.outboundRequests()).length,attempts.length)
     console.log('PASS /2 dispatch: legacy and missing delegated custody hold, confirmed native session dispatch reaches signed recorder once')
+    await intakeOriginCase(w,http,secret)
+    attempts=await w.outboundRequests()
     await adopt({paused:true,revision:w.context.revision,receiver_authority:{epoch:release.authority.epoch+1,bindings:[]}})
     const stopped=await signal('trigger')
     assert.ok(stopped.status>=400)

@@ -58,6 +58,9 @@ export function importTools(env: Bindings): ToolDefinition[] {
       })
       const response=await nativeCall(()=>runImport(request,env,member,authority,true,fence?importPrincipal(ctx):undefined))
       const result=await response.json() as {code?:string;error?:string}
+      // A switch closed inside the write aborts the batch as the kit's generic conflict; say why.
+      if(fence && !response.ok && result.error==='import_door_conflict'
+        && !await env.DB.prepare("SELECT 1 FROM ik_door_settings WHERE installation_id='oncall' AND enabled=1").first())throw new ToolRefusal('import_disabled')
       if(!response.ok)throw new ToolRefusal(result.code ?? result.error ?? 'import_refused',result.error,{reason:result.error})
       return {result}
   }

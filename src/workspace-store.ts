@@ -3,6 +3,7 @@ import {stopRecoveredDeadlines} from './incident-deadlines/model';
 import { refreshBusinessStatus } from './business-status/model';
 import { restoreErasureFences, erasureFencesQuery } from './erasure-fence'
 import { storedReceipt, nativePrefixWrites } from './native-prefix-store'
+import { automationOrigins } from './automation/automation-origin'
 import { authoredWorkspace } from './workspace-profile'
 import { empty, fail, type State } from './family/response-operations/domain'
 import { readTracked, type TrackedRead } from './read-cache'
@@ -79,7 +80,8 @@ export function workspaceRows(db:D1Database,state:State,token:string):D1Prepared
     return writes
   })
   mutationCounts.set(state,counts)
-  return [...statements,restoreErasureFences(db,state,token),...nativePrefixWrites(db,state.intakeReceipts??[],token,previous&&new Set(previous.get('intakeReceipts')?.keys()))]
+  return [...statements,restoreErasureFences(db,state,token),...nativePrefixWrites(db,state.intakeReceipts??[],token,previous&&new Set(previous.get('intakeReceipts')?.keys())),
+    ...automationOrigins(db,state,token,previous&&new Set(previous.get('apiOutbox')?.keys()))]
 }
 export function workspaceWrite(db:D1Database,state:State,revision:number,authority:{sql:string;values:(string|number|null)[]},token=crypto.randomUUID()) {
   stopOnCall(state,Date.now())
