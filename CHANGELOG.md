@@ -1,4 +1,4 @@
-# 0.5.60 · 2026-12-05
+# 0.5.61 · 2026-12-05
 
 - A Business manager with the drill write grant can acknowledge its own enabled intake drill after the alert opens. Inspection shows the first acknowledgement time. The drill sends no pages or deliveries.
 - Oncall requires fresh confirmation by the current installation owner before it verifies the local mail sender. Restoring workspace data clears that confirmation.
@@ -6,11 +6,11 @@
 
 ### Upgrade from 0.5.59
 
-Before applying either migration, save and retain a D1 restore point and a portable archive from signed v0.5.59. Apply `migrations/core/0177_local_mail_authority.sql` and then `migrations/core/0178_drill_acknowledgements.sql` before starting v0.5.60. If mail is enabled, have the current owner confirm their mailbox before relying on sender verification.
+Before applying either migration, save and retain a D1 restore point and a portable archive from signed v0.5.59. Apply `migrations/core/0177_local_mail_authority.sql` and then `migrations/core/0178_drill_acknowledgements.sql` before starting v0.5.61. If mail is enabled, have the current owner confirm their mailbox before relying on sender verification.
 
 ### Put back to 0.5.59
 
-Redeploy the original signed v0.5.59 with rer 0.2.190, the same D1 and deployment identity, and `MAIL_PROVIDER=none`. Remove sender and relay settings and credentials from the put-back configuration. Keep paging off and verify that the original owner can still read saved services and drill state. Preserve the pre-upgrade backup and keep both 0177 and 0178 applied, including their migration ledger entries. The v0.5.59 CLI refuses export from the upgraded ledger with `migration_ledger:unknown`. Use the qualified v0.5.60 checkout with rer 0.2.194 for a new archive of the upgraded database.
+Redeploy the original signed v0.5.59 with rer 0.2.190, the same D1 and deployment identity, and `MAIL_PROVIDER=none`. Remove sender and relay settings and credentials from the put-back configuration. Keep paging off and verify that the original owner can still read saved services and drill state. Preserve the pre-upgrade backup and keep both 0177 and 0178 applied, including their migration ledger entries. The v0.5.59 CLI refuses export from the upgraded ledger with `migration_ledger:unknown`. Use the qualified v0.5.61 checkout with rer 0.2.194 for a new archive of the upgraded database.
 
 # 0.5.59 · 2026-12-04
 

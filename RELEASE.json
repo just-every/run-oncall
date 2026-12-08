@@ -1,14 +1,18 @@
 {
-  "version": "0.5.60",
+  "version": "0.5.61",
   "date": "2026-12-05",
   "publicReleaseNotes": "A Business manager with the drill write grant can acknowledge its own enabled intake drill after the alert opens. Inspection shows the first acknowledgement time. The drill sends no pages or deliveries. Oncall requires fresh confirmation by the current installation owner before it verifies the local mail sender. Restoring workspace data clears that confirmation. Oncall builds and deploys with rer 0.2.194, which includes the fresh-inspection conformance fix. See the changelog for upgrade and put-back instructions.",
   "contractChanges": {},
   "extensionPointChanges": [],
   "migrations": [
-    "0177_local_mail_authority.sql",
-    "0178_drill_acknowledgements.sql"
+    "0179_drill_effect_binding.sql",
+    "0180_agent_effect_head.sql",
+    "0181_outbox_native_origin.sql",
+    "0182_paused_import_origin.sql",
+    "0183_agent_receiver_qualification.sql",
+    "0184_drill_receiver_grant.sql"
   ],
   "breaking": false,
-  "agentUpdateInstructions": "Before upgrading from v0.5.59, save and retain a D1 restore point and a portable archive. Apply migrations/core/0177_local_mail_authority.sql and then migrations/core/0178_drill_acknowledgements.sql before starting v0.5.60. If mail is enabled, have the current owner confirm their mailbox before relying on sender verification. To put back, redeploy the original signed v0.5.59 with rer 0.2.190 on the same D1 and deployment identity. Set MAIL_PROVIDER=none, remove sender and relay settings and credentials, keep paging off and verify owner access to saved services and drill state. Preserve the pre-upgrade backup and both applied migrations and their ledger entries. The v0.5.59 CLI refuses export from the upgraded ledger with migration_ledger:unknown. Use the qualified v0.5.60 checkout with rer 0.2.194 for a new archive of the upgraded database.",
-  "previousVersion": "0.5.59"
+  "agentUpdateInstructions": "Before upgrading from v0.5.59, save and retain a D1 restore point and a portable archive. Apply migrations/core/0177_local_mail_authority.sql and then migrations/core/0178_drill_acknowledgements.sql before starting v0.5.61. If mail is enabled, have the current owner confirm their mailbox before relying on sender verification. To put back, redeploy the original signed v0.5.59 with rer 0.2.190 on the same D1 and deployment identity. Set MAIL_PROVIDER=none, remove sender and relay settings and credentials, keep paging off and verify owner access to saved services and drill state. Preserve the pre-upgrade backup and both applied migrations and their ledger entries. The v0.5.59 CLI refuses export from the upgraded ledger with migration_ledger:unknown. Use the qualified v0.5.61 checkout with rer 0.2.194 for a new archive of the upgraded database.",
+  "previousVersion": "0.5.60"
 }
