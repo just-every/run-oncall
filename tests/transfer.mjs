@@ -300,7 +300,7 @@ async function buildAndDeployDryRun() {
  // The pinned owner adapter plans locally. No account or mail authority is
  // supplied, and both managed runtimes have exited before this public command.
  const offlineDeployEnv=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/(?:CLOUDFLARE|^CF_|MAIL|SMTP|SENDGRID|RESEND|POSTMARK|^AWS_|^SES_|^GH_TOKEN$|^GITHUB_TOKEN$|^RER_CLOUD_)/i.test(name)))
- Object.assign(offlineDeployEnv,{CI:'true',RER_SERVER_JOURNEY:'1',WRANGLER_SEND_METRICS:'false'})
+ Object.assign(offlineDeployEnv,{CI:'true',RER_SERVER_JOURNEY:'1',RER_DEPLOY_TRUST:'operator-trusted',WRANGLER_SEND_METRICS:'false'})
  delete offlineDeployEnv.RER_LOCAL_OPERATION
  await assert.rejects(lstat('.rer/deploy'),{code:'ENOENT'},'the disposable installation has no deployment record before planning')
  const deploySecretNames=new Set(JSON.parse(await readFile('deploy.json','utf8')).secrets.flatMap(({binding,environment})=>[binding,environment]))

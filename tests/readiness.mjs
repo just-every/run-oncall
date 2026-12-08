@@ -54,9 +54,9 @@ export async function readinessHealth(deployment) {
   const call=(path,input,as=cookie,headers={})=>runtime.request(path,input,as,headers);
   const value=async(path,input,status=200)=>{const result=await call(path,input);assert.equal(result.status,status,`${path}: ${JSON.stringify(result.value)}`);return result.value;};
   const signal=(report,id)=>{const row=report.signals.find(row=>row.id===id);assert.ok(row,`signal ${id} remains present`);return row;};
-  const tables=runtime.sql("SELECT m.name,json_group_array(p.name) AS columns FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type='table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%' GROUP BY m.name ORDER BY m.name");
+  const tables=runtime.sql("SELECT m.name,json_group_array(p.name) AS columns,instr(upper(m.sql),'WITHOUT ROWID')>0 AS keyed FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type='table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%' GROUP BY m.name ORDER BY m.name");
   const quote=name=>'"'+name.replaceAll('"','""')+'"';
-  const snapshots=tables.map(table=>`SELECT rowid AS position,json_array(${JSON.parse(table.columns).map(name=>`json_array(typeof(${quote(name)}),CASE WHEN typeof(${quote(name)})='blob' THEN hex(${quote(name)}) ELSE ${quote(name)} END)`).join(',')}) AS data FROM ${quote(table.name)} ORDER BY rowid`);
+  const snapshots=tables.map(table=>`SELECT ${table.keyed?'0':'rowid'} AS position,json_array(${JSON.parse(table.columns).map(name=>`json_array(typeof(${quote(name)}),CASE WHEN typeof(${quote(name)})='blob' THEN hex(${quote(name)}) ELSE ${quote(name)} END)`).join(',')}) AS data FROM ${quote(table.name)} ORDER BY ${table.keyed?'data':'rowid'}`);
   const digest=()=>createHash('sha256').update(JSON.stringify(runtime.statements(snapshots.join(';')))).digest('hex');
   assert.equal((await call('/api/readiness',undefined,'')).status,401);
   const roles={};

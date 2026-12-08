@@ -7348,7 +7348,7 @@
       "executable": false
     },
     "tests/mail-off.mjs": {
-      "sha256": "f8c390fd19965aa7a6610aadfe972bac73b0560a083b27ae27a37caa6b577a12",
+      "sha256": "2221ae880af16abaf01289620d1f5c05bb29c817d9f666a995c49111f1def6e9",
       "executable": false
     },
     "tests/member-coordination-browser.mjs": {
@@ -7576,7 +7576,7 @@
       "executable": false
     },
     "tests/readiness.mjs": {
-      "sha256": "830b653649e5f8b7970f2171be0d3eea93ec5e7bc816fc0ae9ddc6ff0a3a7d2c",
+      "sha256": "006be7e92e62e2e3f5d0b298f12ed42ffc818cbee8ba28995157157495b8ab10",
       "executable": false
     },
     "tests/response-report-fixture.mjs": {
@@ -7600,7 +7600,7 @@
       "executable": false
     },
     "tests/transfer.mjs": {
-      "sha256": "0521c2ba139d72c0599f799f73128c2af247e617cce0f586b0700b2185337d35",
+      "sha256": "377993611da6a16110291c355aa07e5033e36ab89cd90a12af5b7341e175b505",
       "executable": false
     },
     "tests/triage-time-fixture.mjs": {
