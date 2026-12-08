@@ -1,5 +1,24 @@
 # 0.5.62 · 2026-12-08
 
+- After the new policy is adopted, Oncall sends the webhooks of an incident that a response policy declared automatically from monitoring intake when the policy was authored by an active member. A status page or chat bridge no longer goes quiet after adoption. A policy whose author is inactive or erased, and any delivery an agent prepared, stays held and is not sent. Oncall records this origin when the delivery is queued, so deliveries queued before the upgrade or restored from an archive stay held.
+- An agent PagerDuty import under the first agent class set keeps working until the Business adopts the new policy. After adoption, only imports admitted for their exact effect run.
+- An agent PagerDuty import refused because the import switch is off now says `import_disabled`.
+- This release adds no migrations over 0.5.61. Builds and deploys with rer 0.2.194, as 0.5.61 does.
+
+### Upgrade from 0.5.61
+
+Save and retain a D1 restore point and a portable archive from signed v0.5.61, then deploy v0.5.62 with rer 0.2.194 and the existing D1 and deployment identity. There is no migration to apply. A delivery already held under v0.5.61 stays held; let queued webhook deliveries finish before the Business adopts the new policy.
+
+### Upgrade from 0.5.60
+
+Before applying any migration, save and retain a D1 restore point and a portable archive from signed v0.5.60. Let queued webhook deliveries finish before the Business adopts the new policy. Apply, in order, `migrations/core/0179_drill_effect_binding.sql`, `migrations/core/0180_agent_effect_head.sql`, `migrations/core/0181_outbox_native_origin.sql`, `migrations/core/0182_paused_import_origin.sql`, `migrations/core/0183_agent_receiver_qualification.sql` and `migrations/core/0184_drill_receiver_grant.sql` before starting v0.5.62. Use rer 0.2.194 with the existing D1 and deployment identity. From 0.5.59, apply `0177_local_mail_authority.sql` and `0178_drill_acknowledgements.sql` first; if mail is enabled, have the current owner confirm their mailbox before relying on sender verification.
+
+### Put back to 0.5.61
+
+Redeploy the original signed v0.5.61 with rer 0.2.194, the same D1 and deployment identity, and keep paging off. No migration changes, so keep 0179 through 0184 applied, including their migration ledger entries. After the put-back, a webhook for an automatically declared incident is held again once the Business has adopted the new policy.
+
+# 0.5.61 · 2026-12-08
+
 - Oncall accepts Business agent policy under the second agent class set, `rer-agent-classes/2`. Each agent action is admitted only for the exact effect it planned, bound to the active installation owner who sponsored it, the policy revision in force and this installation's qualified deployment. Pause, Stop, revocation or a change of owner or deployment refuses the action before it writes. Until the Business records this installation's qualification, Oncall holds a /2 grant with `receiver_unqualified`. Grants issued under the earlier class set keep working while the signed predecessor policy they name is still current; reissue any bearer that carries no class-set version. An agent can read the state of its own pending approval.
 - An enabled intake drill keeps the signed authority, owner link and receiver qualification it was enabled under. Each later signal checks them again, and a lapsed one is refused. Drills still send no pages or deliveries, and only an unused drill can be retired.
 - A Business manager can list the incidents inside its granted services. If the workspace changes between planning and the read, Oncall refuses it with `revision_conflict`.
@@ -8,15 +27,15 @@
 - Incident triage keeps its row selection usable when the workspace read catches up to rows the page already shows.
 - Builds and deploys with rer 0.2.194. Local development carries a Miniflare receive-loop patch; production Workers are unaffected.
 
-### Upgrade from 0.5.62
+### Upgrade from 0.5.60
 
-Before applying any migration, save and retain a D1 restore point and a portable archive from signed v0.5.62. Let queued webhook deliveries finish before the Business adopts the new policy. Apply, in order, `migrations/core/0179_drill_effect_binding.sql`, `migrations/core/0180_agent_effect_head.sql`, `migrations/core/0181_outbox_native_origin.sql`, `migrations/core/0182_paused_import_origin.sql`, `migrations/core/0183_agent_receiver_qualification.sql` and `migrations/core/0184_drill_receiver_grant.sql` before starting v0.5.62. Use rer 0.2.194 with the existing D1 and deployment identity. From 0.5.59, apply `0177_local_mail_authority.sql` and `0178_drill_acknowledgements.sql` first; if mail is enabled, have the current owner confirm their mailbox before relying on sender verification.
+Before applying any migration, save and retain a D1 restore point and a portable archive from signed v0.5.60. Let queued webhook deliveries finish before the Business adopts the new policy. Apply, in order, `migrations/core/0179_drill_effect_binding.sql`, `migrations/core/0180_agent_effect_head.sql`, `migrations/core/0181_outbox_native_origin.sql`, `migrations/core/0182_paused_import_origin.sql`, `migrations/core/0183_agent_receiver_qualification.sql` and `migrations/core/0184_drill_receiver_grant.sql` before starting v0.5.61. Use rer 0.2.194 with the existing D1 and deployment identity. From 0.5.59, apply `0177_local_mail_authority.sql` and `0178_drill_acknowledgements.sql` first; if mail is enabled, have the current owner confirm their mailbox before relying on sender verification.
 
-### Put back to 0.5.62
+### Put back to 0.5.60
 
-Pause agents and let in-flight actions finish. Have the Business apply its signed Stop and withdraw this installation's receiver qualification. Retire prepared or enabled drills with the same tenant, sponsor and agent, and confirm late intake is refused. Finish any PagerDuty import left undoing or rolling back. Redeploy the original signed v0.5.62 with rer 0.2.194, the same D1 and deployment identity, and keep paging off. Preserve the pre-upgrade backup and keep 0179 through 0184 applied, including their migration ledger entries. The v0.5.62 CLI refuses export from the upgraded ledger with `migration_ledger:unknown`. Use the qualified v0.5.62 checkout with rer 0.2.194 for a new archive of the upgraded database.
+Pause agents and let in-flight actions finish. Have the Business apply its signed Stop and withdraw this installation's receiver qualification. Retire prepared or enabled drills with the same tenant, sponsor and agent, and confirm late intake is refused. Finish any PagerDuty import left undoing or rolling back. Redeploy the original signed v0.5.60 with rer 0.2.194, the same D1 and deployment identity, and keep paging off. Preserve the pre-upgrade backup and keep 0179 through 0184 applied, including their migration ledger entries. The v0.5.60 CLI refuses export from the upgraded ledger with `migration_ledger:unknown`. Use the qualified v0.5.61 checkout with rer 0.2.194 for a new archive of the upgraded database.
 
-# 0.5.62 · 2026-12-05
+# 0.5.60 · 2026-12-05
 
 - A Business manager with the drill write grant can acknowledge its own enabled intake drill after the alert opens. Inspection shows the first acknowledgement time. The drill sends no pages or deliveries.
 - Oncall requires fresh confirmation by the current installation owner before it verifies the local mail sender. Restoring workspace data clears that confirmation.
@@ -24,11 +43,11 @@ Pause agents and let in-flight actions finish. Have the Business apply its signe
 
 ### Upgrade from 0.5.59
 
-Before applying either migration, save and retain a D1 restore point and a portable archive from signed v0.5.59. Apply `migrations/core/0177_local_mail_authority.sql` and then `migrations/core/0178_drill_acknowledgements.sql` before starting v0.5.62. If mail is enabled, have the current owner confirm their mailbox before relying on sender verification.
+Before applying either migration, save and retain a D1 restore point and a portable archive from signed v0.5.59. Apply `migrations/core/0177_local_mail_authority.sql` and then `migrations/core/0178_drill_acknowledgements.sql` before starting v0.5.60. If mail is enabled, have the current owner confirm their mailbox before relying on sender verification.
 
 ### Put back to 0.5.59
 
-Redeploy the original signed v0.5.59 with rer 0.2.190, the same D1 and deployment identity, and `MAIL_PROVIDER=none`. Remove sender and relay settings and credentials from the put-back configuration. Keep paging off and verify that the original owner can still read saved services and drill state. Preserve the pre-upgrade backup and keep both 0177 and 0178 applied, including their migration ledger entries. The v0.5.59 CLI refuses export from the upgraded ledger with `migration_ledger:unknown`. Use the qualified v0.5.62 checkout with rer 0.2.194 for a new archive of the upgraded database.
+Redeploy the original signed v0.5.59 with rer 0.2.190, the same D1 and deployment identity, and `MAIL_PROVIDER=none`. Remove sender and relay settings and credentials from the put-back configuration. Keep paging off and verify that the original owner can still read saved services and drill state. Preserve the pre-upgrade backup and keep both 0177 and 0178 applied, including their migration ledger entries. The v0.5.59 CLI refuses export from the upgraded ledger with `migration_ledger:unknown`. Use the qualified v0.5.60 checkout with rer 0.2.194 for a new archive of the upgraded database.
 
 # 0.5.59 · 2026-12-04
 
