@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "b2ae0b924bc0044f7692aed2a204daa8efc90e8edca5f79c64b93c378f61a81c",
+      "sha256": "3d6e1766446c03dd595436d973977c238aa0770a2ca1f1e093d3a42d87286555",
       "executable": false
     },
     "CLAUDE.md": {
@@ -832,7 +832,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "4634d381a068b6fda86df4cb55ed65ad8160c0998c7708fcea7f9e91876e7637",
+      "sha256": "143f5f93ac95a67f65f2ca6cd20fa8e1a083fc9f52629eb6ab3b0f38a7151b12",
       "executable": false
     },
     "patches/miniflare@5.20260907.0-alpha.patch": {
@@ -932,7 +932,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "2a06a0e3745f21a82bcdea3b5093195f05b6ebc4f910f635bf41eb81d1c23202",
+      "sha256": "76c2e2a2dfc4bfc62e0d28bff645d9f955a81f85642b1696bb69ad3d40890e44",
       "executable": false
     },
     "RELEASE.md": {
@@ -1816,7 +1816,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "3786490318c2697d3aa491460846b3d60ffd1d0f4f21b4e8da5b7de21932af4a",
+      "sha256": "63cdfbffb25065afaf0ec45ac240011faecab9e88c13d977552c452e9ca67976",
       "executable": false
     },
     "src/agent-door/alert-tools.ts": {
@@ -1872,7 +1872,7 @@
       "executable": false
     },
     "src/agent-door/import-tools.ts": {
-      "sha256": "0163e707131c9c18905a9214da8c0eb3037543d962220d713b67e9b39e68955d",
+      "sha256": "6ec089fb826a0eddce388f624289de46031ee217498abf7442d36c621903f8ff",
       "executable": false
     },
     "src/agent-door/incident-list.ts": {
@@ -2185,6 +2185,10 @@
     },
     "src/automation/api.ts": {
       "sha256": "0d94e6f79f3a4086d46c78871cfca08d6fc086201f9a3e2454ac1d459a78cef1",
+      "executable": false
+    },
+    "src/automation/automation-origin.ts": {
+      "sha256": "219713506daa410695780261bc7885ea7f85b4e3a7b3f45eef6b4292f9d33560",
       "executable": false
     },
     "src/automation/AutomationSettings.tsx": {
@@ -7112,7 +7116,7 @@
       "executable": false
     },
     "src/workspace-store.ts": {
-      "sha256": "8aacb99ba63f5547a500c12a28c0435aa8abf555a4c682528b3f839f4664755e",
+      "sha256": "fc8b531e73ae43d93c103414483f12b1679d2c456482f12c2ff071bfdce0f382",
       "executable": false
     },
     "src/workspace-tables.ts": {
@@ -7424,7 +7428,7 @@
       "executable": false
     },
     "tests/oncall-agent-effects.mjs": {
-      "sha256": "e81d4ac32e024b6cfdd42de93a4ebb0e3eafbf4c7084542467b7f6c304f694c3",
+      "sha256": "63a6427133007d3634fbf1cdfa7e8df53d57849ca15af22952b3c8ef4c16db8c",
       "executable": false
     },
     "tests/oncall-agent-endpoint-parity.mjs": {
@@ -7457,6 +7461,10 @@
     },
     "tests/oncall-agent-incident-revisions.mjs": {
       "sha256": "e3f42a8f4e0bd19e08884493cbd81a07fb00f5d8af4e65c07ca4546cc6d3d7d0",
+      "executable": false
+    },
+    "tests/oncall-agent-intake-origin.mjs": {
+      "sha256": "d1331ef2110881b26d8a270f6df316e0273dfbb95c00763955fab403b4cc2f94",
       "executable": false
     },
     "tests/oncall-agent-live.mjs": {
