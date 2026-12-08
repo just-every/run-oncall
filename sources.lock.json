@@ -1880,7 +1880,7 @@
       "executable": false
     },
     "src/agent-door/index.server.ts": {
-      "sha256": "2a6576f391af7a874046b7f39f1bd11be73313da7e90968b4969ae1dc83eeb3c",
+      "sha256": "4f917339b16434f0cf52d50223c23afcb98704e6742397981e02de4797e88356",
       "executable": false
     },
     "src/agent-door/management-tools.ts": {
