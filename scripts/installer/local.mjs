@@ -9,7 +9,6 @@ import { labels } from '@runeditrun/rer/local-installer';
 import * as model from './ui/seed.mjs';
 import { firstServices, peopleLinks, restoreAdministrator } from '../../src/first-services.mjs';
 import { validateMailConfiguration } from '../../src/mail-configuration.mjs';
-import { deployMailPolicy } from './deploy-mail-policy.mjs';
 import { setupMembers, prepareWorkspaceAccess } from './access.mjs';
 import { refuse } from '@runeditrun/rer/errors';
 
@@ -62,7 +61,6 @@ export const { install } = lifecycle;
 export const commandAdapter = createCommandAdapter(lifecycle, {
  generatedOutputs: ['management/integration/deployment-spec.json', 'public/move-in/oncall-export.mjs.txt'],
  mailOffSignIn: 'rer signin',
- deployPolicy: context => deployMailPolicy({ ...context, localOnlyKeys }),
  site: { entry: 'src/site/pages.tsx', output: 'dist/site', declaration: 'deploy-site.json', config: 'vite.site.config.ts' },
  publicPages: ['/', '/docs', '/docs/install', '/signin/local'],
  dev: developmentTarget, preview: previewTarget, verify: ['pnpm', ['run', 'verify:app']], deploy: ownerDeploy('deploy.json', lifecycle),
