@@ -50,11 +50,19 @@ export async function mailOffJourney() {
  assert.match(planned.stdout+planned.stderr,/Outbound email is off/)
  assert.match(planned.stdout+planned.stderr,/rer(?:\.mjs)? signin`? for the production environment/)
  assert.match(planned.stdout+planned.stderr,/nothing was changed remotely/)
- for(const selected of [{MAIL_PROVIDER:'sendgrid'}, {...off,MAIL_API_KEY:'synthetic-oncall-1'}]) {
-  const refused=spawnSync(process.execPath,['node_modules/@runeditrun/rer/global/rer.mjs','deploy','--dry-run','--non-interactive'],{env:{...cleanEnv,...selected},encoding:'utf8',timeout:30000})
-  assert.equal(refused.status,4,'public deploy refuses incomplete or contradictory mail before build')
+ // rer's own preflight: none plus a sending credential refuses even a dry run; an incomplete or unsupported provider is
+ // listed by the dry run and refused by the real deploy before credentials, build or upload.
+ const deploy=(selected,dryRun)=>spawnSync(process.execPath,['node_modules/@runeditrun/rer/global/rer.mjs','deploy',...(dryRun?['--dry-run']:[]),'--non-interactive'],{env:{...cleanEnv,...selected},encoding:'utf8',timeout:180000})
+ assert.equal(deploy({...off,MAIL_API_KEY:'synthetic-oncall-1'},true).status,4,'public deploy refuses none plus a sending credential before build')
+ const incomplete=deploy({MAIL_PROVIDER:'sendgrid'},true)
+ assert.equal(incomplete.status,0,incomplete.stderr)
+ assert.match(incomplete.stdout+incomplete.stderr,/production sign-in mail: .*SENDGRID_API_KEY/,'the dry run names the missing provider key')
+ for(const selected of [{MAIL_PROVIDER:'sendgrid'},{MAIL_PROVIDER:'direct'}]) {
+  const refused=deploy(selected,false)
+  assert.equal(refused.status,4,'public deploy refuses incomplete or unsupported mail before build: '+refused.stderr)
+  assert.match(refused.stdout+refused.stderr,/Production sign-in is not configured/)
  }
- console.log('PASS mail-off configuration: native setup selection, operations, deploy policy, production preflight, public offline deploy plan and runtime none; incomplete enabled providers and contradictory credentials refuse')
+ console.log('PASS mail-off configuration: native setup selection, operations, production preflight, public offline deploy plan and runtime none; incomplete enabled providers and contradictory credentials refuse')
 
  const origin='https://synthetic-oncall.example.test',setupToken=randomBytes(32).toString('hex')
  const runtime=await localWorker({...bindings(off),MAIL_FROM:'',AUTH_ORIGIN:origin,OWNER_EMAIL:'synthetic-oncall-owner@example.test',SETUP_TOKEN:setupToken},{requestOrigin:origin,outboundLedger:true})
