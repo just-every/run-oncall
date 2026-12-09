@@ -7348,7 +7348,7 @@
       "executable": false
     },
     "tests/mail-off.mjs": {
-      "sha256": "4a588f8d55a9cc7652375eb4e258bcf689f94649a83e231b16eb7e82ab4f2567",
+      "sha256": "2da5cf76f5c07217cda4f87195acc4790f3a927a6f54b3580eeeff55009e67e6",
       "executable": false
     },
     "tests/member-coordination-browser.mjs": {
