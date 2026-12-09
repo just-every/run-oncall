@@ -53,7 +53,7 @@ export async function mailOffJourney() {
  // The public deploy command builds and validates an offline plan with explicit
  // none; its command environment deliberately contains no provider credentials.
  const cleanEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/(?:CLOUDFLARE|^CF_|MAIL|SMTP|SENDGRID|RESEND|POSTMARK|^GH_TOKEN$|^GITHUB_TOKEN$|^RER_CLOUD_)/i.test(key)))
- Object.assign(cleanEnv,{MAIL_PROVIDER:'none',CI:'true',WRANGLER_SEND_METRICS:'false'})
+ Object.assign(cleanEnv,{MAIL_PROVIDER:'none',CI:'true',RER_DEPLOY_TRUST:'operator-trusted',WRANGLER_SEND_METRICS:'false'})
  const planned=spawnSync(process.execPath,['node_modules/@runeditrun/rer/global/rer.mjs','deploy','--dry-run','--non-interactive'],{env:cleanEnv,encoding:'utf8',timeout:180000})
  assert.equal(planned.status,0,'public mail-off deploy dry run succeeds: '+planned.stderr)
  const packaging=JSON.parse(await readFile('scripts/delivery/base/packaging.json','utf8'))

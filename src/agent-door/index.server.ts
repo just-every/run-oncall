@@ -50,6 +50,7 @@ export function oncallAgentDoor(env: Bindings) {
       return !!await env.DB.prepare('SELECT 1 FROM oc_erasure_fences WHERE id=?').bind(identity).first()
     } },
     nativeInstallerTokenFormat:true,
+    requireLocalPolicy:true,
     receiverQualification:receiverQualification(env),
     presentPage:agentPage,
     presentSummary: (tool, summary) => presentCoordinationSummary(env.DB, tool, summary),

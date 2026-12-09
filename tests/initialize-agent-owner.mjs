@@ -28,6 +28,8 @@ export default async function initialize({ request, origin, token, displayName, 
   const workspace = await json('/api/workspace');
   assert.equal(workspace.member?.role, 'admin', 'Native owner must link to an active Oncall administrator');
   const owner = workspace.member.id;
+  // The PagerDuty tool refuses unless the owner has opted this installation in; no claim-time default reaches this runner.
+  await json('/auth/settings/imports', { enabled: true });
   const members = {};
   const names={responder:'Mira Patel',viewer:'Leah Moreno',admin:'Jordan Davis'};
   for (const role of ['responder', 'viewer', 'admin']) {
