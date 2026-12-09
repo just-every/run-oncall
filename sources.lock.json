@@ -7396,7 +7396,7 @@
       "executable": false
     },
     "tests/oncall-agent-adoption.mjs": {
-      "sha256": "4b0d81658df2b78549615d5b495f18c08e955e448562fbbba3df9757b6d0c4c2",
+      "sha256": "bdc7ba45021fee9f79f1f5bf8823859ae5a779c56f8a05424af377276992a2db",
       "executable": false
     },
     "tests/oncall-agent-alerts.mjs": {
