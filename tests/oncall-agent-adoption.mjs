@@ -36,6 +36,8 @@ export async function adoptionConsent() {
       assert.ok(!reply.result?.structuredContent)
     }
     await policy()
+    // The runner's owner setup opens the import switch; adoption under the effect policy must work with it closed.
+    assert.equal((await w.http('/auth/settings/imports',{enabled:false})).status,200)
     assert.equal((await json('/auth/settings/imports')).enabled,false)
     const file=await readFile('tests/fixtures/pagerduty-aster-quay.json')
     const sourceId=JSON.parse(file).users[0].users[0].id
