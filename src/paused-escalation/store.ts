@@ -15,7 +15,10 @@ const invalidTargets = `SELECT json_extract(t.value,'$.kind') AS kind, json_extr
       AND json_extract(m.data,'$.active')=1 AND json_extract(m.data,'$.role') IN ('admin','responder'))
     WHEN 'schedule' THEN NOT EXISTS(SELECT 1 FROM paging_schedules s WHERE s.id=json_extract(t.value,'$.id'))
     ELSE 1<>(SELECT count(*) FROM move_in_objects o
-      WHERE o.kind=CASE json_extract(t.value,'$.kind') WHEN 'pagerduty_user' THEN 'user' ELSE 'schedule' END
+      WHERE o.kind=CASE json_extract(t.value,'$.kind')
+        WHEN 'pagerduty_user' THEN 'user'
+        WHEN 'pagerduty_schedule' THEN 'schedule'
+        WHEN 'pagerduty_schedule_v3' THEN 'pagerduty_schedule_v3' END
       AND json_extract(o.data,'$.sourceId')=json_extract(t.value,'$.id')
       AND COALESCE(json_extract(o.data,'$.sourceActivity'),'active')='active'
       AND EXISTS(SELECT 1 FROM ik_provenance p JOIN ik_jobs j ON j.id=p.job_id

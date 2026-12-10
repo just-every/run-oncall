@@ -3,13 +3,14 @@ import { reviewCopy } from './review-copy'
 
 export function CompatibilityReview({preview,busy,hasJob,confirm}:{preview:any;busy:boolean;hasJob:boolean;confirm?:()=>void}) {
  const represented=preview.items.filter((item:any)=>item.kind==='overrides'&&!item.rejection).length
+ const hasScheduleTarget=preview.items.some((item:any)=>item.effects?.some((effect:any)=>effect.targetKind==='pagerduty_schedule_v3'))
  const rejectedSchedules=preview.items.filter((item:any)=>item.kind==='schedules'&&item.rejection)
  const copy=reviewCopy(preview.items)
  const fields=preview.items.flatMap((item:any)=>item.unmapped.filter((note:any)=>note.disposition))
  const fieldCount=(disposition:string)=>fields.filter((note:any)=>note.disposition===disposition).length
  return <><h3>Compatibility review</h3>
  <p>{preview.counts.unique} source objects · {preview.counts.mapped} mapped directly · {preview.counts.rejected} rejected · {preview.counts.unmapped} with differences or retained-only fields</p>
- <p>These counts overlap: mapped or rejected objects can also have differences or fields kept only as evidence. “Mapped directly” counts objects that create a paused user, schedule, policy or inactive integration.{represented>0&&` ${represented} ${represented===1?'override is':'overrides are'} represented inside the paused schedule, so ${represented===1?'it does':'they do'} not add to the directly mapped count.`} Review the details below before confirming.</p>
+ <p>These counts overlap: mapped or rejected objects can also have differences or fields kept only as evidence. “Mapped directly” counts objects that create a {hasScheduleTarget?'paused user, schedule, policy or PagerDuty schedule target, or an inactive integration.':'paused user, schedule, policy or inactive integration.'}{represented>0&&` ${represented} ${represented===1?'override is':'overrides are'} represented inside the paused schedule, so ${represented===1?'it does':'they do'} not add to the directly mapped count.`} Review the details below before confirming.</p>
  {rejectedSchedules.length>0&&<details>
   <summary>Rejected schedules ({rejectedSchedules.length})</summary>
   <ul className="move-in-review">{rejectedSchedules.map((item:any)=><li key={item.id}>

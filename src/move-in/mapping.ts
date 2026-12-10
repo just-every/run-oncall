@@ -59,6 +59,8 @@ function fieldDecisions(record:MappingRecord,result:MappingResult,emails:Map<str
    else reason=number?'Contact metadata/verification does not transfer.':'Contact cannot convert; see its parent person’s contact difference.'
   } else if(record.kind==='overrides') {
    if(['id','start','end'].includes(first!)||field==='user.id')mapped(`Paused schedule ${parent?.id??clean.schedule_id??clean._parent?.id??'named in the export'}.overrides`)
+  } else if(record.kind==='schedules_v3'&&target) {
+   if(first==='id')mapped('Paused PagerDuty schedule target.sourceId')
   } else if(record.kind==='schedules'&&target) {
    if(['id','name','time_zone'].includes(first!))mapped(`Paused schedule.${({id:'id',name:'name',time_zone:'timezone'} as Record<string,string>)[first!]}`)
    else if(first==='schedule_layers'&&path) {

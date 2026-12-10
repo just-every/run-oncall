@@ -24,9 +24,18 @@ export function pagerdutyContacts(user:any) {
  return {contacts:[...contacts.values()],unmapped}
 }
 
-/** Account objects remain individually accounted source evidence, never new native kinds. */
+/** Account evidence and references for paused policies, without live authority. */
 export function pagerdutyEvidence(kind:string,id:string,value:any):MappingResult|undefined {
  const label=value?.name??value?.title??value?.summary??value?.description??id
+ if(kind==='schedules_v3') {
+  if(value.type!=='schedule_v3'||typeof value.id!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(id)
+   ||typeof value.name!=='string'||!value.name.trim()||typeof value.time_zone!=='string'||!value.time_zone.trim())
+   return {effects:[],rejection:'Save the shift-based schedule detail from GET /v3/schedules/{id}, with its id, name and time_zone.'}
+  return {
+   effects:[{targetKind:'pagerduty_schedule_v3',targetId:`pagerduty:${id}`,value:{sourceId:id,paused:true,paging:false}}],
+   unmapped:[{field:'coverage',reason:'Only the source ID is available to paused escalation policies. Coverage, rotations, overrides and delivery stay in PagerDuty.'}],
+  }
+ }
  if(kind==='scim_users')return {effects:[],unmapped:[{field:kind,reason:'The saved account keeps the SCIM activity flag. It matches a REST profile only on a unique canonical address. SCIM roles and credentials grant no access.'}]}
  if(kind==='log_entries')return {effects:[],rejection:`Timeline entry ${id}: retained with its saved incident and author. Historical activity is outside the live incident timeline. Link and image references do not transfer bytes or access.`}
  if(kind==='subscribers'||kind==='incident_subscribers')return {effects:[],rejection:`Subscription ${id}: retained with its saved incident or business service. This record has no native delivery route.`}

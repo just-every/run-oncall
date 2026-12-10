@@ -1,13 +1,11 @@
 {
-  "version": "0.5.64",
+  "version": "0.5.65",
   "date": "2026-12-10",
-  "publicReleaseNotes": "- Authorized Business managers can create and read standalone paused escalation policies through the native Oncall agent door. Each record preserves the ordered levels and targets, whole-minute delays and repeat count.\n- Paused policies have no service binding or activation operation. Targets can be eligible native users, native schedules, or users and schedules from a completed PagerDuty import.\n- Use a stable policy ID to recover a retry. A different definition under the same ID is refused. The original sponsor can remove the exact recorded version under the Business policy for destructive actions.\n- The operations use the first Business agent class set. View the scope, payload and target details in the agent guide.",
+  "publicReleaseNotes": "- Import a saved shift-based PagerDuty schedule as a target for paused escalation policies. Use the source ID with `pagerduty_schedule_v3` after the import completes.\n- Oncall preserves the policy’s ordered levels and targets, delays and repeats. Shift coverage and delivery stay in PagerDuty.",
   "contractChanges": {},
   "extensionPointChanges": [],
-  "migrations": [
-    "0185_paused_escalation_policies.sql"
-  ],
+  "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "From v0.5.63, retain a pre-upgrade D1 restore point and deploy v0.5.64 with rer 0.2.210 and the existing D1 and deployment identity. Apply migrations/core/0185_paused_escalation_policies.sql for standalone paused records. The manager requests policies:read and policies:write through its existing paired Business access. From earlier releases, follow their preceding upgrade instructions first. To put back to v0.5.63, deploy the original signed v0.5.63 Worker with rer 0.2.210 on the same D1 and deployment identity. Keep migration 0185 and its ledger entry. Paused definitions are accessible again after rolling forward to v0.5.64. If the deployment tooling refuses an older migration list, use the authorized Worker-version rollback and retain the current D1.",
-  "previousVersion": "0.5.63"
+  "agentUpdateInstructions": "From v0.5.64, deploy v0.5.65 with rer 0.2.210 and the existing D1 and deployment identity. This release adds no migrations. Use the existing PagerDuty paused import and policy permissions. From earlier versions, follow their preceding upgrade instructions first. To put back, deploy the original signed v0.5.64 Worker on the same D1 and deployment identity. Keep the import journal and paused records. Roll forward to v0.5.65 to author paused policies using shift-based PagerDuty targets.",
+  "previousVersion": "0.5.64"
 }

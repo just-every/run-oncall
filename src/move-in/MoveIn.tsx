@@ -150,7 +150,7 @@ export function MoveIn({admin,connect,request}:{admin:boolean;connect:boolean;re
    setJob(result);await refreshAfterSave();return result
   },{retryInput:hasPlan||Boolean(selected?.id)})
  }} undo={()=>setConfirmUndo(true)}/>
- {job?.vendor==='pagerduty'&&job.door&&!job.checkOnly&&job.state==='completed'&&!job.needsCheck&&!job.checkUnavailable&&<AccountAdoption key={job.door.planId} planId={job.door.planId} fingerprint={job.door.fingerprint} refresh={refreshAfterSave}/>}
+ {job?.vendor==='pagerduty'&&job.door&&!job.checkOnly&&!job.scheduleTargetsOnly&&job.state==='completed'&&!job.needsCheck&&!job.checkUnavailable&&<AccountAdoption key={job.door.planId} planId={job.door.planId} fingerprint={job.door.fingerprint} refresh={refreshAfterSave}/>}
  {confirmUndo&&<InlineConfirm action="Confirm undo" keep="Keep this import" busy={busy} onCancel={()=>setConfirmUndo(false)} onConfirm={()=>{
   const selected=job
   const hasPlan=Boolean(selected?.door?.planId)
@@ -180,10 +180,11 @@ export function MoveIn({admin,connect,request}:{admin:boolean;connect:boolean;re
  {reconciliation&&<>
  <p>{reconciliation.counts.sourceRecords} {reconciliation.counts.sourceRecords===1?'source object':'source objects'} checked. {reconciliation.counts.nativeTargets} Oncall {reconciliation.counts.nativeTargets===1?'object matches':'objects match'} the saved plan.</p>
  {!reconciliation.ok&&<ul>{reconciliation.sourceIds.filter(row=>row.status==='mismatched').map(row=><li key={JSON.stringify([row.kind,row.sourceId])}>{row.kind}: {row.sourceId}<ul>{row.conflicts?.map(conflict=><li key={conflict}>Changed or missing native object: {conflict}</li>)}</ul></li>)}</ul>}
- {reconciliation.ok&&<p>{coverageWarnings.length?'Review the coverage warnings before adopting a schedule.':'Review imported data below. Adopt a schedule when you’re ready.'}</p>}
+ {reconciliation.ok&&<p>{job?.scheduleTargetsOnly?'The imported targets are ready to use in paused escalation policies.':coverageWarnings.length?'Review the coverage warnings before adopting a schedule.':'Review imported data below. Adopt a schedule when you’re ready.'}</p>}
  </>}</>}
  <button onClick={()=>{setStep(1);setPreview(null);setReconciliation(null)}}>Read another account or file</button></section>}
  <section className="scheduling-panel move-in-data" hidden={!rows.length&&!erased}><h2>Imported data</h2><p>Data stays paused until you adopt a schedule or activate an integration.</p>{erased&&<p role="status">Imported person erased{erased.recordsErased>0&&<>: {erased.recordsErased} saved {erased.recordsErased===1?'record':'records'} removed permanently</>}.{erased.nativeMember==='kept'&&' A native member with this email was not changed.'}</p>}{rows.length?<ul className="move-in-objects">{rows.map((row,index)=>{const email=row.value.email??row.targetId,label=[row.value.name,row.value.schedule?.name,labels[row.targetKind+':'+row.targetId],row.value.email].find(value=>typeof value==='string'&&value.trim())??`${vendorNames[(row.value.vendor??row.targetId.split(':')[0]) as keyof typeof vendorNames]??'Imported'} ${row.targetKind==='user'?'person':row.targetKind==='policy'?'escalation policy':row.targetKind} ${index+1}`;return <li key={row.targetKind+row.targetId}><strong>{label}</strong> {row.value.adopted&&<span>Adopted · source paused</span>}{row.targetKind==='user'&&<> <button type="button" disabled={busy} onClick={()=>{setErasing(erasing===row.targetId?'':row.targetId);setTyped('');setErased(null)}}>Erase person</button></>}
+ {row.targetKind==='pagerduty_schedule_v3'&&<p>PagerDuty target for paused policies</p>}
  {row.targetKind==='integration'&&<IncumbentActivation row={{...row,value:{...row.value,name:label}}} services={choices.services} needsCheck={choices.uncheckedIntegrations?.includes(row.targetId)} request={request} reload={load}/>}
  {row.targetKind==='schedule'&&(row.value.adopted||!choices.uncheckedSchedules?.includes(row.targetId)
   ?<MoveInAdoption row={row} rows={rows} choices={choices} warnings={coverageBySchedule[row.targetId]} busy={busy} adopt={input=>run(async()=>{await request('/api/move-in/adopt',input);await refreshAfterSave()},{retryInput:hasChangeBase(input)})}/>

@@ -40,6 +40,8 @@ Call `oncall.policies.create_paused` on `/mcp` with a stable policy ID and an id
 
 Levels and targets retain their input order. Each level accepts 1–20 distinct targets. A policy accepts 1–20 levels, whole-minute delays from 0 to 1,440, and a repeat count from 0 to 9. Use native IDs for `user` and `schedule`. Use the source IDs from a completed paused import for `pagerduty_user` and `pagerduty_schedule`. Missing, ambiguous and unsupported targets refuse the entire submission. Use `repeatCount: 0` when the source has no repeats.
 
+For a shift-based PagerDuty schedule, match the policy target ID to the `schedule_v3` detail returned by PagerDuty. [Import the saved detail](https://github.com/just-every/run-oncall/blob/main/MOVE-IN.md#shift-based-pagerduty-schedule-targets) under `schedules_v3` and reconcile the completed paused import. Then use `{"kind":"pagerduty_schedule_v3","id":"P123ABC"}` with the original target ID. Its coverage and delivery stay in PagerDuty.
+
 Call `oncall.policies.read_paused` with `{"id":"pagerduty:exchange-support"}` for current readback after the create. An exact create retry returns the same saved version. A different definition under the same ID returns a conflict. For put-back call `oncall.policies.remove_paused` with the ID, its current `version` and an idempotency key, then read the ID again to verify removal.
 
 Paused authoring has no service or team attachment, round robin, routing or delivery settings, or activation operation. Preserve additional source semantics in the move plan and report them separately during reconciliation.

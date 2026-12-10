@@ -1,0 +1,42 @@
+{
+  "schedules_v3": [
+    {
+      "schedule": {
+        "id": "PSHIFT1",
+        "type": "schedule_v3",
+        "name": "Birch weekday checkout coverage",
+        "time_zone": "America/Los_Angeles",
+        "self": "https://api.pagerduty.com/v3/schedules/PSHIFT1",
+        "rotations": [
+          {
+            "id": "ROTATIONSYNTHETICCHECKOUT01",
+            "type": "schedule_rotation",
+            "events": [
+              {
+                "id": "EVENTSYNTHETICCHECKOUT0001",
+                "type": "schedule_event",
+                "name": "Weekday business hours",
+                "start_time": {"date_time": "2026-01-05T09:00:00-08:00", "time_zone": "America/Los_Angeles"},
+                "end_time": {"date_time": "2026-01-05T17:00:00-08:00", "time_zone": "America/Los_Angeles"},
+                "effective_since": "2026-01-05T17:00:00Z",
+                "recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"],
+                "assignment_strategy": {
+                  "type": "rotating_member_assignment_strategy",
+                  "shifts_per_member": 1,
+                  "members": [{"type": "user_member", "user_id": "PSYN001"}]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "schedules": [{"id": "PLIST01", "type": "schedule_v3_reference", "summary": "List entry only"}],
+      "limit": 25,
+      "offset": 0,
+      "more": false,
+      "total": null
+    }
+  ]
+}

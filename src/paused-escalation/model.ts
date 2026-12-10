@@ -1,6 +1,6 @@
 const id = {type: 'string', minLength: 1, maxLength: 100, pattern: '^[A-Za-z0-9][A-Za-z0-9:_.-]*$'}
 const name = {type: 'string', minLength: 1, maxLength: 200, pattern: '^[^\\s\\x00-\\x1f\\x7f](?:[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f])?$'}
-const kinds = ['user', 'schedule', 'pagerduty_user', 'pagerduty_schedule'] as const
+const kinds = ['user', 'schedule', 'pagerduty_user', 'pagerduty_schedule', 'pagerduty_schedule_v3'] as const
 const target = {
   type: 'object', properties: {kind: {type: 'string', enum: [...kinds]}, id},
   required: ['kind', 'id'], additionalProperties: false,

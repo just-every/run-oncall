@@ -53,6 +53,9 @@ export async function pausedPolicies(predecessor) {
       primaryWaitSeconds: 120, backupWaitSeconds: 180, retrySeconds: 10, maxAttempts: 1,
     })
     const source = await readFile('tests/fixtures/pagerduty.json')
+    const shifts = await readFile('tests/fixtures/pagerduty-schedules-v3.json')
+    const [shiftDetail, shiftList] = JSON.parse(shifts).schedules_v3
+    const shiftTarget = {kind: 'pagerduty_schedule_v3', id: shiftDetail.schedule.id}
     const importDoor = async (action, input) => saved(await tool('oncall.imports.pagerduty',
       {action, input, idempotency_key: randomUUID()}, {scope: 'imports:write'}))
     const plan = await previewSavedFile(importDoor, source, 'synthetic-pagerduty.json')
@@ -80,7 +83,7 @@ export async function pausedPolicies(predecessor) {
       {
         id: 'night-watch', name: 'Birch overnight escalation', repeatCount: 0,
         levels: [
-          {delayMinutes: 0, targets: [{kind: 'pagerduty_schedule', id: imported('schedule')}, {kind: 'pagerduty_user', id: imported('user')}]},
+          {delayMinutes: 0, targets: [shiftTarget, {kind: 'pagerduty_user', id: imported('user')}]},
           {delayMinutes: 8, targets: [{kind: 'user', id: responder.id}, {kind: 'schedule', id: 'agent-schedule'}]},
         ],
       },
@@ -94,6 +97,19 @@ export async function pausedPolicies(predecessor) {
       assert.deepEqual(await inspect(), before, 'Held records survive the forward migration')
     }
     assert.ok((await discover()).includes(createTool))
+    const policy = policies[1]
+    const shiftPlan = await previewSavedFile(importDoor, shifts, 'synthetic-schedule-v3.json')
+    assert.equal(shiftPlan.items.find(row => row.id === shiftDetail.schedule.id).effects.length, 1)
+    assert.ok(shiftPlan.items.find(row => row.id === shiftList.schedules[0].id).rejection)
+    assert.equal(errorCode(await create(policy)), 'unsupported_target', 'Preview alone grants no target mapping')
+    assert.equal(errorCode(await read(policy.id)), 'not_found')
+    await completeSavedImport(importDoor, shiftPlan)
+    assert.equal((await importDoor('reconcile', {planId: shiftPlan.planId})).ok, true)
+    assert.deepEqual((await json('/api/paging/state')).schedules, before.paging.schedules)
+    const withWrongTarget = target => ({...policy, levels: [{delayMinutes: 10, targets: [target]}]})
+    assert.equal(errorCode(await create(withWrongTarget({...shiftTarget, id: shiftList.schedules[0].id}))), 'unsupported_target')
+    assert.equal(errorCode(await create(withWrongTarget({...shiftTarget, kind: 'schedule'}))), 'unsupported_target')
+    console.log(new Date().toISOString() + ' reconciled completed shift-based schedule target. Preview, list reference and native-rotation lookup refused.')
     assert.equal(errorCode(await tool(createTool, {policy: policies[0], idempotency_key: randomUUID()},
       {scope: 'policies:read'})), 'insufficient_scope')
     const viewer = before.workspace.members.find(member => member.role === 'viewer')

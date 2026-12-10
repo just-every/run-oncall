@@ -1,3 +1,16 @@
+# 0.5.65 · 2026-12-10
+
+- Import a saved shift-based PagerDuty schedule as a target for paused escalation policies. Use the source ID with `pagerduty_schedule_v3` after the import completes.
+- Oncall preserves the policy’s ordered levels and targets, delays and repeats. Shift coverage and delivery stay in PagerDuty.
+
+### Upgrade from 0.5.64
+
+From v0.5.64, deploy v0.5.65 with rer 0.2.210 and the existing D1 and deployment identity. This release adds no migrations. Use the existing PagerDuty paused import and policy permissions. From earlier versions, follow their preceding upgrade instructions first.
+
+### Put back to 0.5.64
+
+To put back, deploy the original signed v0.5.64 Worker on the same D1 and deployment identity. Keep the import journal and paused records. Roll forward to v0.5.65 to author paused policies using shift-based PagerDuty targets.
+
 # 0.5.64 · 2026-12-10
 
 <!-- hosted-d1-upgrade -->

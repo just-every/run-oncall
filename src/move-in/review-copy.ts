@@ -1,7 +1,7 @@
 import type { ImportPlan } from '../modules/import-kit/src/types'
 
 /** Presentation only: the saved plan, its differences and fingerprint stay untouched. */
-const kinds:Record<string,string>={users:'Person',schedules:'Schedule',services:'Service',integrations:'Integration',escalations:'Escalation policy',escalation_policies:'Escalation policy',overrides:'Override',timelines:'Coverage comparison',teams:'Team',business_services:'Business service',maintenance_windows:'Maintenance window',event_orchestrations:'Event routing',incidents:'Incident'}
+const kinds:Record<string,string>={users:'Person',schedules:'Schedule',schedules_v3:'Shift-based PagerDuty schedule',services:'Service',integrations:'Integration',escalations:'Escalation policy',escalation_policies:'Escalation policy',overrides:'Override',timelines:'Coverage comparison',teams:'Team',business_services:'Business service',maintenance_windows:'Maintenance window',event_orchestrations:'Event routing',incidents:'Incident'}
 const fields:Record<string,string>={
  related_users:'people referenced by the source',backup:'backup coverage',final_schedule:'final coverage list',schedule_layers:'schedule rotations',rendered_schedule_entries:'coverage periods',
  contact_methods:'contact methods',notification_rules:'notification rules',country_code:'country calling code',phone_contact_method:'phone contact',sms_contact_method:'SMS contact',email_contact_method:'email contact',push_notification_contact_method:'push contact',
@@ -74,6 +74,7 @@ export function reviewCopy(items:any[]) {
   rejection:(item:any)=>sentence(readable(item.rejection).replace(new RegExp('^'+item.kind+'\\s'),reviewKind(item.kind)+' ')),
   effect:(item:any)=>{
    if(item.rejection)return 'Oncall will keep the original for review and will not create an active object from it.'
+   if(item.effects?.some((effect:any)=>effect.targetKind==='pagerduty_schedule_v3'))return 'Oncall will save this schedule as a target for paused escalation policies.'
    if(item.effects?.some((effect:any)=>effect.targetKind==='user'))return `The file includes ${item.name}. Oncall will match this person by email and keep the imported profile paused, without sign-in or paging access.`
    const schedule=item.effects?.find((effect:any)=>effect.targetKind==='schedule')?.value.schedule
    if(schedule)return `The file defines ${item.name} with ${[...new Set<string>(schedule.primary.members)].map(member=>names.get(member)??'a person missing from the exported people list').join(', ')}. Oncall will import the schedule paused; you must choose a service and match each person before making it live.`
