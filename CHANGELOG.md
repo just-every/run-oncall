@@ -1,3 +1,19 @@
+# 0.5.63 · 2026-12-10
+
+- Oncall’s agent surface listed `oncall.events.list` under `events:read`, but the door did not offer it: the scope was missing from the published scopes and the tool answered `capability_not_declared`. Both are served now.
+- The log holds changes people and agents made to records, approvals, reviews and policy adoption, oldest first, including those recorded before this upgrade. A change to a record is shown only to a caller that also holds that record’s read scope and can still read it.
+- One call spends a bounded number of database reads on checking records, so it can return fewer than `limit`: pass `cursor` as `after` to read on until no events come back and the cursor stops moving.
+- Under the second agent class set (`rer-agent-classes/2`) the event log is not offered.
+- This release adds no migrations over 0.5.62 and builds with the same rer 0.2.210.
+
+### Upgrade from 0.5.62
+
+From v0.5.62, deploy v0.5.63 with rer 0.2.210 on the same D1 and deployment identity. There is no migration to apply and no new setting, secret or binding. An agent that wants the event log asks for access again with `events:read` and the read scopes of the records it follows (for example `incidents:read`); other access is unchanged. From v0.5.61 or earlier, first follow the upgrade steps in the 0.5.62 entry of CHANGELOG.md, including any migrations they name.
+
+### Put back to 0.5.62
+
+To put back to v0.5.62, redeploy the original signed v0.5.62 with rer 0.2.210 on the same D1 and deployment identity. There is no D1 step: v0.5.62 records the same events and no longer serves `oncall.events.list`.
+
 # 0.5.62 · 2026-12-09
 
 - After the new policy is adopted, Oncall sends the webhooks of an incident that a response policy declared automatically from monitoring intake when the policy was authored by an active member. A status page or chat bridge no longer goes quiet after adoption. A policy whose author is inactive or erased, and any delivery an agent prepared, stays held and is not sent. Oncall records this origin when the delivery is queued, so deliveries queued before the upgrade or restored from an archive stay held.
