@@ -15,7 +15,7 @@ Open Agents (`/agents`) to inspect decisions, pending approvals, reviews and Pau
 | Dispatch an already authorized signed response event | The frozen minimal body goes to the approved recipient; authenticated acceptance and uncertainty remain distinct |
 | Read and narrow native access | Current administrators can manage existing native membership and public teams, revoke clients/endpoints and use native privacy erasure under company policy |
 
-The MCP endpoint is `/mcp`. Discovery and protected-resource metadata describe the current registry. Both supported protocol versions expose the same tools: `2026-07-28` and `2025-11-25`. Tools and scoped resource reads expose the coordination journey. This installation declares tools, resources, policy, pause, audit and idempotency. Specialist prompts, retained event listing and subscriptions remain undeclared and refuse with `capability_not_declared`. Native authorization, short-lived owner-bound tokens, approval and consent checks remain mandatory. Existing `/api/v1` clients use the same policy admission and retain their native service and action scopes, operation keys and ETags.
+The MCP endpoint is `/mcp`. Discovery and protected-resource metadata describe the current registry. Both supported protocol versions expose the same tools: `2026-07-28` and `2025-11-25`. Tools and scoped resource reads expose the coordination journey. This installation declares tools, events, resources, policy, pause, audit and idempotency. Specialist prompts and subscriptions remain undeclared and refuse with `capability_not_declared`. Native authorization, short-lived owner-bound tokens, approval and consent checks remain mandatory. Existing `/api/v1` clients use the same policy admission and retain their native service and action scopes, operation keys and ETags.
 
 ## Run a no-delivery intake drill
 
@@ -130,6 +130,12 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 | --- | --- | --- | --- |
 | `oncall.endpoints.update` | `endpoints:write` | `access` | `access`: `tests/agent-door.mjs` (`revoke-endpoint`) |
 
+### Events
+
+| Tool | Scope | Possible risk classes | Computed class checks |
+| --- | --- | --- | --- |
+| `oncall.events.list` | `events:read` | `standard` | `standard`: `tests/agent-door.mjs` (`events`) |
+
 ### Imports
 
 | Tool | Scope | Possible risk classes | Computed class checks |
@@ -232,11 +238,7 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 - `oncall://services/{id}/changes`
 - `oncall://teams/{id}`
 
-## Target capabilities
-
-`oncall.events.list` is retained in the source manifest with scope `events:read` and possible classes `standard`, but is withheld from the current tool listing. Its target fixture is not current execution evidence.
-
-The listed resource templates are exposed under current native scope and company policy. Customer, imported and email text is untrusted data; native erasure fences and delivery metadata carry no untrusted text. Monthly reports use completed UTC calendar months (YYYY-MM) and return not found for an empty scoped cohort. Events, prompts and subscriptions remain undeclared. Unshipped target tools and their class documentation remain contract work. This inventory does not claim complete discovery instructions, the full harness rejection matrix, every acceptance point under both policies, or stranger-agent completion.
+The listed resource templates are exposed under current native scope and company policy. Customer, imported and email text is untrusted data; native erasure fences and delivery metadata carry no untrusted text. Monthly reports use completed UTC calendar months (YYYY-MM) and return not found for an empty scoped cohort. `oncall.events.list` (scope `events:read`) reads retained changes that the sponsoring person may see, oldest first; a change to a record also needs that record’s own read scope. One call checks a bounded number of records: pass `cursor` as `after` to read on until no events come back and the cursor stops moving. Prompts and subscriptions remain undeclared. Unshipped target tools and their class documentation remain contract work. This inventory does not claim complete discovery instructions, the full harness rejection matrix, every acceptance point under both policies, or stranger-agent completion.
 [native-tool-inventory-end]: #
 
 ## Clearing incident roles
@@ -261,7 +263,7 @@ Completed team-manager edits retain native effect custody in the same transactio
 
 ## Declaration and proof limits
 
-The declared capabilities do not prove optional multi-sponsor, mail-edge, resource-refresh, timed, queued, dual-host or owner-native administration families. Built-in `oncall.events.list` remains described for a future events declaration and is withheld from this installation’s tool list. Native tools and their complete security assertions still run.
+The declared capabilities do not prove optional multi-sponsor, mail-edge, resource-refresh, timed, queued, dual-host or owner-native administration families. Native tools and their complete security assertions still run.
 
 The contract generator preserves existing judgments. BASE-AGENT-003 retains incomplete role-specific field parity and grant byte budgets.
 

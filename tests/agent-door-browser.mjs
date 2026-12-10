@@ -1014,11 +1014,9 @@ try{
   }
   assert.deepEqual(templates.result.resourceTemplates.map(row=>row.uriTemplate),[...runtime.context.surface.resources].sort());
   assert.deepEqual(discovery.result.capabilities.resources,{subscribe:false,listChanged:false});
-  assert.ok(!rows.some(([names])=>names[0]==='oncall.events.list'));
   await page.getByRole('heading',{name:'Current resource templates',exact:true}).waitFor();
   const renderedResources=await page.locator('.docs-article li code').allTextContents();
   for(const {uriTemplate} of templates.result.resourceTemplates)assert.ok(renderedResources.includes(uriTemplate),'The guide lists '+uriTemplate);
-  await page.getByRole('heading',{name:'Target capabilities',exact:true}).waitFor();
   const inventoryRegion=page.locator('.docs-table').filter({has:page.getByRole('columnheader',{name:'Computed class checks',exact:true})}).first();
   await inventoryRegion.focus();
   await inventoryRegion.press('ArrowRight');

@@ -3239,6 +3239,7 @@
   },
   "capabilities": [
     "tools",
+    "events",
     "resources",
     "policy",
     "pause",

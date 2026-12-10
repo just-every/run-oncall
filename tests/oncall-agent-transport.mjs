@@ -23,38 +23,6 @@ function withoutRefusalBookkeeping(snapshot) {
  retained.agent_door_agents=retained.agent_door_agents.map(({window,requests,...identity})=>identity);
  return retained;
 }
-function refusalAudit(before,after) {
- const old=new Map(before.agent_door_audit.map(row=>[row.id,row]));
- for(const row of after.agent_door_audit.filter(row=>old.has(row.id)))assert.deepEqual(row,old.get(row.id),'Prior agent audit is immutable');
- assert.equal(after.agent_door_audit.filter(row=>old.has(row.id)).length,old.size);
- const added=after.agent_door_audit.filter(row=>!old.has(row.id));
- assert.equal(added.length,1,'Only the undeclared event refusal enters the tool audit pipeline');
- assert.deepEqual(added.map(row=>JSON.parse(row.row).tool).sort(),['oncall.events.list']);
- for(const record of added){
-  const row=JSON.parse(record.row);
-  assert.equal(row.code,'capability_not_declared');assert.equal(row.outcome,'refused');
-  assert.equal(row.decision_id,null);assert.equal(row.approval,null);assert.equal(row.review,null);
-  assert.deepEqual(row.classes,[]);assert.equal(record.evidence,null);
- }
- const previous=new Set(before.agent_door_relay.map(row=>JSON.stringify(row)));
- assert.equal(after.agent_door_relay.filter(row=>previous.has(JSON.stringify(row))).length,previous.size);
- const relayed=after.agent_door_relay.filter(row=>!previous.has(JSON.stringify(row)));
- assert.deepEqual(relayed.map(row=>row.decision_id).sort(),added.map(row=>row.id).sort(),'Only the required refusal audit is relayed');
- const permanent=new Map(before.oc_admin_audit.map(row=>[row.id,row]));
- const retained=after.oc_admin_audit.filter(row=>permanent.has(row.id));
- assert.equal(retained.length,permanent.size);
- for(const row of retained)assert.deepEqual(row,permanent.get(row.id),'Prior permanent audit is immutable');
- const persistence=after.oc_admin_audit.filter(row=>!permanent.has(row.id));
- assert.ok(persistence.length,'Transport admission and refusal custody retain their required atomic audit');
- for(const row of persistence){
-  assert.equal(row.kind,'agent-door.persistence','No native action may be audited as executed');
-  for(const family of ['workspace','paging','handoff'])assert.equal(row[family+'_after'],row[family+'_before'],'Refusal bookkeeping changes no native revision');
- }
- const [clock]=after.oc_audit_clock;
- assert.equal(clock.agent_event_context,0);
- for(const family of ['workspace','paging','handoff'])assert.equal(clock[family+'_before'],before.oc_audit_clock[0][family+'_before']);
-}
-
 /** All seven native transport outcomes under each company policy, over HTTP. */
 export async function nativeTransport(runtime) {
  const {http,db,adopt,tool}=runtime;
@@ -108,9 +76,9 @@ export async function nativeTransport(runtime) {
 
   const prior=await records(db);await refusalPhase(c);const after=await records(db);
   assert.deepEqual(withoutRefusalBookkeeping(after),withoutRefusalBookkeeping(prior),'Undeclared capabilities create no application or decision custody');
-  refusalAudit(prior,after);
+  assert.deepEqual([after.agent_door_audit,after.agent_door_relay],[prior.agent_door_audit,prior.agent_door_relay],'Undeclared capabilities enter no tool audit');
   assert.deepEqual(await runtime.outboundRequests(),edge);
-  console.log(`PROBE BASE-AGENT-001 ${phase} point 7: undeclared events, prompts and subscriptions -> capability_not_declared, unchanged retained records, only required refusal audit, zero outbound requests`);
+  console.log(`PROBE BASE-AGENT-001 ${phase} point 7: undeclared prompts and subscriptions -> capability_not_declared, unchanged retained records and agent audit, zero outbound requests`);
  }
  assert.equal((await adopt()).status,200);
 }

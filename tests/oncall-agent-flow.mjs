@@ -1089,7 +1089,7 @@ try{
   assertAgentReadUnchanged(beforeRead,await agentReadSnapshot(runtime));
   assert.deepEqual(await runtime.outboundRequests(),edge);
   console.log(`PROBE SURFACE-001 1 ${label}: emitted MCP list and served guide -> ${updateName}, ${updateManifest.scope}, ${updateClasses.join(', ')}, ${updateClauses.join(', ')}; native records, mutation audit and paging unchanged; zero outbound requests`);
-  console.log(`PROBE BASE-AGENT-013 1 ${label}: GET /docs/agents and MCP discovery -> ${documented.length} exact tools, scopes and class sets; ${surface.resources.length} scoped resource templates; event target withheld; native and paging unchanged; zero outbound requests`);
+  console.log(`PROBE BASE-AGENT-013 1 ${label}: GET /docs/agents and MCP discovery -> ${documented.length} exact tools, scopes and class sets; ${surface.resources.length} scoped resource templates; native and paging unchanged; zero outbound requests`);
   console.log(`PROBE BASE-AGENT-013 2 ${label}: generated class references -> every documented class names tests/agent-door.mjs and all matching maintained fixture IDs`);
  }
  assert.equal((await adopt()).status,200);
@@ -1529,7 +1529,19 @@ try{
  await staleActionSubmitExpectedRevision(runtime);
  assert.equal((await runtime.adopt()).status,200);
  await specialist({request:runtime.request,origin:runtime.origin,cookie:runtime.cookie,fixtures:runtime.fixtures,tool});
- const events=await tool('oncall.events.list',{limit:200});assert.equal(code(events),'capability_not_declared');assert.equal(events.result.structuredContent,undefined);
+ // Whatever agent-surface.json offers, the door publishes and lists: a manager asks app.access for exactly these.
+ const published=(await (await runtime.request(runtime.origin+'/.well-known/oauth-protected-resource/mcp')).json()).scopes_supported;
+ const offered=(await runtime.mcp('tools/list')).result.tools.map(row=>row.name);
+ for(const row of runtime.context.surface.tools){assert.ok(published.includes(row.scope),row.scope+' is listed but not published');assert.ok(offered.includes(row.name),row.name+' is listed but not served')}
+ const events=[];
+ for(let after;;){
+  const answer=await tool('oncall.events.list',{limit:200,...(after?{after}:{})});assert.equal(answer.result.isError,false,JSON.stringify(answer.result));
+  const {events:batch,cursor}=answer.result.structuredContent;events.push(...batch);
+  if(!batch.length&&(cursor??undefined)===after)break;
+  after=cursor??undefined;
+ }
+ assert.equal(new Set(events.map(event=>event.id)).size,events.length,'Reading on by cursor repeats no event');
+ for(const kind of ['agent','person'])assert.ok(events.some(event=>event.uri.startsWith('oncall://incidents/')&&event.actor.kind===kind),'An incident change by '+kind+' is readable from the event log');
  assert.ok((await audit()).rows.some(row=>row.agent.id===runtime.context.agentId&&row.outcome==='done'));
  const native=await (await http('/api/state')).json(),incident=native.incidents.find(row=>row.title==='Payment authorization failures after deployment');
  const agentEntries=incident.timeline.filter(row=>row.metadata?.agent);

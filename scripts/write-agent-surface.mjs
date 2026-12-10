@@ -27,16 +27,13 @@ function inventory(surface) {
     });
     return [...heading, `| ${code(tool.name)} | ${code(tool.scope)} | ${tool.classes.map(code).join(', ')} | ${checks.join('; ')} |`];
   });
-  const withheld = surface.tools.filter(tool => !exposed.tools.some(item => item.name === tool.name));
   return [start, '## Current tool inventory', '',
     'This inventory is generated from the native registry with the current capability filter. Each row names the required scope and every possible class. Company policy still decides each call.', '',
     'The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` executes them through emitted Worker MCP under autonomous and held policies; `src/modules/agent-door/conformance/journey.mjs` checks the returned computed classes in `checkClasses`. A fixture reference describes coverage to run, not a passing receipt.', '',
     ...rows, '',
     '## Current resource templates', '',
     ...(exposed.resources.length ? exposed.resources.map(uri => `- ${code(uri)}`) : ['No resource templates are exposed. The template listing is empty because resources are undeclared.']), '',
-    '## Target capabilities', '',
-    ...withheld.map(tool => `${code(tool.name)} is retained in the source manifest with scope ${code(tool.scope)} and possible classes ${tool.classes.map(code).join(', ')}, but is withheld from the current tool listing. Its target fixture is not current execution evidence.`), '',
-    'The listed resource templates are exposed under current native scope and company policy. Customer, imported and email text is untrusted data; native erasure fences and delivery metadata carry no untrusted text. Monthly reports use completed UTC calendar months (YYYY-MM) and return not found for an empty scoped cohort. Events, prompts and subscriptions remain undeclared. Unshipped target tools and their class documentation remain contract work. This inventory does not claim complete discovery instructions, the full harness rejection matrix, every acceptance point under both policies, or stranger-agent completion.', end].join('\n');
+    'The listed resource templates are exposed under current native scope and company policy. Customer, imported and email text is untrusted data; native erasure fences and delivery metadata carry no untrusted text. Monthly reports use completed UTC calendar months (YYYY-MM) and return not found for an empty scoped cohort. `oncall.events.list` (scope `events:read`) reads retained changes that the sponsoring person may see, oldest first; a change to a record also needs that record’s own read scope. One call checks a bounded number of records: pass `cursor` as `after` to read on until no events come back and the cursor stops moving. Prompts and subscriptions remain undeclared. Unshipped target tools and their class documentation remain contract work. This inventory does not claim complete discovery instructions, the full harness rejection matrix, every acceptance point under both policies, or stranger-agent completion.', end].join('\n');
 }
 
 // Read production declarations inside an actual disposable Worker. There is no
