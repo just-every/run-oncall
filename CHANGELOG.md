@@ -1,3 +1,20 @@
+# 0.5.64 · 2026-12-10
+
+<!-- hosted-d1-upgrade -->
+
+- Authorized Business managers can create and read standalone paused escalation policies through the native Oncall agent door. Each record preserves the ordered levels and targets, whole-minute delays and repeat count.
+- Paused policies have no service binding or activation operation. Targets can be eligible native users, native schedules, or users and schedules from a completed PagerDuty import.
+- Use a stable policy ID to recover a retry. A different definition under the same ID is refused. The original sponsor can remove the exact recorded version under the Business policy for destructive actions.
+- The operations use the first Business agent class set. View the scope, payload and target details in the agent guide.
+
+### Upgrade from 0.5.63
+
+From v0.5.63, retain a pre-upgrade D1 restore point and deploy v0.5.64 with rer 0.2.210 and the existing D1 and deployment identity. Apply migrations/core/0185_paused_escalation_policies.sql for standalone paused records. The manager requests policies:read and policies:write through its existing paired Business access. From earlier releases, follow their preceding upgrade instructions first.
+
+### Put back to 0.5.63
+
+To put back to v0.5.63, deploy the original signed v0.5.63 Worker with rer 0.2.210 on the same D1 and deployment identity. Keep migration 0185 and its ledger entry. Paused definitions are accessible again after rolling forward to v0.5.64. If the deployment tooling refuses an older migration list, use the authorized Worker-version rollback and retain the current D1.
+
 # 0.5.63 · 2026-12-10
 
 - Oncall’s agent surface listed `oncall.events.list` under `events:read`, but the door did not offer it: the scope was missing from the published scopes and the tool answered `capability_not_declared`. Both are served now.

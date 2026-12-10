@@ -51,14 +51,14 @@ export function assertAgentReadUnchanged(before,after){
 }
 
 /** Real emitted Worker, native D1 and native owner lifecycle; only paid egress is replaced. */
-export async function agentRuntime({deployment={},clock, pagingRecorder, allowNativeWebhook=false, businessId='northline-response', ownerId=randomUUID()}={}){
+export async function agentRuntime({deployment={},clock, pagingRecorder, allowNativeWebhook=false, businessId='northline-response', ownerId=randomUUID(), buildRoot, migrations}={}){
  let platformTime=clock;
  const pair=await webcrypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
  const kid=randomUUID(),publicKeys={[kid]:await webcrypto.subtle.exportKey('jwk',pair.publicKey)};
  const issuer='https://oncall-fixture.invalid',installationId=randomUUID(),sub=ownerId,email='alex@example.invalid',setupToken=randomBytes(32).toString('hex');
  let providerFixture=null;
  const fixtures={set(origin,value){assert.equal(origin,'https://8.8.8.8');providerFixture=value}};
- const runtime=await automationRuntime(request=>pagingRecorder ? pagingRecorder.fetch(request) : edge.fetch(request,{fixture:providerFixture,allowNative:allowNativeWebhook}),{clock,bindings:origin=>({
+ const runtime=await automationRuntime(request=>pagingRecorder ? pagingRecorder.fetch(request) : edge.fetch(request,{fixture:providerFixture,allowNative:allowNativeWebhook}),{clock,buildRoot,migrations,bindings:origin=>({
   ...pagingRecorder?.bindings,...deployment,OWNER_EMAIL:email,SETUP_TOKEN:setupToken,INBOUND_EMAIL_DOMAIN:'inbound.example.test',RER_OWNER_CLAIM_ISSUER:issuer,RER_OWNER_CLAIM_INSTALLATION_ID:installationId,RER_OWNER_CLAIM_PUBLIC_KEYS:JSON.stringify(publicKeys),
   RER_BUSINESS_TRUST:JSON.stringify({v:1,issuer,audience:origin,subject:installationId,email,keys:publicKeys}),
  })});
@@ -163,7 +163,7 @@ export async function agentRuntime({deployment={},clock, pagingRecorder, allowNa
   const mcpWithToken=(token,method,params={})=>mcp(method,params,{},token);
   const tool=(name,args,overrides,bearer)=>mcp('tools/call',{name,arguments:args},overrides,bearer);
   await settings();
-  return {...runtime,request,http,memberSession,agentHttp,cookie,context,settings,adopt,renewPolicy,mcp,mcpWithToken,tool,completeResource,discardToolResponse,fixtures,async time(at){await runtime.time(at);platformTime=at}};
+  return {...runtime,get db(){return runtime.db},get mf(){return runtime.mf},request,http,memberSession,agentHttp,cookie,context,settings,adopt,renewPolicy,mcp,mcpWithToken,tool,completeResource,discardToolResponse,fixtures,async time(at){await runtime.time(at);platformTime=at}};
  }catch(error){await runtime.close();throw error}
 }
 

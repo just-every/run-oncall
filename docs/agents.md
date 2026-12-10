@@ -17,6 +17,33 @@ Open Agents (`/agents`) to inspect decisions, pending approvals, reviews and Pau
 
 The MCP endpoint is `/mcp`. Discovery and protected-resource metadata describe the current registry. Both supported protocol versions expose the same tools: `2026-07-28` and `2025-11-25`. Tools and scoped resource reads expose the coordination journey. This installation declares tools, events, resources, policy, pause, audit and idempotency. Specialist prompts and subscriptions remain undeclared and refuse with `capability_not_declared`. Native authorization, short-lived owner-bound tokens, approval and consent checks remain mandatory. Existing `/api/v1` clients use the same policy admission and retain their native service and action scopes, operation keys and ETags.
 
+## Author a paused escalation policy
+
+Request `policies:write` and `policies:read` through `rer business call app.access` for the paired Oncall installation. The first Business agent class set and an active native administrator sponsor govern these calls. Create and read use the standard class. Removing a paused record uses the destructive class and requires the original native sponsor.
+
+Call `oncall.policies.create_paused` on `/mcp` with a stable policy ID and an idempotency key. The returned `version` identifies this specific creation.
+
+```json
+{
+  "policy": {
+    "id": "pagerduty:exchange-support",
+    "name": "Exchange support",
+    "levels": [
+      {"delayMinutes": 5, "targets": [{"kind": "schedule", "id": "exchange-rota"}]},
+      {"delayMinutes": 12, "targets": [{"kind": "pagerduty_user", "id": "P123ABC"}]}
+    ],
+    "repeatCount": 2
+  },
+  "idempotency_key": "exchange-support-paused-1"
+}
+```
+
+Levels and targets retain their input order. Each level accepts 1–20 distinct targets. A policy accepts 1–20 levels, whole-minute delays from 0 to 1,440, and a repeat count from 0 to 9. Use native IDs for `user` and `schedule`. Use the source IDs from a completed paused import for `pagerduty_user` and `pagerduty_schedule`. Missing, ambiguous and unsupported targets refuse the entire submission. Use `repeatCount: 0` when the source has no repeats.
+
+Call `oncall.policies.read_paused` with `{"id":"pagerduty:exchange-support"}` for current readback after the create. An exact create retry returns the same saved version. A different definition under the same ID returns a conflict. For put-back call `oncall.policies.remove_paused` with the ID, its current `version` and an idempotency key, then read the ID again to verify removal.
+
+Paused authoring has no service or team attachment, round robin, routing or delivery settings, or activation operation. Preserve additional source semantics in the move plan and report them separately during reconciliation.
+
 ## Run a no-delivery intake drill
 
 Use the Business agent's own bearer at `/mcp`. The Business sponsor must be the linked installation owner or an active, linked Business administrator who is also a current Oncall administrator. Grant `drills:read` for inspection and `drills:write` for the route lifecycle. Each operation follows signed company policy, consent and Pause. Inspection reads sensitive policy. Preparation registers a security credential. Enablement widens sender access and changes the running receiver. Retirement narrows access and deletes the route and its alert. Native service accounts retain their existing permissions.
@@ -166,6 +193,14 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 | Tool | Scope | Possible risk classes | Computed class checks |
 | --- | --- | --- | --- |
 | `oncall.notes.add` | `incidents:write` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`note`, `sensitive-note`); `sensitive`: `tests/agent-door.mjs` (`sensitive-note`) |
+
+### Policies
+
+| Tool | Scope | Possible risk classes | Computed class checks |
+| --- | --- | --- | --- |
+| `oncall.policies.create_paused` | `policies:write` | `standard` | `standard`: `tests/agent-door.mjs` (`paused-policy-create`) |
+| `oncall.policies.read_paused` | `policies:read` | `standard` | `standard`: `tests/agent-door.mjs` (`paused-policy-read`) |
+| `oncall.policies.remove_paused` | `policies:write` | `destructive` | `destructive`: `tests/agent-door.mjs` (`paused-policy-put-back`) |
 
 ### Privacy
 

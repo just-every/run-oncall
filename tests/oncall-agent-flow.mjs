@@ -1002,6 +1002,7 @@ await (await import('./oncall-agent-drills.mjs')).drillJourney();
 await (await import('./oncall-agent-adoption.mjs')).adoptionConsent();
 await (await import('./oncall-agent-effects.mjs')).oncallEffectJourney();
 await (await import('./oncall-agent-analytics.mjs')).analyticsReads();
+await (await import('./oncall-paused-policies.mjs')).pausedPolicies();
 await (await import('./oncall-agent-triage.mjs')).triageReads();
 await agedReplayRetention();
 await agedActionSubmitRetention();

@@ -1,11 +1,13 @@
 {
-  "version": "0.5.63",
+  "version": "0.5.64",
   "date": "2026-12-10",
-  "publicReleaseNotes": "An agent can read Oncall’s event log: `oncall.events.list` now works through the agent door, and the door publishes its `events:read` scope.\n\n- Oncall’s agent surface listed `oncall.events.list` under `events:read`, but the door did not offer it: the scope was missing from the published scopes and the tool answered `capability_not_declared`. Both are served now.\n- The log holds changes people and agents made to records, approvals, reviews and policy adoption, oldest first, including those recorded before this upgrade. A change to a record is shown only to a caller that also holds that record’s read scope and can still read it.\n- One call spends a bounded number of database reads on checking records, so it can return fewer than `limit`: pass `cursor` as `after` to read on until no events come back and the cursor stops moving.\n- Under the second agent class set (`rer-agent-classes/2`) the event log is not offered.",
+  "publicReleaseNotes": "- Authorized Business managers can create and read standalone paused escalation policies through the native Oncall agent door. Each record preserves the ordered levels and targets, whole-minute delays and repeat count.\n- Paused policies have no service binding or activation operation. Targets can be eligible native users, native schedules, or users and schedules from a completed PagerDuty import.\n- Use a stable policy ID to recover a retry. A different definition under the same ID is refused. The original sponsor can remove the exact recorded version under the Business policy for destructive actions.\n- The operations use the first Business agent class set. View the scope, payload and target details in the agent guide.",
   "contractChanges": {},
   "extensionPointChanges": [],
-  "migrations": [],
+  "migrations": [
+    "0185_paused_escalation_policies.sql"
+  ],
   "breaking": false,
-  "agentUpdateInstructions": "From v0.5.62, deploy v0.5.63 with rer 0.2.210 on the same D1 and deployment identity. There is no migration to apply and no new setting, secret or binding. An agent that wants the event log asks for access again with `events:read` and the read scopes of the records it follows (for example `incidents:read`); other access is unchanged. From v0.5.61 or earlier, first follow the upgrade steps in the 0.5.62 entry of CHANGELOG.md, including any migrations they name. To put back to v0.5.62, redeploy the original signed v0.5.62 with rer 0.2.210 on the same D1 and deployment identity. There is no D1 step: v0.5.62 records the same events and no longer serves `oncall.events.list`.",
-  "previousVersion": "0.5.62"
+  "agentUpdateInstructions": "From v0.5.63, retain a pre-upgrade D1 restore point and deploy v0.5.64 with rer 0.2.210 and the existing D1 and deployment identity. Apply migrations/core/0185_paused_escalation_policies.sql for standalone paused records. The manager requests policies:read and policies:write through its existing paired Business access. From earlier releases, follow their preceding upgrade instructions first. To put back to v0.5.63, deploy the original signed v0.5.63 Worker with rer 0.2.210 on the same D1 and deployment identity. Keep migration 0185 and its ledger entry. Paused definitions are accessible again after rolling forward to v0.5.64. If the deployment tooling refuses an older migration list, use the authorized Worker-version rollback and retain the current D1.",
+  "previousVersion": "0.5.63"
 }

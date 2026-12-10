@@ -549,6 +549,12 @@
       "name": "0184_drill_receiver_grant.sql",
       "sha256": "cd952ae5f88aae903dbdc43ab0e97094bf715b2b67fb7f1ff2b60e1f785fee5f",
       "sql": "-- Preserve the original signed grant's enrollment, scopes and epoch for intake.\nALTER TABLE oc_intake_drills ADD COLUMN receiver_grant TEXT;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0185_paused_escalation_policies.sql",
+      "sha256": "68140c1c3f7880fa8bb2061271ed9b07f937be53ab0ae8612d4b288fcba20121",
+      "sql": "-- Standalone paused authoring. Routing and notification workers only read\n-- service-bound paging_policies, which this catalogue never writes.\nCREATE TABLE paused_escalation_policies (\n  id TEXT PRIMARY KEY NOT NULL,\n  version TEXT NOT NULL,\n  sponsor TEXT NOT NULL,\n  data TEXT NOT NULL CHECK (json_valid(data))\n);\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

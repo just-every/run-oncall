@@ -466,6 +466,42 @@
       ]
     },
     {
+      "name": "oncall.policies.create_paused",
+      "scope": "policies:write",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "OC-027",
+        "OC-038"
+      ]
+    },
+    {
+      "name": "oncall.policies.read_paused",
+      "scope": "policies:read",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "OC-027",
+        "OC-038"
+      ]
+    },
+    {
+      "name": "oncall.policies.remove_paused",
+      "scope": "policies:write",
+      "readOnly": false,
+      "classes": [
+        "destructive"
+      ],
+      "clauses": [
+        "OC-027",
+        "OC-038"
+      ]
+    },
+    {
       "name": "oncall.privacy.erase",
       "scope": "privacy:write",
       "readOnly": false,
@@ -3200,6 +3236,61 @@
         },
         {
           "class": "sensitive"
+        }
+      ]
+    },
+    {
+      "id": "paused-policy-create",
+      "tool": "oncall.policies.create_paused",
+      "args": {
+        "policy": {
+          "id": "acorn-support-policy",
+          "name": "Acorn support",
+          "levels": [
+            {
+              "delayMinutes": 5,
+              "targets": [
+                {
+                  "kind": "schedule",
+                  "id": "agent-schedule"
+                }
+              ]
+            }
+          ],
+          "repeatCount": 2
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
+        }
+      ]
+    },
+    {
+      "id": "paused-policy-read",
+      "tool": "oncall.policies.read_paused",
+      "args": {
+        "id": "acorn-support-policy"
+      },
+      "expect": [
+        {
+          "class": "standard"
+        }
+      ]
+    },
+    {
+      "id": "paused-policy-put-back",
+      "tool": "oncall.policies.remove_paused",
+      "args": {
+        "id": "acorn-support-policy",
+        "version": {
+          "$from": "paused-policy-read",
+          "pointer": "/version"
+        }
+      },
+      "expect": [
+        {
+          "class": "destructive"
         }
       ]
     }
