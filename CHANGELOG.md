@@ -6,7 +6,7 @@
 
 ### Upgrade from 0.5.65
 
-Deploy v0.5.66 with rer 0.2.210 on the existing D1 and deployment identity. There are no new migrations. From earlier versions, follow their preceding upgrade instructions first.
+Deploy v0.5.66 with rer 0.2.233 on the existing D1 and deployment identity. There are no new migrations. From earlier versions, follow their preceding upgrade instructions first.
 
 ### Put back to 0.5.65
 

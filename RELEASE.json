@@ -6,6 +6,6 @@
   "extensionPointChanges": [],
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Deploy v0.5.66 from v0.5.65 with rer 0.2.210 on the existing D1 and deployment identity. There are no new migrations. Read the paused policy and call oncall.policies.replace_paused_target with its id, version, levelIndex, targetIndex, replacement target and a fresh idempotency_key. Read the policy again to verify the new revision. To reverse the edit, use the current version, original target and a new key. To roll back the Worker, redeploy signed v0.5.65 on the same D1 and deployment identity. It can read the updated records. From earlier versions, follow the preceding upgrade instructions first.",
+  "agentUpdateInstructions": "Deploy v0.5.66 from v0.5.65 with rer 0.2.233 on the existing D1 and deployment identity. There are no new migrations. Read the paused policy and call oncall.policies.replace_paused_target with its id, version, levelIndex, targetIndex, replacement target and a fresh idempotency_key. Read the policy again to verify the new revision. To reverse the edit, use the current version, original target and a new key. To roll back the Worker, redeploy signed v0.5.65 on the same D1 and deployment identity. It can read the updated records. From earlier versions, follow the preceding upgrade instructions first.",
   "previousVersion": "0.5.65"
 }

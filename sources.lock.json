@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "35ea2bfcc58e41966c855acc96b35110aeab92421954f0a3d3519e475291be8a",
+      "sha256": "1ecae4987779cc0fb4caf0aeeba6ef931533119b11a67bc4298722ca3966e6ca",
       "executable": false
     },
     "CLAUDE.md": {
@@ -836,7 +836,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "a501de6134e0b8074ab88cfe6ef9f766532b0dd731acc15150fed38b66439010",
+      "sha256": "4a404e43dc502b7decc3ee2090bf96a586f7d113fbe893555f904ce9af212d3c",
       "executable": false
     },
     "patches/miniflare@5.20260907.0-alpha.patch": {
@@ -844,7 +844,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "24a4ace1f064fe559f38aa41221317a4e5ca6e7045b446eb0a02b2e122ca61ab",
+      "sha256": "1c13865fd1b5b8042cce33b2b33dc190b5569b0be5fec2fe0224187f5b862fe7",
       "executable": false
     },
     "public/brand/badge-rail-1x.webp": {
@@ -936,7 +936,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "0147bc1c1892155d7c08d26b1a6a4c35b1656d667c87330f8699c57ff4cce3d6",
+      "sha256": "f194dc4e9e8f37ae682a45f75fd5828840c4ec6482f88e0cef4daae2231e2a54",
       "executable": false
     },
     "RELEASE.md": {
