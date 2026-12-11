@@ -170,7 +170,7 @@ Use the same named environment for every later command. It defaults to `producti
 
 Admin-created team members use their workspace name and password at `/signin/local`. Oncall sends no invitations.
 
-Deployment uses a separate hosted database; it does not upload local schedules or incidents. Keep this checkout's `.rer/deploy/` records. For later hosted updates, switch to the latest published release and deploy to the same environment.
+Deployment uses a separate hosted database; it does not upload local schedules or incidents. Keep this checkout's `.rer/deploy/` records. Before upgrading and before every hosted mutation, retry or restore, follow the [hosted recovery checks](OPERATIONS.md#hosted-worker-recovery). Stop unless the first rer on the job’s PATH is a qualified released launcher and matches the executable below. A secret change rules out returning to the previous Worker. For later hosted updates, switch to the latest published release and deploy to the same environment.
 
 ```sh
 ONCALL_TAG=$(curl -fsS -o /dev/null -w '%{redirect_url}\n' https://github.com/just-every/run-oncall/releases/latest | sed -nE 's|^.*/releases/tag/(v[0-9]+\.[0-9]+\.[0-9]+)$|\1|p') && test -n "$ONCALL_TAG" &&

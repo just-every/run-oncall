@@ -304,15 +304,11 @@ For email-link sign-in, use a SendGrid account enabled for sending. Complete its
 
 ### Update a hosted installation
 
-Keep this checkout's `.rer/deploy/` records. Back up the hosted database first, from this checkout with the private file the installation was deployed with. The database name comes from the deployment record:
+Before upgrading and before every hosted mutation, retry or restore, follow the [hosted recovery checks](#hosted-worker-recovery). Stop unless the first rer on the job’s PATH is a qualified released launcher and matches the executable below. A secret change rules out returning to the previous Worker.
 
-```sh
-DATABASE=$(sed -nE 's/.*"database_name": *"([^"]+)".*/\1/p' .rer/deploy/production.json | head -n 1) && test -n "$DATABASE" &&
-mkdir -p exports &&
-"$HOME/.local/bin/rer" run --script node_modules/wrangler/bin/wrangler.js d1 export "$DATABASE" --remote --env-file "$HOME/.config/oncall/production.env" --output exports/before-update.sql
-```
+Keep this checkout's `.rer/deploy/` records. Immediately before a hosted upgrade, take a D1 Time Travel bookmark and record the serving Worker version and bindings. Keep the publisher’s trial-copy upgrade and undo results. Use the bookmark for preflight and reserve portable exports for off-host moves. A schema trial cannot establish secret continuity.
 
-Keep the backup private. Then switch to the latest published release and deploy to the same environment with the same private file.
+Switch to the latest published release and deploy to the same environment with the same private file.
 
 ```sh
 ONCALL_TAG=$(curl -fsS -o /dev/null -w '%{redirect_url}\n' https://github.com/just-every/run-oncall/releases/latest | sed -nE 's|^.*/releases/tag/(v[0-9]+\.[0-9]+\.[0-9]+)$|\1|p') && test -n "$ONCALL_TAG" &&
@@ -337,6 +333,18 @@ An existing deployment inherits its bound `MAIL_PROVIDER` secret during a normal
 ```
 
 — sd, 2026-11-15
+
+### Hosted Worker recovery
+
+This guidance supersedes older hosted recovery instructions, including linked releases, signed update notes and handoffs. Use earlier notes only for required forward steps.
+
+Before upgrading and before every hosted mutation, retry or restore, verify that the first rer on the actual job PATH is a released launcher independently qualified for secret inheritance checks. Stop if you cannot verify that launcher and invoke that same executable. A checkout pin alone is insufficient. Check `command -v rer` and `rer --version` in that job.
+
+Never restore from a pre-fix receipt with opaque secrets, even if you believe nothing changed. Installing a newer launcher later cannot supply missing upload proof.
+
+Use only supported recovery after a completed deployment. Match the signed sources and deployment receipt to this environment’s serving and pre-upgrade Worker version IDs. Require upload acknowledgement that the serving version inherited every secret from that exact predecessor without replacement. Before each attempt, confirm the versions are still adjacent in provider history, settings and bindings are unchanged, D1 is the same and the predecessor supports the current schema.
+
+On refusal, mismatch, interruption or missing proof, stop. Preserve the serving Worker, settings, data, receipt, journal and private backups. Refer privately to the deployment maintainer. Never switch versions manually, detach consumers or redeploy an old checkout. Keep the forward migrations and ledger. D1 restore requires owner authorization and discards subsequent writes.
 
 ### Remove a hosted installation
 

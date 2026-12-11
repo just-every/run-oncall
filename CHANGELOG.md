@@ -1,33 +1,59 @@
 # 0.5.66 · 2026-12-11
 
+**Hosted upgrades.** This guidance supersedes older hosted recovery instructions, including linked releases, signed update notes and handoffs. Use earlier notes only for required forward steps.
+
+Before upgrading and before every hosted mutation, retry or restore, verify that the first rer on the actual job PATH is a released launcher independently qualified for secret inheritance checks. Stop if you cannot verify that launcher and invoke that same executable. A checkout pin alone is insufficient.
+
 - The original native administrator can replace one target in a paused escalation policy using `oncall.policies.replace_paused_target` under the standard class and `policies:write`. The policy keeps its ID, level and target order, delays and repeats.
 - Read the policy before editing. Pass its version and the zero-based level and target indices. A stale version returns a conflict. Read back the new revision to verify the change.
 - To reverse the edit, replace the same slot with the previous target using the current version and a fresh idempotency key.
 
 ### Upgrade from 0.5.65
 
-Deploy v0.5.66 with rer 0.2.233 on the existing D1 and deployment identity. There are no new migrations. From earlier versions, follow their preceding upgrade instructions first.
+From v0.5.65, deploy v0.5.66 on the existing D1 and deployment identity. There are no new migrations. The checkout pins rer 0.2.233.
 
-### Put back to 0.5.65
+### Hosted Worker recovery
 
-Redeploy the signed v0.5.65 Worker on the same D1 and deployment identity. It reads the saved paused policies, including their updated targets and versions.
+Never restore from a pre-fix receipt with opaque secrets, even if you believe nothing changed. Installing a newer launcher later cannot supply missing upload proof.
+
+Use only supported recovery after a completed deployment. Match the signed sources and deployment receipt to this environment’s serving and pre-upgrade Worker version IDs. Require upload acknowledgement that the serving version inherited every secret from that exact predecessor without replacement. Before each attempt, confirm the versions are still adjacent in provider history, settings and bindings are unchanged, D1 is the same and the predecessor supports the current schema.
+
+On refusal, mismatch, interruption or missing proof, stop. Preserve the serving Worker, settings, data, receipt, journal and private backups. Refer privately to the deployment maintainer. Never switch versions manually, detach consumers or redeploy an old checkout.
+
+Reversing a paused target edit changes only the record. The ability of v0.5.65 to read the updated policies and versions does not authorize a Worker return.
 
 # 0.5.65 · 2026-12-10
+
+**Hosted upgrades.** This guidance supersedes older hosted recovery instructions, including linked releases, signed update notes and handoffs. Use earlier notes only for required forward steps.
+
+Before upgrading and before every hosted mutation, retry or restore, verify that the first rer on the actual job PATH is a released launcher independently qualified for secret inheritance checks. Stop if you cannot verify that launcher and invoke that same executable. A checkout pin alone is insufficient.
 
 - Import a saved shift-based PagerDuty schedule as a target for paused escalation policies. Use the source ID with `pagerduty_schedule_v3` after the import completes.
 - Oncall preserves the policy’s ordered levels and targets, delays and repeats. Shift coverage and delivery stay in PagerDuty.
 
 ### Upgrade from 0.5.64
 
-From v0.5.64, deploy v0.5.65 with rer 0.2.210 and the existing D1 and deployment identity. This release adds no migrations. Use the existing PagerDuty paused import and policy permissions. From earlier versions, follow their preceding upgrade instructions first.
+From v0.5.64, deploy v0.5.65 on the existing D1 and deployment identity. This release adds no migrations. Use the existing PagerDuty paused import and policy permissions. The checkout pins rer 0.2.210.
 
-### Put back to 0.5.64
+### Hosted Worker recovery
 
-To put back, deploy the original signed v0.5.64 Worker on the same D1 and deployment identity. Keep the import journal and paused records. Roll forward to v0.5.65 to author paused policies using shift-based PagerDuty targets.
+Never restore from a pre-fix receipt with opaque secrets, even if you believe nothing changed. Installing a newer launcher later cannot supply missing upload proof.
+
+Use only supported recovery after a completed deployment. Match the signed sources and deployment receipt to this environment’s serving and pre-upgrade Worker version IDs. Require upload acknowledgement that the serving version inherited every secret from that exact predecessor without replacement. Before each attempt, confirm the versions are still adjacent in provider history, settings and bindings are unchanged, D1 is the same and the predecessor supports the current schema.
+
+On refusal, mismatch, interruption or missing proof, stop. Preserve the serving Worker, settings, data, receipt, journal and private backups. Refer privately to the deployment maintainer. Never switch versions manually, detach consumers or redeploy an old checkout.
+
+Keep the import journal and paused records. Authoring policies with shift-based PagerDuty targets requires v0.5.65 or later.
 
 # 0.5.64 · 2026-12-10
 
-<!-- hosted-d1-upgrade -->
+**Hosted upgrades.** This guidance supersedes older hosted recovery instructions, including linked releases, signed update notes and handoffs. Use earlier notes only for required forward steps.
+
+Before upgrading and before every hosted mutation, retry or restore, verify that the first rer on the actual job PATH is a released launcher independently qualified for secret inheritance checks. Stop if you cannot verify that launcher and invoke that same executable. A checkout pin alone is insufficient.
+
+Immediately before a hosted upgrade, take a D1 Time Travel bookmark and record the serving Worker version and bindings. Keep the publisher’s trial-copy upgrade and undo results. Use the bookmark for preflight and reserve portable exports for off-host moves. A schema trial cannot establish secret continuity.
+
+Keep forward migrations and their ledger entries. Restoring the bookmark discards later D1 writes and requires owner authorization. It excludes R2 and Durable Object storage. Any migration of those stores requires separate trial-copy undo evidence.
 
 - Authorized Business managers can create and read standalone paused escalation policies through the native Oncall agent door. Each record preserves the ordered levels and targets, whole-minute delays and repeat count.
 - Paused policies have no service binding or activation operation. Targets can be eligible native users, native schedules, or users and schedules from a completed PagerDuty import.
@@ -36,13 +62,21 @@ To put back, deploy the original signed v0.5.64 Worker on the same D1 and deploy
 
 ### Upgrade from 0.5.63
 
-From v0.5.63, retain a pre-upgrade D1 restore point and deploy v0.5.64 with rer 0.2.210 and the existing D1 and deployment identity. Apply migrations/core/0185_paused_escalation_policies.sql for standalone paused records. The manager requests policies:read and policies:write through its existing paired Business access. From earlier releases, follow their preceding upgrade instructions first.
+From v0.5.63, retain a pre-upgrade D1 restore point and deploy v0.5.64 on the existing D1 and deployment identity. Apply migrations/core/0185_paused_escalation_policies.sql for standalone paused records. The manager requests policies:read and policies:write through its existing paired Business access. The checkout pins rer 0.2.210.
 
-### Put back to 0.5.63
+### Hosted Worker recovery
 
-To put back to v0.5.63, deploy the original signed v0.5.63 Worker with rer 0.2.210 on the same D1 and deployment identity. Keep migration 0185 and its ledger entry. Paused definitions are accessible again after rolling forward to v0.5.64. If the deployment tooling refuses an older migration list, use the authorized Worker-version rollback and retain the current D1.
+Never restore from a pre-fix receipt with opaque secrets, even if you believe nothing changed. Installing a newer launcher later cannot supply missing upload proof.
+
+Use only supported recovery after a completed deployment. Match the signed sources and deployment receipt to this environment’s serving and pre-upgrade Worker version IDs. Require upload acknowledgement that the serving version inherited every secret from that exact predecessor without replacement. Before each attempt, confirm the versions are still adjacent in provider history, settings and bindings are unchanged, D1 is the same and the predecessor supports the current schema.
+
+On refusal, mismatch, interruption or missing proof, stop. Preserve the serving Worker, settings, data, receipt, journal and private backups. Refer privately to the deployment maintainer. Never switch versions manually, detach consumers or redeploy an old checkout.
+
+Keep migration 0185 and its ledger entry. If tooling refuses the migration list, stop and refer privately. Do not override the refusal with a Worker version switch. Paused definitions require v0.5.64 or later.
 
 # 0.5.63 · 2026-12-10
+
+**Historical guidance from here down.** All older hosted put-back instructions are superseded by [Hosted Worker recovery](OPERATIONS.md#hosted-worker-recovery). Use only the forward migration and intake steps.
 
 - Oncall’s agent surface listed `oncall.events.list` under `events:read`, but the door did not offer it: the scope was missing from the published scopes and the tool answered `capability_not_declared`. Both are served now.
 - The log holds changes people and agents made to records, approvals, reviews and policy adoption, oldest first, including those recorded before this upgrade. A change to a record is shown only to a caller that also holds that record’s read scope and can still read it.

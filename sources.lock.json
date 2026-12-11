@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "1ecae4987779cc0fb4caf0aeeba6ef931533119b11a67bc4298722ca3966e6ca",
+      "sha256": "ec208a7fc30e0207f58df361271f62a1b740bdde9990dc31a5f9c430ba585aff",
       "executable": false
     },
     "CLAUDE.md": {
@@ -252,7 +252,7 @@
       "executable": false
     },
     "docs/getting-started.md": {
-      "sha256": "30a4fb62b345f49795b37a104dd783f5bf3c47d49f36d58a30e123d730bd7e0d",
+      "sha256": "a577878d49ad2378f2f1e6724f55e6a5f88f9bf128413ca158272ef7465ae9a3",
       "executable": false
     },
     "docs/incidents.md": {
@@ -260,7 +260,7 @@
       "executable": false
     },
     "docs/install.md": {
-      "sha256": "8eb9ee8a11bf40e805a24b453442e1ed6c60a45615c423fe47e96e0526b2d116",
+      "sha256": "f6c87c899eddd054885c783df72123d24d61010d2d1eb1b58875a02adf7acce4",
       "executable": false
     },
     "docs/limits.md": {
@@ -832,7 +832,7 @@
       "executable": false
     },
     "OPERATIONS.md": {
-      "sha256": "40813e0484b2297aab0eba27bde6575e91f6599292a8f9ffd3bf6f3edf5ccbc8",
+      "sha256": "96acc2499f520bdbf81fa27cfe6e6b35071def74cf8d464d485b24645d48df95",
       "executable": false
     },
     "package.json": {
@@ -932,11 +932,11 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "bc2969092f81f03ab7e26a64420fa6f7619c09093915a9b8b3daa621c5f112c9",
+      "sha256": "e5e30a34c012e2772d362f59463fae8cff5c8b13eab11d8951310b45b63a4293",
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "f194dc4e9e8f37ae682a45f75fd5828840c4ec6482f88e0cef4daae2231e2a54",
+      "sha256": "fd04e7539205dd0dd044c303bd360e9743a125bfd9358b8690cf948e84180f4f",
       "executable": false
     },
     "RELEASE.md": {
@@ -944,7 +944,7 @@
       "executable": false
     },
     "rer-project.json": {
-      "sha256": "afa67a2e217035834c8ea8f7b5cbf375c04a015741c25ac6d668d6aa3b13cef4",
+      "sha256": "4fbe873117199ea331af9cd673b9cb54887b54271fd221bd958901d24cc75ca3",
       "executable": false
     },
     "rer-setup.json": {
@@ -956,7 +956,7 @@
       "executable": false
     },
     "RUN-LOCALLY.md": {
-      "sha256": "c325fb283c21b6f8274c3c06e6841d15caf30fdf0a9e619132759069239d23f0",
+      "sha256": "343a05e9925a9ce8d24f01f1c4d00fd7cc732defbbfd3c040daa9730aa36eec4",
       "executable": false
     },
     "SCHEDULE-SEMANTICS.md": {
@@ -1048,7 +1048,7 @@
       "executable": false
     },
     "scripts/delivery/base/packaging.json": {
-      "sha256": "07eb88bd8e464ae045edeacbc74402666bbfdd6beb62acfd914f5d72e7318006",
+      "sha256": "d5735d0c111d7ef89d60c00635e32dcef7ae5824af5af75ca86d73b177e79457",
       "executable": false
     },
     "scripts/delivery/base/paths.mjs": {

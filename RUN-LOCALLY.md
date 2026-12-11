@@ -268,6 +268,8 @@ one use within 15 minutes; its use is audited. Open it privately and press
 **Confirm**. Never redirect or share the output. Run from the original deploying checkout and use
 the environment named in its deployment record. If you configured email links, you can also request one at the HTTPS app address. Open it from your mailbox on the same device and press **Confirm**.
 
+Before upgrading and before every hosted mutation, retry or restore, follow the [hosted recovery checks](OPERATIONS.md#hosted-worker-recovery). Stop unless the first rer on the job’s PATH is a qualified released launcher and matches the executable below. A secret change rules out returning to the previous Worker.
+
 Follow [Update a hosted installation](docs/getting-started.md#update-a-hosted-installation)
 to switch this checkout to the latest published release and deploy again.
 `rer` uses the checkout's pinned Node and pnpm versions. Updates keep the hosted owner and data. Local

@@ -239,6 +239,8 @@ For email-link sign-in, use a SendGrid account enabled for sending. Complete its
 
 ### Update a hosted installation
 
+Before upgrading and before every hosted mutation, retry or restore, follow the [hosted recovery checks](getting-started.md#hosted-worker-recovery). Stop unless the first rer on the job’s PATH is a qualified released launcher and matches the executable below. A secret change rules out returning to the previous Worker.
+
 Keep this checkout's `.rer/deploy/` records. Switch to the latest published release and deploy to the same environment with the same credentials.
 
 ```sh
