@@ -1,7 +1,7 @@
 import type { Bindings } from '../auth.server'
 import { ToolRefusal, type ToolContext, type ToolDefinition } from '../modules/agent-door/index'
-import { policyId, policyInput, policyOutput, policyVersion, type Policy } from '../paused-escalation/model'
-import { createPausedPolicy, readPausedPolicy, removePausedPolicy } from '../paused-escalation/store'
+import { policyId, policyIndex, policyInput, policyOutput, policyTarget, policyVersion, type Policy, type TargetReplacement } from '../paused-escalation/model'
+import { createPausedPolicy, readPausedPolicy, removePausedPolicy, replacePausedTarget } from '../paused-escalation/store'
 import { nativeAccess, nativeAudit } from './native'
 
 const readScope = 'policies:read'
@@ -56,6 +56,25 @@ export function pausedPolicyTools(env: Bindings): ToolDefinition[] {
     run: async (args, ctx) => {
       const {guard} = await executionAccess(env, ctx, readScope)
       return {result: await readPausedPolicy(env.DB, guard, args.id as string)}
+    },
+  }, {
+    ...base, scope: writeScope, name: 'oncall.policies.replace_paused_target', title: 'Replace one paused escalation target',
+    description: 'Replace the target at a zero-based level and target index. Requires the current paused policy version and original native sponsor.',
+    readOnly: false, classes: ['standard'], classify: classify(writeScope, 'standard'),
+    inputSchema: input({id: policyId, version: policyVersion, levelIndex: policyIndex, targetIndex: policyIndex, target: policyTarget},
+      ['id', 'version', 'levelIndex', 'targetIndex', 'target']), outputSchema: policyOutput,
+    summary: args => {
+      const {id, version, levelIndex, targetIndex, target} = args as TargetReplacement
+      return {target: {id}, items: [
+        `In paused policy ${id}, replace level ${levelIndex + 1}, target ${targetIndex + 1} with ${target.kind} ${target.id}.`,
+        'Policy version ' + version,
+      ]}
+    },
+    run: async (args, ctx) => {
+      const access = await executionAccess(env, ctx, writeScope)
+      const change = args as TargetReplacement
+      nativeAudit(env, ctx, 'paused-escalation.replace-target', change.id)
+      return {result: await replacePausedTarget(env.DB, access, change)}
     },
   }, {
     ...base, scope: writeScope, name: 'oncall.policies.remove_paused', title: 'Remove a paused escalation policy',

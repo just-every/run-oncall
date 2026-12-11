@@ -1,11 +1,11 @@
 {
-  "version": "0.5.65",
-  "date": "2026-12-10",
-  "publicReleaseNotes": "- Import a saved shift-based PagerDuty schedule as a target for paused escalation policies. Use the source ID with `pagerduty_schedule_v3` after the import completes.\n- Oncall preserves the policy’s ordered levels and targets, delays and repeats. Shift coverage and delivery stay in PagerDuty.",
+  "version": "0.5.66",
+  "date": "2026-12-11",
+  "publicReleaseNotes": "- The original native administrator can replace one target of a paused escalation policy under standard Business authority. The operation preserves the policy ID and returns a new version.\n- Pass the current version and the zero-based level and target indices. A competing edit using the earlier version returns a conflict.",
   "contractChanges": {},
   "extensionPointChanges": [],
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "From v0.5.64, deploy v0.5.65 with rer 0.2.210 and the existing D1 and deployment identity. This release adds no migrations. Use the existing PagerDuty paused import and policy permissions. From earlier versions, follow their preceding upgrade instructions first. To put back, deploy the original signed v0.5.64 Worker on the same D1 and deployment identity. Keep the import journal and paused records. Roll forward to v0.5.65 to author paused policies using shift-based PagerDuty targets.",
-  "previousVersion": "0.5.64"
+  "agentUpdateInstructions": "Deploy v0.5.66 from v0.5.65 with rer 0.2.210 on the existing D1 and deployment identity. There are no new migrations. Read the paused policy and call oncall.policies.replace_paused_target with its id, version, levelIndex, targetIndex, replacement target and a fresh idempotency_key. Read the policy again to verify the new revision. To reverse the edit, use the current version, original target and a new key. To roll back the Worker, redeploy signed v0.5.65 on the same D1 and deployment identity. It can read the updated records. From earlier versions, follow the preceding upgrade instructions first.",
+  "previousVersion": "0.5.65"
 }

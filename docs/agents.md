@@ -19,9 +19,9 @@ The MCP endpoint is `/mcp`. Discovery and protected-resource metadata describe t
 
 ## Author a paused escalation policy
 
-Request `policies:write` and `policies:read` through `rer business call app.access` for the paired Oncall installation. The first Business agent class set and an active native administrator sponsor govern these calls. Create and read use the standard class. Removing a paused record uses the destructive class and requires the original native sponsor.
+Request `policies:write` and `policies:read` through `rer business call app.access` for the paired Oncall installation. The first Business agent class set and an active native administrator sponsor govern these calls. Creation, readback and target replacement use the standard class. Removing a paused record uses the destructive class and requires the original native sponsor.
 
-Call `oncall.policies.create_paused` on `/mcp` with a stable policy ID and an idempotency key. The returned `version` identifies this specific creation.
+Call `oncall.policies.create_paused` on `/mcp` with a stable policy ID and an idempotency key. The returned `version` identifies the saved revision.
 
 ```json
 {
@@ -42,7 +42,11 @@ Levels and targets retain their input order. Each level accepts 1–20 distinct 
 
 For a shift-based PagerDuty schedule, match the policy target ID to the `schedule_v3` detail returned by PagerDuty. [Import the saved detail](https://github.com/just-every/run-oncall/blob/main/MOVE-IN.md#shift-based-pagerduty-schedule-targets) under `schedules_v3` and reconcile the completed paused import. Then use `{"kind":"pagerduty_schedule_v3","id":"P123ABC"}` with the original target ID. Its coverage and delivery stay in PagerDuty.
 
-Call `oncall.policies.read_paused` with `{"id":"pagerduty:exchange-support"}` for current readback after the create. An exact create retry returns the same saved version. A different definition under the same ID returns a conflict. For put-back call `oncall.policies.remove_paused` with the ID, its current `version` and an idempotency key, then read the ID again to verify removal.
+Call `oncall.policies.read_paused` with the policy ID to read its current definition and version. A create with a different definition under the same ID returns a conflict.
+
+To change one target, the original native administrator sponsor calls `oncall.policies.replace_paused_target` with the policy `id`, its freshly read `version`, the zero-based `levelIndex` and `targetIndex`, the new `target` and an `idempotency_key`. For example, to select the first target in the second level, use `levelIndex: 1` and `targetIndex: 0`. Use the same target kinds as creation. Each target in the level must be distinct.
+
+Read the policy again. Check its new version, the target at the selected position and the paused status. Compare all other levels, targets, delays and repeats with the before-state. On a version conflict, read and reconcile before submitting another edit. To reverse a replacement, submit the prior target at that position with the current version and a fresh key. To remove the entire paused policy, call `oncall.policies.remove_paused` with the ID, current version and an idempotency key, then verify removal with a fresh read.
 
 Paused authoring has no service or team attachment, round robin, routing or delivery settings, or activation operation. Preserve additional source semantics in the move plan and report them separately during reconciliation.
 
@@ -201,8 +205,9 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 | Tool | Scope | Possible risk classes | Computed class checks |
 | --- | --- | --- | --- |
 | `oncall.policies.create_paused` | `policies:write` | `standard` | `standard`: `tests/agent-door.mjs` (`paused-policy-create`) |
-| `oncall.policies.read_paused` | `policies:read` | `standard` | `standard`: `tests/agent-door.mjs` (`paused-policy-read`) |
+| `oncall.policies.read_paused` | `policies:read` | `standard` | `standard`: `tests/agent-door.mjs` (`paused-policy-read`, `paused-policy-read-after-replace`) |
 | `oncall.policies.remove_paused` | `policies:write` | `destructive` | `destructive`: `tests/agent-door.mjs` (`paused-policy-put-back`) |
+| `oncall.policies.replace_paused_target` | `policies:write` | `standard` | `standard`: `tests/agent-door.mjs` (`paused-policy-replace`) |
 
 ### Privacy
 

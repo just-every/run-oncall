@@ -1,3 +1,17 @@
+# 0.5.66 · 2026-12-11
+
+- The original native administrator can replace one target in a paused escalation policy using `oncall.policies.replace_paused_target` under the standard class and `policies:write`. The policy keeps its ID, level and target order, delays and repeats.
+- Read the policy before editing. Pass its version and the zero-based level and target indices. A stale version returns a conflict. Read back the new revision to verify the change.
+- To reverse the edit, replace the same slot with the previous target using the current version and a fresh idempotency key.
+
+### Upgrade from 0.5.65
+
+Deploy v0.5.66 with rer 0.2.210 on the existing D1 and deployment identity. There are no new migrations. From earlier versions, follow their preceding upgrade instructions first.
+
+### Put back to 0.5.65
+
+Redeploy the signed v0.5.65 Worker on the same D1 and deployment identity. It reads the saved paused policies, including their updated targets and versions.
+
 # 0.5.65 · 2026-12-10
 
 - Import a saved shift-based PagerDuty schedule as a target for paused escalation policies. Use the source ID with `pagerduty_schedule_v3` after the import completes.

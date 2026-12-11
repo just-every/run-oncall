@@ -1,7 +1,7 @@
 import { canonical } from '../paging-store'
 import { ToolRefusal } from '../modules/agent-door/index'
 import type { NativeAccess } from '../agent-door/native'
-import type { Policy } from './model'
+import type { Policy, TargetReplacement } from './model'
 
 type Row = {version: string; sponsor: string; data: string}
 type Guard = NativeAccess['guard']
@@ -9,7 +9,7 @@ type Guard = NativeAccess['guard']
 // Only current native targets and completed PagerDuty copies may be referenced.
 // An imported user is identified by its PagerDuty source ID, not its email.
 const invalidTargets = `SELECT json_extract(t.value,'$.kind') AS kind, json_extract(t.value,'$.id') AS id
-  FROM json_each(?,'$.levels') l JOIN json_each(l.value,'$.targets') t
+  FROM json_each(?) t
   WHERE CASE json_extract(t.value,'$.kind')
     WHEN 'user' THEN NOT EXISTS(SELECT 1 FROM oc_members m WHERE m.id=json_extract(t.value,'$.id')
       AND json_extract(m.data,'$.active')=1 AND json_extract(m.data,'$.role') IN ('admin','responder'))
@@ -46,20 +46,44 @@ export async function readPausedPolicy(db: D1Database, guard: Guard, id: string)
 export async function createPausedPolicy(db: D1Database, access: NativeAccess, policy: Policy) {
   const {guard, member} = access
   const data = canonical(policy)
+  const targets = JSON.stringify(policy.levels.flatMap(level => level.targets))
   // The guard, target validation and unique identity are checked in the write.
   // The same payload and ID also survive loss of the door's replay receipt.
   const row = await db.prepare(`INSERT INTO paused_escalation_policies(id,version,sponsor,data)
     SELECT ?,?,?,? WHERE (${guard.sql}) AND NOT EXISTS(${invalidTargets})
     ON CONFLICT(id) DO NOTHING RETURNING version,sponsor,data`)
-    .bind(policy.id, crypto.randomUUID(), member.id, data, ...guard.values, data).first<Row>()
+    .bind(policy.id, crypto.randomUUID(), member.id, data, ...guard.values, targets).first<Row>()
   if (row) return result(row)
 
   const existing = await find(db, guard, policy.id)
   if (existing?.data === data) return result(existing)
   if (existing) throw new ToolRefusal('revision_conflict', 'This policy ID already holds a different paused definition.')
-  const missing = await db.prepare(invalidTargets + ' LIMIT 1').bind(data).first<{kind: string; id: string}>()
+  const missing = await db.prepare(invalidTargets + ' LIMIT 1').bind(targets).first<{kind: string; id: string}>()
   if (missing) throw new ToolRefusal('unsupported_target', 'The target does not identify one eligible native or completed PagerDuty record.', missing)
   throw new ToolRefusal('revision_conflict')
+}
+
+export async function replacePausedTarget(db: D1Database, access: NativeAccess, change: TargetReplacement) {
+  const {guard, member} = access
+  const {id, version, levelIndex, targetIndex, target} = change
+  const row = await find(db, guard, id)
+  if (!row) throw new ToolRefusal('not_found')
+  if (row.sponsor !== member.id) throw new ToolRefusal('native_authority_required')
+  if (row.version !== version) throw new ToolRefusal('revision_conflict')
+  const policy = JSON.parse(row.data) as Policy
+  const targets = policy.levels[levelIndex]?.targets
+  if (!targets?.[targetIndex]) throw new ToolRefusal('invalid_arguments', 'Choose an existing level and target position.')
+  if (targets.some((other, index) => index !== targetIndex && other.kind === target.kind && other.id === target.id))
+    throw new ToolRefusal('invalid_arguments', 'That target already appears in this level.')
+  targets[targetIndex] = target
+  const updated = await db.prepare(`UPDATE paused_escalation_policies SET data=?,version=?
+    WHERE id=? AND version=? AND sponsor=? AND (${guard.sql}) AND NOT EXISTS(${invalidTargets})
+    RETURNING version,sponsor,data`)
+    .bind(canonical(policy), crypto.randomUUID(), id, version, member.id, ...guard.values, JSON.stringify([target])).first<Row>()
+  if (updated) return result(updated)
+  const current = await find(db, guard, id)
+  if (current?.version !== version) throw new ToolRefusal('revision_conflict')
+  throw new ToolRefusal('unsupported_target', 'The replacement does not identify one eligible native or completed PagerDuty record.', target)
 }
 
 export async function removePausedPolicy(db: D1Database, access: NativeAccess, id: string, version: string) {

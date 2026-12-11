@@ -502,6 +502,18 @@
       ]
     },
     {
+      "name": "oncall.policies.replace_paused_target",
+      "scope": "policies:write",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "OC-027",
+        "OC-038"
+      ]
+    },
+    {
       "name": "oncall.privacy.erase",
       "scope": "privacy:write",
       "readOnly": false,
@@ -3279,12 +3291,49 @@
       ]
     },
     {
+      "id": "paused-policy-replace",
+      "tool": "oncall.policies.replace_paused_target",
+      "args": {
+        "id": "acorn-support-policy",
+        "version": {
+          "$from": "paused-policy-read",
+          "pointer": "/version"
+        },
+        "levelIndex": 0,
+        "targetIndex": 0,
+        "target": {
+          "kind": "schedule",
+          "id": {
+            "$fixture": "schedules",
+            "pointer": "/id"
+          }
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
+        }
+      ]
+    },
+    {
+      "id": "paused-policy-read-after-replace",
+      "tool": "oncall.policies.read_paused",
+      "args": {
+        "id": "acorn-support-policy"
+      },
+      "expect": [
+        {
+          "class": "standard"
+        }
+      ]
+    },
+    {
       "id": "paused-policy-put-back",
       "tool": "oncall.policies.remove_paused",
       "args": {
         "id": "acorn-support-policy",
         "version": {
-          "$from": "paused-policy-read",
+          "$from": "paused-policy-read-after-replace",
           "pointer": "/version"
         }
       },

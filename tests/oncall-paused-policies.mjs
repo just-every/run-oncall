@@ -5,6 +5,7 @@ import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {agentRuntime} from './agent-door-runtime.mjs'
 import {completeSavedImport, previewSavedFile} from '../scripts/move-pagerduty.mjs'
+import {saveEmptySchedule, retarget} from './paused-policy-target.mjs'
 
 const createTool = 'oncall.policies.create_paused'
 const readTool = 'oncall.policies.read_paused'
@@ -106,6 +107,8 @@ export async function pausedPolicies(predecessor) {
     await completeSavedImport(importDoor, shiftPlan)
     assert.equal((await importDoor('reconcile', {planId: shiftPlan.planId})).ok, true)
     assert.deepEqual((await json('/api/paging/state')).schedules, before.paging.schedules)
+
+    const rota = await saveEmptySchedule(tool, saved, started)
     const withWrongTarget = target => ({...policy, levels: [{delayMinutes: 10, targets: [target]}]})
     assert.equal(errorCode(await create(withWrongTarget({...shiftTarget, id: shiftList.schedules[0].id}))), 'unsupported_target')
     assert.equal(errorCode(await create(withWrongTarget({...shiftTarget, kind: 'schedule'}))), 'unsupported_target')
@@ -118,6 +121,19 @@ export async function pausedPolicies(predecessor) {
     assert.equal((await http('/api/rer/people-link', {businessId: viewerBusiness, memberId: viewer.id, revision: 2})).status, 303)
     assert.equal(errorCode(await tool(createTool, {policy: policies[0], idempotency_key: randomUUID()},
       {...manager, sub: viewerBusiness, email, act: {sub: randomUUID(), name: 'Synthetic viewer'}})), 'native_authority_required')
+
+    const otherAdmin = await json('/api/members', {
+      name: 'Synthetic second paused-policy sponsor', role: 'admin', password: randomBytes(32).toString('hex'),
+    }, 201)
+    const otherBusiness = randomUUID(), otherEmail = 'fixture-policy-other-sponsor@example.invalid'
+    await runtime.settings([{id: otherBusiness, email: otherEmail, name: otherAdmin.name, role: 'admin', invite: 1}], 3)
+    assert.equal((await http('/api/rer/people-link', {
+      businessId: otherBusiness, memberId: otherAdmin.id, revision: 3,
+    })).status, 303)
+    const otherManager = {
+      ...manager, sub: otherBusiness, email: otherEmail,
+      act: {sub: randomUUID(), name: 'Synthetic second sponsor assistant'},
+    }
     const beforeAuthoring = await inspect()
 
     const key = randomUUID()
@@ -158,6 +174,10 @@ export async function pausedPolicies(predecessor) {
     }
     assert.deepEqual(await inspect(), beforeAuthoring, 'Authoring leaves routing, schedules, members, journals, queues and deliveries alone')
 
+    const currentSecond = await retarget({runtime, first, second: second[0], rota, active: existing.service,
+      manager, otherManager, read, saved, errorCode})
+    assert.deepEqual(await inspect(), beforeAuthoring, 'Retargeting preserves native routing, schedules, queues and delivery records')
+
     const trigger = service => json('/v2/enqueue', {
       routing_key: inbound[service], event_action: 'trigger', dedup_key: 'fixture-' + service,
       payload: {summary: 'Synthetic checkout timeout', source: 'fixture-monitor', severity: 'critical'},
@@ -192,8 +212,8 @@ export async function pausedPolicies(predecessor) {
     for (let attempt = 0; attempt < 2; attempt++)
       assert.deepEqual(saved(await mutation(removeTool, {id: first.id, version: first.version}, putBackKey)), {id: first.id, removed: true})
     assert.equal(errorCode(await read(first.id)), 'not_found')
-    assert.deepEqual(saved(await read(second[0].id)), second[0])
-    assert.deepEqual(saved(await mutation(removeTool, {id: second[0].id, version: second[0].version})), {id: second[0].id, removed: true})
+    assert.deepEqual(saved(await read(second[0].id)), currentSecond)
+    assert.deepEqual(saved(await mutation(removeTool, {id: second[0].id, version: currentSecond.version})), {id: second[0].id, removed: true})
     assert.equal(errorCode(await read(second[0].id)), 'not_found')
     assert.deepEqual((await json('/api/paging/state')).policies, beforeAuthoring.paging.policies)
     console.log(new Date().toISOString() + ' exact-version put-back removed both authored records; legacy policies retained.')
