@@ -160,7 +160,7 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "f59346b8f2ebaaa50ad364f48c7bf355f59923dbe77cae42754f7963e04d3720",
+      "sha256": "c2d82617bad27c8c3eb077c7205ed3c3f0c87ea02ac64998c4389ff32c763d2d",
       "executable": false
     },
     "BRAND.md": {
@@ -3652,7 +3652,7 @@
       "executable": false
     },
     "src/modules/agent-door/reviews.ts": {
-      "sha256": "584b18608e390300946a3ffe79e073cbc6ce9c988acd90c6e6f834a02952b10b",
+      "sha256": "0deb49e37ed447acd1e0530365e68b1f73ab77203ef893560f54d9193c06e6e1",
       "executable": false
     },
     "src/modules/agent-door/schema/agent-door.sql": {
