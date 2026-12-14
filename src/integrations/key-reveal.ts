@@ -13,6 +13,7 @@ export function installKeyReveal(api:any,deps:any) {
    :kind==='change'?{table:'oc_change_credentials',id:'source',column:'ciphertext',domain:changeCustody}:null;
   if(!config)fail('Unknown integration kind',404);
   if(kind!=='native'&&!state[kind==='intake'?'intakeSources':'changeSources']?.some((s:any)=>s.id===id&&s.active))fail('Active source required',404);
+  if(kind==='intake'&&state.intakeSources?.some((s:any)=>s.id===id&&s.provider==='sentry'))fail('Replace the client secret in Sentry and rotate this source',403);
   const row=await c.env.DB.prepare(`SELECT ${config.column} AS custody FROM ${config.table} WHERE ${config.id}=?`).bind(id).first();
   if(!row)fail('Unknown source',404);
   if(!row.custody)fail('This older key was stored as a digest only. Rotate it once to enable admin readback.',409);

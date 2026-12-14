@@ -1,11 +1,10 @@
 import { fail, type State } from '../family/response-operations/domain.ts';
 import type { IntakeReceipt, IntakeSource } from '../intake/model.ts';
 import { exact } from '../routing/definition.ts';
-import type { MonitoringProvider } from './types.ts';
-const monitoringProviders:MonitoringProvider[]=['alertmanager','grafana','datadog'];
+import {isMonitoring} from './types.ts';
 const count=(v:unknown)=>Number.isSafeInteger(v)&&Number(v)>=0;
 export function validateMonitoringReceipt(state:State,source:IntakeSource,receipt:IntakeReceipt) {
-  const monitoring=monitoringProviders.includes(receipt.provider as MonitoringProvider);
+  const monitoring=isMonitoring(receipt.provider);
   if(monitoring&&!receipt.monitoring&&!receipt.incomplete)fail('Missing monitoring receipt identity');
   if(receipt.monitoring!==undefined) {
     exact(receipt.monitoring,['eventId','sourceGeneration']);

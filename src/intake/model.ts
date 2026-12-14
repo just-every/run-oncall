@@ -6,10 +6,10 @@ import type { RoutingDefinition, RoutingExplanation } from '../routing/types.ts'
 import { validateNativeRoutingReceipt } from '../routing/native-archive.ts';
 import { nativeIncompleteDetails } from '../native-incomplete-model.ts';
 import { validateMonitoringReceipt } from '../monitoring/archive.ts';
-import type { MonitoringProvider, MonitoringMetadata, IncompleteEvidence } from '../monitoring/types.ts';
+import { monitoringProviders, type MonitoringProvider, type MonitoringMetadata, type IncompleteEvidence } from '../monitoring/types.ts';
 import type { CompatibleInput, CompatibleProvider } from './provider-types.ts';
 
-export const intakeProviders = ['pagerduty', 'opsgenie', 'splunk', 'alertmanager', 'grafana', 'datadog', 'sns', 'native'] as const;
+export const intakeProviders = ['pagerduty', 'opsgenie', 'splunk', ...monitoringProviders, 'sns', 'native'] as const;
 export type IntakeProvider = typeof intakeProviders[number];
 export type IntakeSource = {id:string;name:string;provider:IntakeProvider;service:string;active:boolean;revision:number;createdBy:string;updatedAt:string;routing?:RoutingDefinition;sns?:SnsConfiguration;authentication?:'bearer'|'signed'};
 export type IntakeReceipt = CompatibleInput & {id:string;source:string;provider:CompatibleProvider|MonitoringProvider|'native';service:string|null;generation:string|null;event:string|null;alert:string|null;acceptedAt:string;outcome:'opened'|'deduplicated'|'recovered'|'acknowledged'|'noted'|'no-effect'|'unrouted';routing?:RoutingExplanation;routingInput?:Record<string,unknown>;monitoring?:MonitoringMetadata;incomplete?:IncompleteEvidence;sns?:SnsReceipt;native?:{eventId:string;sourceGeneration:string;fingerprint:string}};

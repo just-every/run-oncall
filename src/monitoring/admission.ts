@@ -7,7 +7,7 @@ import { intakeSourceIdentity, type IntakeReceipt, type IntakeSource } from '../
 import { evaluateRouting } from '../routing/engine.ts';
 import { sanitizeRoutingInput } from '../routing/input.ts';
 import type { RoutingExplanation } from '../routing/types.ts';
-import type { MonitoringEvent, MonitoringMetadata, IncompleteEvidence } from './types.ts';
+import {isWebhook, type MonitoringEvent, type MonitoringMetadata, type IncompleteEvidence } from './types.ts';
 
 type AdmissionOptions={provider:IntakeReceipt['provider'];monitoring?:MonitoringMetadata;incomplete?:IncompleteEvidence;explanation?:RoutingExplanation;readmission?:boolean};
 /** Provider generations are explicit. Native admission preserves recovered tombstones. */
@@ -15,7 +15,7 @@ export function receiveMonitoring(state:State,source:IntakeSource,input:Monitori
   const routingInput=source.routing?sanitizeRoutingInput(input.routingInput):undefined;
   const routing=source.routing?structuredClone(options.explanation??evaluateRouting(state,source.id,source.routing,source.routing.versions.at(-1)!,routingInput!)):undefined;
   const service=routing?routing.service:source.service;
-  const prior=!options.readmission?state.intakeReceipts?.find(r=>r.source===source.id&&r.service===service&&!r.routing?.readmission&&(options.incomplete?r.incomplete?.sha256===options.incomplete.sha256:r.monitoring?.eventId===input.eventId)):undefined;
+  const prior=!options.readmission?state.intakeReceipts?.find(r=>r.source===source.id&&(r.service===service||isWebhook(source.provider))&&!r.routing?.readmission&&(options.incomplete?r.incomplete?.sha256===options.incomplete.sha256:r.monitoring?.eventId===input.eventId)):undefined;
   if(prior)return {receipt:prior,duplicate:true};
   if((state.intakeReceipts?.length??0)>=intakeReceiptCapacity)fail('Local intake receipt capacity reached; export before extending capacity',429);
   const id=crypto.randomUUID(),identity=intakeSourceIdentity(source.id);

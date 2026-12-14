@@ -1,3 +1,5 @@
+import {isWebhook} from '../monitoring/types';
+import {WebhookSetup} from '../integrations/WebhookSetup';
 import {SnsSettings} from '../intake/SnsSettings';
 import type {SnsConfiguration} from '../intake/sns-config';
 import { useState } from 'react';
@@ -16,7 +18,7 @@ export function RoutedSenderSetup({ sender, defaultOpen = false }: { sender: Rou
   const record: SourceRecord = { id: 'intake:' + sender.id, name: sender.name, kind: sender.provider as IntegrationKind, service: sender.service.id, active: true };
   return <section className="routed-sender" aria-label="Sender setup for this key"><h3>Sender setup</h3>
     <p>{sender.name} · Services: {sender.services.map(service => service.name).join(', ')}</p>
-    {sender.provider==='sns'&&sender.sns?<SnsSettings id={sender.id} config={sender.sns} canReveal={sender.canReveal} credential={sender.credential} active={sender.active}/>:ingressPath(sender.provider, sender.id)
+    {isWebhook(sender.provider) ? <WebhookSetup provider={sender.provider} id={sender.id} active={sender.active}/> : sender.provider==='sns'&&sender.sns?<SnsSettings id={sender.id} config={sender.sns} canReveal={sender.canReveal} credential={sender.credential} active={sender.active}/>:ingressPath(sender.provider, sender.id)
       ? <RequestExample source={'intake:' + sender.id} service={sender.service} mode={sender.authentication || 'bearer'} defaultOpen={defaultOpen} routed />
       : <ProviderRequest key={record.id} source={record} service={sender.service} defaultOpen={defaultOpen} />}
     <details><summary>Key details</summary>

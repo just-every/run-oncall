@@ -1,3 +1,16 @@
+# 0.5.67 · 2026-12-14
+
+- Connect Pingdom state changes, Sentry issue and metric alert actions, and correlated Cloudflare Notifications to a service or a routed key in Settings. See the monitoring provider guide for supported events and setup.
+- Existing notification rules can page the assigned responder by email. Adding a source leaves paging settings unchanged. Verify each destination independently and keep your existing pager. Sentry issue alerts need manual follow-up.
+
+### Upgrade from 0.5.66
+
+Deploy signed v0.5.67 from v0.5.66 with rer 0.2.233 on the existing D1 and deployment identity. Keep mail settings and secrets. There are no new migrations. From earlier versions, follow the preceding upgrade instructions first. Before enabling a source, verify the canonical HTTPS route, header and body preservation, query privacy for Pingdom and the one-second response deadline for Sentry.
+
+### Put back to 0.5.66
+
+Before adding new sources, you can redeploy signed v0.5.66 on the same D1 and deployment identity. After adding a new provider, revoke its key and stop forwarding events if needed. Retain the history and use a compatible forward fix. v0.5.66 cannot validate the new provider records, even after revocation.
+
 # 0.5.66 · 2026-12-11
 
 - The original native administrator can replace one target in a paused escalation policy using `oncall.policies.replace_paused_target` under the standard class and `policies:write`. The policy keeps its ID, level and target order, delays and repeats.

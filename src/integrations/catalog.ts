@@ -7,7 +7,7 @@ export type IntegrationProps = { state: State; admin: boolean; busy: boolean; ru
 export const integrationKinds = {
   email: 'Email', pagerduty: 'PagerDuty-compatible', opsgenie: 'Opsgenie-compatible',
   splunk: 'Splunk-compatible', alertmanager: 'Alertmanager', grafana: 'Grafana',
-  datadog: 'Datadog', events: 'Events API', changes: 'Change events',
+  datadog: 'Datadog', cloudflare: 'Cloudflare Notifications', pingdom: 'Pingdom', sentry: 'Sentry', events: 'Events API', changes: 'Change events',
 } as const;
 export type IntegrationKind = keyof typeof integrationKinds;
 export type NativeDefinition = { id: string; authentication: 'signed' | 'bearer'; scopes: string[] };

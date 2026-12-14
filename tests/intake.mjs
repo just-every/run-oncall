@@ -516,3 +516,5 @@ try {
 
 // SNS shares this registered intake journey and runs through its public Worker door.
 await (await import('./sns.mjs')).snsJourney();
+
+await import('./notification-webhooks.mjs');

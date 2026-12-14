@@ -1,11 +1,11 @@
 {
-  "version": "0.5.66",
-  "date": "2026-12-11",
-  "publicReleaseNotes": "- The original native administrator can replace one target of a paused escalation policy under standard Business authority. The operation preserves the policy ID and returns a new version.\n- Pass the current version and the zero-based level and target indices. A competing edit using the earlier version returns a conflict.",
+  "version": "0.5.67",
+  "date": "2026-12-14",
+  "publicReleaseNotes": "- Connect Pingdom state changes, Sentry issue and metric alert actions, and correlated Cloudflare Notifications to a service or a routed key in Settings. See the monitoring provider guide for supported events and setup.\n- Existing notification rules can page the assigned responder by email. Adding a source leaves paging settings unchanged. Verify each destination independently and keep your existing pager. Sentry issue alerts need manual follow-up.",
   "contractChanges": {},
   "extensionPointChanges": [],
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Deploy v0.5.66 from v0.5.65 with rer 0.2.233 on the existing D1 and deployment identity. There are no new migrations. Read the paused policy and call oncall.policies.replace_paused_target with its id, version, levelIndex, targetIndex, replacement target and a fresh idempotency_key. Read the policy again to verify the new revision. To reverse the edit, use the current version, original target and a new key. To roll back the Worker, redeploy signed v0.5.65 on the same D1 and deployment identity. It can read the updated records. From earlier versions, follow the preceding upgrade instructions first.",
-  "previousVersion": "0.5.65"
+  "agentUpdateInstructions": "Deploy signed v0.5.67 from v0.5.66 with rer 0.2.233 on the existing D1 and deployment identity. Keep mail settings and secrets. There are no new migrations. From earlier versions, follow the preceding upgrade instructions first. Before enabling a source, verify the canonical HTTPS route, header and body preservation, query privacy for Pingdom and the one-second response deadline for Sentry. Before adding new sources, you can redeploy signed v0.5.66 on the same D1 and deployment identity. After adding a new provider, revoke its key and stop forwarding events if needed. Retain the history and use a compatible forward fix. v0.5.66 cannot validate the new provider records, even after revocation.",
+  "previousVersion": "0.5.66"
 }
