@@ -71,7 +71,16 @@ export default async function prepare({ phase, request, origin, cookie }) {
   const phaseId = phase.replace(/[^a-z0-9]/gi, '-');
   const user = { id: 'P' + phaseId, type: 'user', name: 'Fixture ' + phase, role: 'user',
     email: phaseId + '@example.invalid', invitation_sent: false, time_zone: 'UTC', teams: [], contact_methods: [], notification_rules: [] };
-  const bytes = Buffer.from(JSON.stringify({ users: [{ users: [user], offset: 0, limit: 1, more: false, total: 1 }] }));
+  const serviceId='sv-'+phaseId, policyId='ep-'+phaseId;
+  values.receiverId='int-'+phaseId;
+  values.receiverDigest=createHash('sha256').update(randomBytes(32)).digest('hex');
+  const bytes = Buffer.from(JSON.stringify({
+    users: [{ users: [user], offset: 0, limit: 1, more: false, total: 1 }],
+    services: {services:[{type:'service',id:serviceId,integrations:[{id:values.receiverId,type:'vendor_inbound_integration'}],name:'Desk '+phaseId,escalation_policy:{type:'escalation_policy_reference',id:policyId}}]},
+    escalation_policies: {escalation_policy:{id:policyId,type:'escalation_policy',name:'Desk response',num_loops:0,
+      services:[{type:'service_reference',id:serviceId}],
+      escalation_rules:[{escalation_delay_in_minutes:5,targets:[{type:'user_reference',id:user.id}]}]}},
+  }));
   const checksum = createHash('sha256').update(bytes).digest('hex');
   values.accountUpload = { name: 'pagerduty-fixture.json', totalBytes: bytes.length, totalChunks: 1, index: 0,
     bundleSha256: checksum, chunkSha256: checksum, base64: bytes.toString('base64') };

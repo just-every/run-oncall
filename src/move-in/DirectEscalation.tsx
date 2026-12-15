@@ -13,6 +13,7 @@ export function DirectEscalation({policy,services,members,save,busy}:{policy:Dir
     <h3>Direct escalation · {active?'Enabled':'Paused'}</h3>
     <p>{id} · {repeatCount===0?'No repeats':repeatCount===1?'Repeat once':'Repeat '+repeatCount+' times'}</p>
     <p>{policy.data.services.map(s=>services.find(row=>row.id===s)?.name??s).join(' · ')}</p>
+    {policy.data.texting!==undefined&&<p>{policy.data.texting?'Texting allowed by policy. Member rules and sender limits apply.':'Texting off for this policy.'}</p>}
     <ol>{levels.map((level,i)=><li key={i}>
       <strong>{level.targets.map(t=>members.find(m=>m.id===t.member)?.name??'Unavailable').join(', ')}</strong> · wait {level.delayMinutes} min
       {level.targets.length>1&&(!active&&!level.sourceStrategy?

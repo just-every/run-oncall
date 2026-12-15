@@ -58,6 +58,10 @@ export function enterLevel(state:State,alert:Alert,run:OnCallRun,row:DirectPolic
     }]
     for(const r of rows){
       r.id=run.id+':'+run.step+':'+position+':'+(r.rule?.id??'')
+      if(row.data.texting===false&&r.contact?.type==='sms'){
+        r.state='stopped'
+        r.outcome='Texting disabled for this policy'
+      }
       run.records.push(r)
     }
   }

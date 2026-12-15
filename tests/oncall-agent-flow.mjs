@@ -1586,6 +1586,16 @@ try{
  const miraAudit=async()=>(await audit('mira-agent')).rows;
  const beforeActorEvents=(await miraAudit()).filter(row=>row.sponsor.id===responder.id);
  assert.ok(beforeActorEvents.length>0);
+ const {agentDirect,directObservations}=await import('./agent-direct.mjs');
+ const nextActivation=await agentDirect({tool,origin:runtime.origin,responder:mira,agentId:runtime.context.agentId,
+   observe:directObservations(runtime.db),outbound:runtime.outboundRequests});
+ const blocked=autonomousPolicy();
+ blocked.rules.push({id:'block-live',class:'live',do:'blocked'});
+ assert.equal((await adopt(blocked)).status,200);
+ const snapshotDirect=directObservations(runtime.db),frozen=await snapshotDirect();
+ assert.equal(code(await tool('oncall.policies.set_direct',{...nextActivation,idempotency_key:randomUUID()})),'policy_blocked');
+ assert.deepEqual(await snapshotDirect(),frozen);
+ assert.equal((await adopt()).status,200);
  const eraseState=await (await http('/api/state')).json();
  const erased=await http('/api/erasure/member/'+responder.id,{workspaceRevision:eraseState.revision,confirmation:'erase '+responder.id,identitiesReviewed:true,importedPeople:[]});
  assert.equal(erased.status,200);

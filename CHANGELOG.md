@@ -1,3 +1,17 @@
+# 0.5.69 · 2026-12-15
+
+- Bind reviewed Pingdom, Cloudflare and Sentry sources to individual adopted services through the signed agent tools. Read back each route and append member notification rules without turning on held destinations. The manager handles the provider side separately.
+- An authorized Business agent can read, enable or pause a service-bound direct escalation. Imports remain paused.
+- To enable, supply the company’s ordered services, member assignments, strategy for every level and explicit texting choice. Texting off stops SMS rules for this policy. Allowing texting leaves existing member and sender limits in place.
+
+### Upgrade from 0.5.68
+
+Update from signed v0.5.68 with rer 0.2.233 on the existing deployment and stores. Keep a consistent backup. No new migration, setup field or permission scope. Use imports:write with integrations:read to review and endpoints:write to bind receivers. Read and add member notification rules under policies:read and policies:write. Use oncall.policies.read_direct with policies:read and oncall.policies.set_direct with policies:write and a current administrator sponsor. Use the current revision. Company policy governs execution. Use activation null to pause.
+
+### Put back to 0.5.68
+
+Before the first agent activation, redeploy v0.5.68 with the same identity and stores if necessary. After an agent activation, pause the direct policy and repair forward. v0.5.68 cannot validate the retained texting choice or enforce it, even after pause.
+
 # 0.5.68 · 2026-12-15
 
 - Adopt PagerDuty direct-user escalations into Oncall with their service links, ordered levels, repeated responders and waits. Imported policies start paused.

@@ -1,5 +1,6 @@
+import { policyExecutionAccess } from './policy-access'
 import type { Bindings } from '../auth.server'
-import { ToolRefusal, type ToolContext, type ToolDefinition } from '../modules/agent-door/index'
+import { type ToolContext, type ToolDefinition } from '../modules/agent-door/index'
 import { policyId, policyIndex, policyInput, policyOutput, policyTarget, policyVersion, type Policy, type TargetReplacement } from '../paused-escalation/model'
 import { createPausedPolicy, readPausedPolicy, removePausedPolicy, replacePausedTarget } from '../paused-escalation/store'
 import { nativeAccess, nativeAudit } from './native'
@@ -8,25 +9,6 @@ const readScope = 'policies:read'
 const writeScope = 'policies:write'
 const input = (properties: ToolDefinition['inputSchema']['properties'], required: string[]) =>
   ({type: 'object' as const, properties, required, additionalProperties: false})
-
-async function executionAccess(env: Bindings, ctx: ToolContext, scope: string) {
-  const access = await nativeAccess(env, ctx, scope, undefined, true)
-  const policy = ctx.decidedPolicy
-  if (!policy || policy.source !== 'business') throw new ToolRefusal('policy_changed')
-  const {guard} = access
-  // Keep the legacy manager's policy decision and current native authority in
-  // the record transaction. Class-set /2 still requires a qualified surface.
-  guard.sql += ` AND NOT EXISTS(SELECT 1 FROM agent_door_effect_head WHERE id=1)
-    AND EXISTS(SELECT 1 FROM bs_settings WHERE singleton=1 AND stopped=0 AND owner_id IS NOT NULL)
-    AND EXISTS(SELECT 1 FROM agent_door_state WHERE id=1
-      AND json_extract(envelope,'$.catalogue')='rer-agent-classes/1'
-      AND json_extract(envelope,'$.revision')=? AND json_extract(envelope,'$.paused')=0
-      AND json_extract(envelope,'$.exp')>unixepoch('now')
-      AND NOT EXISTS(SELECT 1 FROM json_each(envelope,'$.revoked.agents') WHERE value=?)
-      AND NOT EXISTS(SELECT 1 FROM json_each(envelope,'$.revoked.consents') WHERE value=?))`
-  guard.values.push(policy.revision, ctx.agent.id, ctx.consent ?? null)
-  return access
-}
 
 export function pausedPolicyTools(env: Bindings): ToolDefinition[] {
   const base = {clauses: ['OC-027', 'OC-038'], untrusted: true}
@@ -44,7 +26,7 @@ export function pausedPolicyTools(env: Bindings): ToolDefinition[] {
       return {target: {id: policy.id, name: policy.name}, items: ['Save a paused escalation policy', JSON.stringify(policy)]}
     },
     run: async (args, ctx) => {
-      const access = await executionAccess(env, ctx, writeScope), policy = args.policy as Policy
+      const access = await policyExecutionAccess(env, ctx, writeScope), policy = args.policy as Policy
       nativeAudit(env, ctx, 'paused-escalation.create', policy.id)
       return {result: await createPausedPolicy(env.DB, access, policy)}
     },
@@ -54,7 +36,7 @@ export function pausedPolicyTools(env: Bindings): ToolDefinition[] {
     readOnly: true, classes: ['standard'], classify: classify(readScope, 'standard'),
     inputSchema: input({id: policyId}, ['id']), outputSchema: policyOutput,
     run: async (args, ctx) => {
-      const {guard} = await executionAccess(env, ctx, readScope)
+      const {guard} = await policyExecutionAccess(env, ctx, readScope)
       return {result: await readPausedPolicy(env.DB, guard, args.id as string)}
     },
   }, {
@@ -71,7 +53,7 @@ export function pausedPolicyTools(env: Bindings): ToolDefinition[] {
       ]}
     },
     run: async (args, ctx) => {
-      const access = await executionAccess(env, ctx, writeScope)
+      const access = await policyExecutionAccess(env, ctx, writeScope)
       const change = args as TargetReplacement
       nativeAudit(env, ctx, 'paused-escalation.replace-target', change.id)
       return {result: await replacePausedTarget(env.DB, access, change)}
@@ -84,7 +66,7 @@ export function pausedPolicyTools(env: Bindings): ToolDefinition[] {
     outputSchema: input({id: policyId, removed: {const: true}}, ['id', 'removed']),
     summary: args => ({target: {id: args.id as string}, items: ['Remove the exact paused escalation policy version ' + args.version]}),
     run: async (args, ctx) => {
-      const access = await executionAccess(env, ctx, writeScope), id = args.id as string
+      const access = await policyExecutionAccess(env, ctx, writeScope), id = args.id as string
       nativeAudit(env, ctx, 'paused-escalation.remove', id)
       return {result: await removePausedPolicy(env.DB, access, id, args.version as string)}
     },

@@ -442,6 +442,20 @@
       ]
     },
     {
+      "name": "oncall.integrations.bind_receiver",
+      "scope": "endpoints:write",
+      "readOnly": false,
+      "classes": [
+        "access",
+        "live"
+      ],
+      "clauses": [
+        "OC-038",
+        "OC-053"
+      ],
+      "sponsorEscalation": false
+    },
+    {
       "name": "oncall.integrations.read",
       "scope": "integrations:read",
       "readOnly": true,
@@ -449,6 +463,18 @@
         "standard"
       ],
       "clauses": [
+        "OC-053"
+      ]
+    },
+    {
+      "name": "oncall.integrations.review_receiver",
+      "scope": "integrations:read",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "OC-038",
         "OC-053"
       ]
     },
@@ -466,11 +492,51 @@
       ]
     },
     {
+      "name": "oncall.policies.add_notifications",
+      "scope": "policies:write",
+      "readOnly": false,
+      "classes": [
+        "standard",
+        "sensitive",
+        "live"
+      ],
+      "clauses": [
+        "OC-027",
+        "OC-038"
+      ]
+    },
+    {
       "name": "oncall.policies.create_paused",
       "scope": "policies:write",
       "readOnly": false,
       "classes": [
         "standard"
+      ],
+      "clauses": [
+        "OC-027",
+        "OC-038"
+      ]
+    },
+    {
+      "name": "oncall.policies.read_direct",
+      "scope": "policies:read",
+      "readOnly": true,
+      "classes": [
+        "standard",
+        "sensitive"
+      ],
+      "clauses": [
+        "OC-027",
+        "OC-038"
+      ]
+    },
+    {
+      "name": "oncall.policies.read_notifications",
+      "scope": "policies:read",
+      "readOnly": true,
+      "classes": [
+        "standard",
+        "sensitive"
       ],
       "clauses": [
         "OC-027",
@@ -507,6 +573,20 @@
       "readOnly": false,
       "classes": [
         "standard"
+      ],
+      "clauses": [
+        "OC-027",
+        "OC-038"
+      ]
+    },
+    {
+      "name": "oncall.policies.set_direct",
+      "scope": "policies:write",
+      "readOnly": false,
+      "classes": [
+        "standard",
+        "sensitive",
+        "live"
       ],
       "clauses": [
         "OC-027",
@@ -2182,6 +2262,240 @@
           }
         }
       ]
+    },
+    {
+      "id": "direct-read",
+      "tool": "oncall.policies.read_direct",
+      "args": {
+        "id": {
+          "$from": "pagerduty-adopt",
+          "pointer": "/directPolicies/0/id"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
+        },
+        {
+          "class": "sensitive"
+        }
+      ]
+    },
+    {
+      "id": "review-receiver",
+      "tool": "oncall.integrations.review_receiver",
+      "args": {
+        "planId": {
+          "$from": "pagerduty-plan",
+          "pointer": "/planId"
+        },
+        "reviewedFingerprint": {
+          "$from": "pagerduty-plan",
+          "pointer": "/fingerprint"
+        },
+        "integration": {
+          "$fixture": "receiverId",
+          "pointer": ""
+        },
+        "provider": "cloudflare",
+        "service": {
+          "$from": "direct-read",
+          "pointer": "/services/0"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
+        }
+      ]
+    },
+    {
+      "id": "bind-receiver",
+      "tool": "oncall.integrations.bind_receiver",
+      "args": {
+        "planId": {
+          "$from": "pagerduty-plan",
+          "pointer": "/planId"
+        },
+        "reviewedFingerprint": {
+          "$from": "pagerduty-plan",
+          "pointer": "/fingerprint"
+        },
+        "integration": {
+          "$fixture": "receiverId",
+          "pointer": ""
+        },
+        "provider": "cloudflare",
+        "service": {
+          "$from": "direct-read",
+          "pointer": "/services/0"
+        },
+        "revision": {
+          "$from": "review-receiver",
+          "pointer": "/revision"
+        },
+        "activate": true,
+        "credential": {
+          "sha256": {
+            "$fixture": "receiverDigest",
+            "pointer": ""
+          }
+        }
+      },
+      "expect": [
+        {
+          "class": "access",
+          "facts": {
+            "measure": 1,
+            "direction": "widens"
+          }
+        },
+        {
+          "class": "live"
+        }
+      ]
+    },
+    {
+      "id": "read-rules",
+      "tool": "oncall.policies.read_notifications",
+      "args": {
+        "member": {
+          "$from": "direct-read",
+          "pointer": "/levels/0/members/0"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
+        },
+        {
+          "class": "sensitive"
+        }
+      ]
+    },
+    {
+      "id": "add-rules",
+      "tool": "oncall.policies.add_notifications",
+      "args": {
+        "member": {
+          "$from": "direct-read",
+          "pointer": "/levels/0/members/0"
+        },
+        "revision": {
+          "$from": "read-rules",
+          "pointer": "/revision"
+        },
+        "texting": true,
+        "contacts": [
+          {
+            "id": "mobile",
+            "type": "sms",
+            "label": "Mobile",
+            "address": "",
+            "countryCode": null
+          }
+        ],
+        "rules": [
+          {
+            "id": "now",
+            "contact": "mobile",
+            "delayMinutes": 0,
+            "urgency": "high"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "class": "standard"
+        },
+        {
+          "class": "sensitive"
+        },
+        {
+          "class": "live"
+        }
+      ]
+    },
+    {
+      "id": "direct-enable",
+      "tool": "oncall.policies.set_direct",
+      "args": {
+        "id": {
+          "$from": "pagerduty-adopt",
+          "pointer": "/directPolicies/0/id"
+        },
+        "revision": {
+          "$from": "direct-read",
+          "pointer": "/revision"
+        },
+        "activation": {
+          "services": {
+            "$from": "direct-read",
+            "pointer": "/services"
+          },
+          "levels": [
+            {
+              "members": {
+                "$from": "direct-read",
+                "pointer": "/levels/0/members"
+              },
+              "strategy": "assign_to_everyone"
+            }
+          ],
+          "texting": false
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
+        },
+        {
+          "class": "sensitive"
+        },
+        {
+          "class": "live"
+        }
+      ],
+      "target": {
+        "kind": "direct-policy",
+        "id": {
+          "$from": "pagerduty-adopt",
+          "pointer": "/directPolicies/0/id"
+        }
+      }
+    },
+    {
+      "id": "direct-pause",
+      "tool": "oncall.policies.set_direct",
+      "args": {
+        "id": {
+          "$from": "pagerduty-adopt",
+          "pointer": "/directPolicies/0/id"
+        },
+        "revision": {
+          "$from": "direct-enable",
+          "pointer": "/revision"
+        },
+        "activation": null
+      },
+      "expect": [
+        {
+          "class": "standard"
+        },
+        {
+          "class": "sensitive"
+        },
+        {
+          "class": "live"
+        }
+      ],
+      "target": {
+        "kind": "direct-policy",
+        "id": {
+          "$from": "pagerduty-adopt",
+          "pointer": "/directPolicies/0/id"
+        }
+      }
     },
     {
       "id": "imports",

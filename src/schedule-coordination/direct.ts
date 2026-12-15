@@ -11,7 +11,7 @@ export type DirectLevel={
   cursor:number
 }
 export type DirectPolicy=ScheduleRecord & {kind:'direct-escalation';data:{
-  sourceId:string;services:string[];levels:DirectLevel[];repeatCount:number
+  sourceId:string;services:string[];levels:DirectLevel[];repeatCount:number;texting?:boolean
 }}
 export const directPolicies=(state:State)=>(state.scheduleRecords??[]).filter((r):r is DirectPolicy=>r.kind==='direct-escalation')
 export const strategy=(value:unknown):value is Strategy=>value==='assign_to_everyone'||value==='round_robin'
@@ -20,7 +20,7 @@ const exact=(v:any,keys:string)=>v&&typeof v==='object'&&!Array.isArray(v)&&Obje
 export const sourceId=(v:unknown):v is string=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,89}$/.test(v)
 export function validateDirect(state:State,row:ScheduleRecord,services:Set<string>){
   const d=row.data
-  if(!exact(d,'levels,repeatCount,services,sourceId')||!sourceId(d.sourceId)||row.id!=='pagerduty:'+d.sourceId||
+  if(!exact(d,'levels,repeatCount,services,sourceId'+(typeof d.texting==='boolean'?',texting':''))||!sourceId(d.sourceId)||row.id!=='pagerduty:'+d.sourceId||
     !Array.isArray(d.services)||!d.services.length||!Array.isArray(d.levels)||!d.levels.length||d.levels.length>20||
     !Number.isSafeInteger(d.repeatCount)||d.repeatCount<0||d.repeatCount>9)fail('Invalid direct escalation policy')
   for(const id of d.services){

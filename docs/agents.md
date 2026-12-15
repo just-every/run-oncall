@@ -1,6 +1,6 @@
 # Agents for incident coordination
 
-The Oncall responder works beside your existing pager. Paging stays OFF. The agent door is a preview for recorded coordination; keep your existing incident and paging process authoritative.
+Oncall works beside your existing pager. Coordination and import leave paging off. Changing a service-bound direct escalation is a separate live operation governed by company policy.
 
 Open Agents (`/agents`) to inspect decisions, pending approvals, reviews and Pause. An agent acts for its current sponsoring person. Company policy chooses autonomous work, review, approval or refusal for each applicable risk class. There is no preset permission to act. Missing or expired policy, unanswered classes, Pause, revoked consent and native access restrictions stop the next agent effect.
 
@@ -16,6 +16,33 @@ Open Agents (`/agents`) to inspect decisions, pending approvals, reviews and Pau
 | Read and narrow native access | Current administrators can manage existing native membership and public teams, revoke clients/endpoints and use native privacy erasure under company policy |
 
 The MCP endpoint is `/mcp`. Discovery and protected-resource metadata describe the current registry. Both supported protocol versions expose the same tools: `2026-07-28` and `2025-11-25`. Tools and scoped resource reads expose the coordination journey. This installation declares tools, events, resources, policy, pause, audit and idempotency. Specialist prompts and subscriptions remain undeclared and refuse with `capability_not_declared`. Native authorization, short-lived owner-bound tokens, approval and consent checks remain mandatory. Existing `/api/v1` clients use the same policy admission and retain their native service and action scopes, operation keys and ETags.
+
+## Complete the Oncall side of a PagerDuty move
+
+[Bind each source and add member notification rules](pagerduty-workspace.md#route-a-reviewed-alert-source) through the signed tools. Confirm the receiver ID, single-service route, contact rules and company decisions before enabling a direct policy. Provider setup stays with the manager.
+
+## Enable or pause a direct escalation
+
+After a saved workspace adoption, use the native policy ID in `directPolicies`. Call `oncall.policies.read_direct` with `id` and the existing `policies:read` scope. Read the current revision, service IDs, ordered member IDs, waits, repeats, assignment strategy and texting setting. A null texting value means this policy has no separate texting restriction. Existing sender and member limits always apply.
+
+An authorized Business agent with `policies:write` and a current administrator sponsor can call `oncall.policies.set_direct`. The standard, sensitive and live classes apply. Use the company's assignments and texting decision. If either is missing, keep the policy paused. Never infer a decision from the presence of a contact or from the order of names. No separate human action is required by Oncall.
+
+To enable, supply the current `id` and `revision`, a fresh `idempotency_key` and an `activation` object. For example, if the company specified everyone on the second level and texting off, the activation object for a two-service policy could be
+
+```json
+{
+  "services": ["pagerduty:SA", "pagerduty:SB"],
+  "levels": [
+    {"members": ["pagerduty:UA"], "strategy": "assign_to_everyone"},
+    {"members": ["pagerduty:UB", "pagerduty:UA"], "strategy": "assign_to_everyone"}
+  ],
+  "texting": false
+}
+```
+
+The services and members must match the readback in order. Keep explicit source strategies. Each strategy is `assign_to_everyone` or `round_robin`. Enabling affects new alerts only. With texting off, Oncall stops SMS rules for this policy. Allowing texting cannot turn on held rules, grant consent or configure a sender.
+
+To pause, use the latest `id` and `revision`, a new `idempotency_key` and `activation: null`. This stops further steps and retains the policy. Read back the result before relying on it. On conflict, reconcile the current revision and decisions before making a new request.
 
 ## Author a paused escalation policy
 
@@ -192,7 +219,9 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 
 | Tool | Scope | Possible risk classes | Computed class checks |
 | --- | --- | --- | --- |
+| `oncall.integrations.bind_receiver` | `endpoints:write` | `access`, `live` | `access`: `tests/agent-door.mjs` (`bind-receiver`); `live`: `tests/agent-door.mjs` (`bind-receiver`) |
 | `oncall.integrations.read` | `integrations:read` | `standard` | `standard`: `tests/agent-door.mjs` (`integrations`) |
+| `oncall.integrations.review_receiver` | `integrations:read` | `standard` | `standard`: `tests/agent-door.mjs` (`review-receiver`) |
 
 ### Notes
 
@@ -204,10 +233,14 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 
 | Tool | Scope | Possible risk classes | Computed class checks |
 | --- | --- | --- | --- |
+| `oncall.policies.add_notifications` | `policies:write` | `standard`, `sensitive`, `live` | `standard`: `tests/agent-door.mjs` (`add-rules`); `sensitive`: `tests/agent-door.mjs` (`add-rules`); `live`: `tests/agent-door.mjs` (`add-rules`) |
 | `oncall.policies.create_paused` | `policies:write` | `standard` | `standard`: `tests/agent-door.mjs` (`paused-policy-create`) |
+| `oncall.policies.read_direct` | `policies:read` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`direct-read`); `sensitive`: `tests/agent-door.mjs` (`direct-read`) |
+| `oncall.policies.read_notifications` | `policies:read` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`read-rules`); `sensitive`: `tests/agent-door.mjs` (`read-rules`) |
 | `oncall.policies.read_paused` | `policies:read` | `standard` | `standard`: `tests/agent-door.mjs` (`paused-policy-read`, `paused-policy-read-after-replace`) |
 | `oncall.policies.remove_paused` | `policies:write` | `destructive` | `destructive`: `tests/agent-door.mjs` (`paused-policy-put-back`) |
 | `oncall.policies.replace_paused_target` | `policies:write` | `standard` | `standard`: `tests/agent-door.mjs` (`paused-policy-replace`) |
+| `oncall.policies.set_direct` | `policies:write` | `standard`, `sensitive`, `live` | `standard`: `tests/agent-door.mjs` (`direct-enable`, `direct-pause`); `sensitive`: `tests/agent-door.mjs` (`direct-enable`, `direct-pause`); `live`: `tests/agent-door.mjs` (`direct-enable`, `direct-pause`) |
 
 ### Privacy
 

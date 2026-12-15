@@ -8,6 +8,43 @@ On a Business-paired installation, use `oncall.imports.pagerduty` with `imports:
 
 Call the tool with `action`, `input` and a unique `idempotency_key` for each step. Reuse the key when retrying that exact step. Send checksummed file chunks as `uploads`, then ask for `plan` with the returned `uploadId`. For `account-preview`, use the plan’s `planId` and `fingerprint` (as `reviewedFingerprint`). Pass any PagerDuty-to-Oncall `peopleLinks` supplied in the Business hand-off in that input. Pass the reviewed plan ID and fingerprint to `apply` until the paused import completes, then call `reconcile` with its plan ID. When reconciliation passes, call `account-adopt` with the same plan ID, reviewed fingerprint, workspace fingerprint and person links from the workspace preview.
 
+## Route a reviewed alert source
+
+An authorized Business agent can finish the Oncall side of a move through MCP. Keep the same active administrator sponsor and an installation already open for imports. Finish reconciliation and account adoption first. The upload and adoption do not open any receivers. Leave the direct policy paused while preparing its routes.
+
+1. Ask the company which provider corresponds to each source ID. Use the saved integration's exact ID and its parent service ID. Never match on display names. Use only a reviewed Pingdom, Cloudflare or Sentry integration. Generic Events API, email, missing or conflicting parent references and other providers need their own supported intake. This operation does not translate provider-side filters or event orchestration.
+2. Call `oncall.integrations.review_receiver` with `imports:write` and `integrations:read`. Send the current `planId`, `reviewedFingerprint`, `integration` (original ID), `service` (adopted native ID) and `provider` (`pingdom`, `cloudflare` or `sentry`). A saved route returns its status, revision, endpoint and latest rule version. Respect its current status. Do not recreate, rotate or re-enable it.
+3. Revision zero gives a short-lived public key. The manager supplies a distinct new webhook key or the Sentry signing secret from company custody. Encrypt locally with RSA-OAEP and SHA-256. Use 32–200 characters. Never include plaintext in tool arguments or output. The following Web Crypto function takes the preparation and the secret in memory. The preparation expires in 15 minutes and belongs only to this agent, plan and binding.
+
+```js
+async function wrapReceiverKey({publicKey, envelope}, value) {
+  const spki = Uint8Array.from(atob(publicKey), ch => ch.charCodeAt(0))
+  const key = await crypto.subtle.importKey('spki', spki,
+    {name: 'RSA-OAEP', hash: 'SHA-256'}, false, ['encrypt'])
+  const bytes = await crypto.subtle.encrypt({name: 'RSA-OAEP'}, key,
+    new TextEncoder().encode(value))
+  return {envelope, ciphertext: btoa(String.fromCharCode(...new Uint8Array(bytes)))}
+}
+```
+
+4. Call `oncall.integrations.bind_receiver` with `imports:write` and `endpoints:write`. Supply the same five fields, `revision: 0`, `activate: true`, the returned object as `credential` and a fresh `idempotency_key`. Access widening and live policy apply. For Pingdom and Cloudflare the manager may instead supply `credential` containing only `sha256`, the lowercase hex digest of a high-entropy key held separately. Digest-only keys have no admin readback. Sentry always requires encrypted input.
+5. Read back the route. Its scope contains just the adopted service. A rule matches the severity present on every normalized notification. There is no fallback service. `oncall.integrations.read` lists the receiver under `intake:<id>`. Idempotent replay requires the same key and identical arguments. Reconcile an uncertain result by reading first.
+6. The manager configures the provider separately using the returned endpoint. Pingdom uses the key query parameter, Cloudflare the CF-Webhook-Auth header and Sentry its own signature. Keep credentials in company custody. No tool here contacts the provider or proves the provider has switched over.
+
+## Configure member notifications
+
+Use `oncall.policies.read_notifications` with `policies:read` and the native `member` ID. Check the contact IDs, channels, held rules and revision. Addresses are omitted. Use `oncall.policies.add_notifications` with `policies:write` only for approved additions. Standard, sensitive and live policy apply. Include `member`, current `revision`, `idempotency_key`, the explicit boolean `texting` decision, `contacts` and `rules`. For example, the following addition uses an existing email contact.
+
+```json
+{
+  "contacts": [],
+  "rules": [{"id":"urgent","contact":"work","delayMinutes":0,"urgency":"high"}],
+  "texting": false
+}
+```
+
+New contacts require `id`, `label`, `type`, `address` and `countryCode`. Use a null country code for email, national digits and a numeric calling code for phone or SMS. Use the company's actual decision for each member. Existing rules remain in place. A held destination cannot be activated by adding another rule for it. Re-read the member before continuing. No test message is sent. The direct policy still requires an independent activation with all assignments and a texting choice.
+
 ## Run from a local checkout
 
 Use the company's own saved responses. The [Aster Quay fixture](../tests/fixtures/pagerduty-aster-quay.json) is a synthetic example. Keep the file on the owner's machine. From a configured checkout with Node 22 and the pinned dependencies installed, run the following commands. The setup answers file lives inside the checkout and contains `{"OWNER_EMAIL":"owner@aster-quay.example.com"}` for this example. See [unattended setup](getting-started.md#explicit-and-unattended-setup) for the answers format.
@@ -59,14 +96,14 @@ This table covers the fields in the fixture and the supported transformations. T
 
 Use the account file and workspace review above. Supply each service with its escalation policy reference, and the policy with the same set of service references. Include the users and their current status, ordered rules and explicit `num_loops`. Oncall binds IDs from the reviewed file to the receiving members shown in the preview. A missing or conflicting service reference, repeated person within one level or unavailable responder blocks adoption. The same responder can appear again on a later level.
 
-In **Settings → Move in**, check **Direct escalation** after adoption. It starts paused. Each level can name up to 20 people and wait 1–1,440 whole minutes. Oncall supports up to 20 levels and 0–9 additional passes. A [PagerDuty rule](https://github.com/PagerDuty/api-schema/blob/main/reference/REST/openapiv3.json) can specify `assign_to_everyone` or `round_robin`. The export may omit this field. An administrator must then choose the assignment for each group before enabling it.
+In **Settings → Move in**, check **Direct escalation** after adoption. It starts paused. Each level can name up to 20 people and wait 1–1,440 whole minutes. Oncall supports up to 20 levels and 0–9 additional passes. A [PagerDuty rule](https://github.com/PagerDuty/api-schema/blob/main/reference/REST/openapiv3.json) can specify `assign_to_everyone` or `round_robin`. The export may omit this field. The company must then choose the assignment for each group before activation.
 
 - **Notify everyone** uses each listed person's enabled rules at that level. Oncall keeps a single primary assignee when the first level names one person. Later recipients can also appear as incident responders.
 - **Round robin** selects one responder each time the level is reached, across all linked services. Oncall starts at the first listed person. It cannot import the provider's current position. Review the displayed next responder.
 
 Choose **Review activation** and check the services, then confirm only when ready. This applies to new alerts without a separate owner assignment. Resolve any existing rota policy conflict first. Acknowledgment, resolution, recovery or **Pause direct escalation** stops later steps. A missed level does not send late pages. An unavailable recipient receives no page. The scheduled task checks enabled rules for the alert urgency within each wait. Imported rules stay held until the member enables them. Sender configuration and recipient restrictions still apply.
 
-The signed import tool reports these bindings in `directPolicies` on workspace preview and first adoption. It cannot enable them. Standalone paused policies and shift-based schedule references remain separate. For a file already adopted on an older release, replay returns the original completion indicator and does not rewrite the workspace.
+The signed import tool reports these bindings in `directPolicies` on workspace preview and first adoption. Import never enables them. An authorized agent can [enable or pause a direct escalation](agents.md#enable-or-pause-a-direct-escalation) separately using the company's assignments and explicit texting decision. The existing administrator screen also shows the saved texting choice. Standalone paused policies and shift-based schedule references remain separate. For a file already adopted on an older release, replay returns the original completion indicator and does not rewrite the workspace.
 
 ## Local rehearsal
 

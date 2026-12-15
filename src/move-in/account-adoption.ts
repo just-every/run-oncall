@@ -10,6 +10,13 @@ import { mailbox } from './rotations'
 import { reviewPeople } from './pagerduty-people'
 import { accountProposal } from './pagerduty-account'
 
+export const completedAccount=`EXISTS(SELECT 1 FROM ik_door_plans p JOIN ik_jobs j ON j.id=p.job_id
+    JOIN ik_door_namespaces n ON n.installation_id=p.installation_id AND n.namespace=p.namespace
+    WHERE p.id=? AND p.installation_id=? AND p.namespace='pagerduty' AND n.head_id=p.id AND n.pending_id IS NULL
+    AND p.fingerprint=? AND j.principal_id=? AND j.state='completed' AND j.destination='oncall'
+    AND EXISTS(SELECT 1 FROM ik_door_plan_chunks WHERE plan_id=p.id)
+    AND NOT EXISTS(SELECT 1 FROM move_in_previews WHERE plan_id=p.id))`
+
 export async function reviewedAccountSnapshot(read: DoorRequest, planId: string) {
   try { return await loadSnapshot(read,await planRow(read,planId)) }
   catch(error) { if(error instanceof DoorError) fail(error.code,error.status); throw error }
@@ -24,19 +31,13 @@ export async function adoptPagerDutyAccount(read:DoorRequest, db:D1Database, aut
     Object.keys(input).some(key=>!['planId','reviewedFingerprint','workspaceFingerprint','peopleLinks'].includes(key)))
     fail('Supply the reviewed PagerDuty plan and fingerprint')
   if(read.access.namespace!=='pagerduty') fail('Workspace adoption requires a PagerDuty saved export')
-  const completed=`EXISTS(SELECT 1 FROM ik_door_plans p JOIN ik_jobs j ON j.id=p.job_id
-    JOIN ik_door_namespaces n ON n.installation_id=p.installation_id AND n.namespace=p.namespace
-    WHERE p.id=? AND p.installation_id=? AND p.namespace='pagerduty' AND n.head_id=p.id AND n.pending_id IS NULL
-    AND p.fingerprint=? AND j.principal_id=? AND j.state='completed' AND j.destination='oncall'
-    AND EXISTS(SELECT 1 FROM ik_door_plan_chunks WHERE plan_id=p.id)
-    AND NOT EXISTS(SELECT 1 FROM move_in_previews WHERE plan_id=p.id))`
   // The owner can inspect the real workspace conversion while the file is
   // still a pending preview. Only a checked completed head can publish it.
   const pending=`EXISTS(SELECT 1 FROM ik_door_plans p JOIN move_in_previews v ON v.plan_id=p.id
     JOIN ik_door_namespaces n ON n.pending_id=p.id AND n.installation_id=p.installation_id AND n.namespace=p.namespace WHERE p.id=? AND p.installation_id=?
     AND p.namespace='pagerduty' AND p.fingerprint=? AND p.job_id IS NULL
     AND EXISTS(SELECT 1 FROM ik_door_plan_chunks WHERE plan_id=p.id))`
-  const guard=`((${completed})${publish?'':' OR '+pending}) AND (${authority().sql})`
+  const guard=`((${completedAccount})${publish?'':' OR '+pending}) AND (${authority().sql})`
   const params=()=>[input.planId,read.access.installationId,input.reviewedFingerprint,actor.id,...(publish?[]:[input.planId,read.access.installationId,input.reviewedFingerprint]),...authority().params??[]]
   const check=async()=>{if(!await db.prepare('SELECT 1 WHERE '+guard).bind(...params()).first())
     fail('Reconcile the current completed import as its administrator before adopting workspace records',409)}
