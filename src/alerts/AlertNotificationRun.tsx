@@ -40,11 +40,11 @@ export function AlertNotificationRun({alert,state,onCall,unmatched}:{alert:Alert
           {record.contact?<>
             <p>{record.contact.label}{record.contact.type==='sms'?'':record.contact.type==='email'?' · '+record.contact.address:' · +'+record.contact.countryCode+' '+record.contact.address}</p>
             <p>Step {record.step} · {record.rule!.delayMinutes===0?'At step start':duration(record.rule!.delayMinutes*60)+' into the step'} · <time dateTime={record.dueAt}>{shortTime(record.dueAt)}</time></p>
-            <p>{record.waitSeconds===0?'No wait':`Wait ${duration(record.waitSeconds)}`} {record.next==='rule'?'before the next rule':record.next==='step'?'before step 2':'before the run ends'}.</p>
+            <p>{record.waitSeconds===0?'No wait':`Wait ${duration(record.waitSeconds)}`} {record.next==='rule'?'before the next rule':record.next==='step'?'before step '+(record.step+1):'before the run ends'}.</p>
           </>:<p>{!record.person?'No responder was on call for this step.':record.person.name==='Erased member'?'This recipient was erased.':<>No notification rule matches this alert. <a href="/settings/team">Add one</a></>}</p>}
         </li>)}
       </ol>
-      {run.status==='running'&&run.step===1&&run.policy.secondStep!=='none'&&<p>Step 2 uses the {run.policy.secondStep==='backup'?'backup':'primary'} on call {duration(run.policy.primaryWaitSeconds)} after assignment. Its rules are recorded when that step starts.</p>}
+      {run.status==='running'&&run.step===1&&run.policy.secondStep!=='none'&&run.policy.secondStep!=='direct'&&<p>Step 2 uses the {run.policy.secondStep==='backup'?'backup':'primary'} on call {duration(run.policy.primaryWaitSeconds)} after assignment. Its rules are recorded when that step starts.</p>}
     </>}
   </section>;
 }

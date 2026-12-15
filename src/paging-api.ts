@@ -1,3 +1,4 @@
+import {directPolicies} from './schedule-coordination/direct'
 import {requireTeamCoverage} from './teams/model';
 import { demoEffect } from './modules/demo/index.mjs'
 import { sendDemoPage } from './demo-paging'
@@ -52,6 +53,7 @@ export function installPaging(api:any,body:(c:any,max?:number)=>Promise<any>) {
     const policy=validatePolicy({...v,...(old?.id?{id:old.id}:{}),...(old?.services?{service:old.service,services:old.services,secondStep:v.secondStep??old.secondStep??'backup'}:{}),revision:v.revision+1},schedule)
     if(policyServices(policy).length>1&&m.role!=='admin')fail('Only an administrator can change shared coverage',403)
     for(const service of policyServices(policy)){requireTeamCoverage(s.workspace,m,service);if(!s.workspace.services.some(s=>s.id===service))fail('Unknown policy service')}
+    if(directPolicies(s.workspace).some(p=>p.active&&p.data.services.some(id=>policyServices(policy).includes(id))))fail('Pause direct escalation before attaching a rota policy',409)
     if(s.archive.policies.some(p=>p!==old&&policyServices(p).some(id=>policyServices(policy).includes(id))))fail('A service already references another policy',409)
     const next={...s.archive,policies:replace(s.archive.policies,policy,x=>x.service)}
     await commitPaging(c.env.DB,s,next,token=>[putPolicy(c.env.DB,policy,token)],authority(c))

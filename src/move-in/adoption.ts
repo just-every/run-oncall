@@ -1,3 +1,4 @@
+import {directPolicies} from '../schedule-coordination/direct'
 import {markedTargets,snapshotHeld,uncheckedTarget} from './check-state'
 import {scheduleChanges} from '../schedule-coordination/model'
 import {workspaceRows,checkWorkspaceSize} from '../workspace-store'
@@ -22,7 +23,7 @@ export function installAdoption(api:any,body:(c:any)=>Promise<any>) {
   // Rotas already live, so the screen can say before adoption that a service has one.
   const {results:marked}=await (c.env.DB as D1Database).prepare(`SELECT p.target_id,p.target_kind,${snapshotHeld('d.id')} AS held
    ${markedTargets} AND p.target_kind IN ('schedule','integration')`).all<{target_id:string;target_kind:string;held:number}>()
-  return c.json({services:s.workspace.services,members:s.workspace.members.filter(m=>m.active&&['admin','responder'].includes(m.role)),rotas:s.archive.schedules.map(rota=>({id:rota.id,name:rota.name,services:[...new Set([rota.service,...(rota.services??[])])]})),
+  return c.json({directPolicies:directPolicies(s.workspace),services:s.workspace.services,members:s.workspace.members.filter(m=>m.active&&['admin','responder'].includes(m.role)),rotas:s.archive.schedules.map(rota=>({id:rota.id,name:rota.name,services:[...new Set([rota.service,...(rota.services??[])])]})),
    uncheckedSchedules:marked.filter(row=>row.target_kind==='schedule'&&row.held).map(row=>row.target_id),
    withdrawnSchedules:marked.filter(row=>row.target_kind==='schedule'&&!row.held).map(row=>row.target_id),
    uncheckedIntegrations:marked.filter(row=>row.target_kind==='integration'&&row.held).map(row=>row.target_id),paging:'OFF'})
@@ -60,6 +61,7 @@ export function installAdoption(api:any,body:(c:any)=>Promise<any>) {
    const saved=JSON.parse(policyRow.data)
    if(saved.adopted)fail('This policy already has a native identity',409)
    if(!Array.isArray(saved.steps)||!saved.steps.length||saved.steps.length>2||saved.steps.some((step:any)=>step.scheduleId!==schedule.id))fail('This policy needs different rotas; keep it paused and review each target explicitly',409)
+   if(directPolicies(s.workspace).some(p=>p.active&&p.data.services.some(id=>services.includes(id))))fail('Pause direct escalation before attaching a rota policy',409)
    if(services.some(service=>s.archive.policies.some(p=>policyServices(p).includes(service))))fail('A selected service already references a policy',409)
    policy=validatePolicy({id:input.policy.id,service:input.service,...(services.length>1?{services}:{}),scheduleId:schedule.id,revision:1,primaryWaitSeconds:saved.steps[0].delayMinutes*60,backupWaitSeconds:(saved.steps[1]?.delayMinutes??saved.steps[0].delayMinutes)*60,retrySeconds:10,maxAttempts:1,secondStep:saved.steps.length===1?'none':'primary'},schedule)
   }

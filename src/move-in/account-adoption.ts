@@ -50,7 +50,7 @@ export async function adoptPagerDutyAccount(read:DoorRequest, db:D1Database, aut
     return {alreadyAdopted:true,source:saved.sourceCount}
   }
   const people=await reviewPeople(db,saved.plan.source.records,snap.workspace,input.peopleLinks)
-  const workspaceFingerprint=sha256(canonicalJson([saved.id,actor.id,input.reviewedFingerprint,snap.workspace.revision,snap.revision,people.peopleLinks,'pagerduty-account-v3']))
+  const workspaceFingerprint=sha256(canonicalJson([saved.id,actor.id,input.reviewedFingerprint,snap.workspace.revision,snap.revision,people.peopleLinks,'pagerduty-account-v4']))
   if(publish && workspaceFingerprint!==input.workspaceFingerprint) fail('Workspace changed since adoption preview. Review it again.',409)
   const at=new Date().toISOString()
   const proposal=accountProposal(saved.plan.source.records,snap.workspace,snap.archive.schedules,actor,at,people.peopleLinks)

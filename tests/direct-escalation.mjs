@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {automationRuntime,ownerDoor} from './worker.mjs'
+
+const reference=(type,id)=>({type:type+'_reference',id})
+const people=['Jules','Tori','Leah'].map((name,i)=>({id:'PU'+i,name,email:name.toLowerCase()+'@example.invalid',role:'user',type:'user',invitation_sent:false}))
+const services=['Search','Billing','Registry','Edge','Directory'].map((name,i)=>({id:'PS'+i,name,type:'service',escalation_policy:reference('escalation_policy','PE1')}))
+export function directAccount(repeats=0){
+  const policy={type:'escalation_policy',id:'PE1',name:'Central response',num_loops:repeats,
+    services:services.map(s=>reference('service',s.id)),escalation_rules:[
+      {id:'LR0',escalation_delay_in_minutes:4,targets:[reference('user','PU0')]},
+      {id:'LR1',escalation_delay_in_minutes:12,targets:['PU1','PU0','PU2'].map(id=>reference('user',id))},
+    ]}
+  return structuredClone({users:{users:people},services:{services},escalation_policies:{escalation_policy:policy}})
+}
+
+export async function directEscalation(){
+  const clock=Date.now(),token=randomUUID(),key=randomUUID(),relay='https://relay.example.invalid/api/managed-mail/send'
+  const deliveries=[]
+  const w=await automationRuntime(async request=>{
+    if(request.url!==relay||request.method!=='POST'||request.headers.get('authorization')!=='Bearer '+key)return new Response(null,{status:403})
+    const {to,text}=await request.json()
+    deliveries.push({to,text})
+    return Response.json({queued:true,accepted:true,messageId:'<'+randomUUID()+'@relay.example.invalid>'},{status:202})
+  },{clock,bindings:()=>({SETUP_TOKEN:token,MAIL_PROVIDER:'rer',MAIL_FROM:'Oncall <app@example.invalid>',MAIL_API_KEY:key,MAIL_RELAY_URL:relay})})
+  const ok=(r,status=200)=>{assert.equal(r.status,status,r.value?.error??'Unexpected status');return r.value}
+  const native=id=>'pagerduty:'+id
+  try{
+    const boot=await fetch(w.origin+'/auth/bootstrap',{redirect:'manual',method:'POST',headers:{origin:w.origin,'content-type':'application/json'},body:JSON.stringify({token,displayName:'Morgan Lee'})})
+    assert.equal(boot.status,303)
+    const cookie=boot.headers.getSetCookie().map(v=>v.split(';')[0]).join('; ')
+    await boot.body?.cancel()
+    const api=async(path,body,status)=>ok(await w.request('/api/'+path,body,cookie),status)
+    const door=ownerDoor(w,cookie),vendor='pagerduty'
+    const call=async(action,input,status)=>ok(await door.call(vendor,action,input),status)
+    const preview=async source=>door.preview(vendor,Buffer.from(JSON.stringify(source)))
+    const account=directAccount(1)
+    const before=await api('state')
+    for(const bad of ['missing','duplicate','foreign','strategy']){
+      const data=structuredClone(account),p=data.escalation_policies.escalation_policy
+      if(bad==='missing')p.services.pop()
+      if(bad==='duplicate')p.services[0]=p.services[1]
+      if(bad==='foreign')p.escalation_rules[1].targets[0].id='unknown'
+      if(bad==='strategy')p.escalation_rules[0].escalation_rule_assignment_strategy='unknown'
+      const response=await preview(data)
+      const plan=ok(response)
+      await call('account-preview',{planId:plan.planId,reviewedFingerprint:plan.fingerprint},400)
+      await call('discard',{planId:plan.planId})
+    }
+    const plan=ok(await preview(account)),base={planId:plan.planId,reviewedFingerprint:plan.fingerprint,peopleLinks:{PU0:(await api('session')).member.id}}
+    const report=await call('account-preview',base)
+    ok(await door.apply(vendor,plan))
+    assert.ok((await call('reconcile',{planId:plan.planId})).ok)
+    assert.deepEqual(await api('state'),before)
+    const command={...base,workspaceFingerprint:report.workspaceFingerprint}
+    await call('account-adopt',{...command,peopleLinks:{}},409)
+    const adopted=await call('account-adopt',command)
+    const read=async()=>(await api('move-in/adoption')).directPolicies
+    const [policy]=await read()
+    assert.deepEqual(adopted.directPolicies,[policy])
+    assert.equal(policy.active,false)
+    assert.deepEqual(policy.data.services,services.map(s=>native(s.id)))
+    const ids=[base.peopleLinks.PU0,native('PU1'),native('PU2')]
+    assert.deepEqual(policy.data.levels.map(l=>l.targets.map(t=>t.member)),[[ids[0]],[ids[1],ids[0],ids[2]]])
+    const state=await api('state')
+    assert.ok((await call('account-adopt',command)).alreadyAdopted)
+    assert.deepEqual(await api('state'),state)
+    const secrets=services.map(()=>randomUUID())
+    for(const [i,service] of services.entries())await api('intake/sources',{id:'health'+i,provider:'cloudflare',name:service.name,service:native(service.id),key:secrets[i],revision:0},201)
+    const correlations=new Map()
+    const event=async(i,id,kind='START')=>{
+      if(!correlations.has(id))correlations.set(id,randomUUID())
+      const payload={name:services[i].name,text:'Origin health',data:{},ts:Math.floor(clock/1000)+(kind==='END'?1:0),alert_type:'http_alert_origin_error',alert_correlation_id:correlations.get(id),alert_event:'ALERT_STATE_EVENT_'+kind}
+      return ok(await w.request('/api/monitoring/health'+i,payload,'',{'cf-webhook-auth':secrets[i]}),202)
+    }
+    const tick=async minutes=>{
+      await w.time(clock+minutes*60000)
+      const r=await fetch(w.origin+'/cdn-cgi/local/scheduled')
+      assert.equal(r.status,200);await r.body?.cancel()
+    }
+    for(const [i,id] of ids.entries())await api('members/'+id+'/notification-rules',{revision:0,contacts:[{id:'work',type:'email',label:'Dispatch',address:people[i].email,countryCode:null}],rules:[{id:'now',contact:'work',delayMinutes:0,urgency:'high'}]})
+    await event(0,'held')
+    await tick(0)
+    assert.deepEqual(await w.outboundRequests(),[])
+    const control={action:'direct-escalation',id:policy.id,revision:policy.revision,active:true,strategies:['assign_to_everyone','assign_to_everyone']}
+    const route='schedule-coordination'
+    await api(route,{...control,strategies:[]},400)
+    await api(route,{...control,id:'foreign'},409)
+    assert.deepEqual(await read(),[policy])
+    const enabled=(await api(route,control)).record
+    await api(route,control,409)
+    for(const i of services.keys())await event(i,'active-'+i)
+    await event(0,'active-0')
+    await tick(0)
+    assert.deepEqual(deliveries.map(d=>d.to),services.map(()=>people[0].email))
+    for(const service of services)assert.ok(deliveries.some(d=>d.text.includes('Service: '+service.name)))
+    await event(4,'active-4','END')
+    await tick(4)
+    await tick(4)
+    assert.equal(deliveries.length,17)
+    for(const s of services.slice(0,4))assert.deepEqual(deliveries.filter(d=>d.text.includes('Service: '+s.name)).map(d=>d.to),[0,1,0,2].map(i=>people[i].email))
+    await tick(16)
+    assert.equal(deliveries.length,21)
+    await api('archive')
+    await api(route,{...control,active:false,revision:enabled.revision,strategies:[]})
+    await tick(20)
+    assert.equal(deliveries.length,21)
+    assert.equal((await w.outboundRequests()).length,21)
+    assert.ok((await api('state')).alerts.every(a=>a.onCall?.state!=='running'))
+    console.log('PASS five service links, reviewed people, direct groups, held import, timed repeats, recovery and pause. 21 local sink requests.')
+  } finally {await w.close()}
+}

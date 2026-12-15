@@ -1,3 +1,16 @@
+# 0.5.68 · 2026-12-15
+
+- Adopt PagerDuty direct-user escalations into Oncall with their service links, ordered levels, repeated responders and waits. Imported policies start paused.
+- Under Settings → Move in, review the people and assignment at each level. Choose how to assign a group when the export omitted the strategy. An administrator can enable the policy for new alerts or pause it. Each responder still needs their own enabled notification rules.
+
+### Upgrade from 0.5.67
+
+Update from signed v0.5.67 with rer 0.2.233 on the existing deployment and stores. Take a consistent backup first. No new migration or setup fields. Preview the reviewed account again before adopting. Check the linked services, member IDs and group strategy. Round robin starts locally with the first listed responder. Verify actual notification channels and recovery independently before relying on them.
+
+### Put back to 0.5.67
+
+Before adopting any direct policies, redeploy v0.5.67 on the same identity and stores. Once adopted, pause direct escalation to stop later steps and keep history. Use a compatible forward repair. v0.5.67 cannot validate these policies or their notification runs, even while paused.
+
 # 0.5.67 · 2026-12-14
 
 - Connect Pingdom state changes, Sentry issue and metric alert actions, and correlated Cloudflare Notifications to a service or a routed key in Settings. See the monitoring provider guide for supported events and setup.

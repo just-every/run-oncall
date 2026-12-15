@@ -1,3 +1,4 @@
+import type {DirectLevel} from './schedule-coordination/direct'
 import {eraseOnCallMember} from './family/response-operations/on-call-notifications/model';
 import { addressRanges } from './move-in/address-match'
 import { upgradeD1ImportErasureIndex } from './modules/import-kit/src/d1/index'
@@ -238,7 +239,8 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
    }
    for(const entry of state.audit)if(entry.kind==='member')entry.text=redact(entry.text)
    remember('oc_audit')
-   remove('scheduleRecords','oc_schedule_records',r=>r.member===id||r.data.substitute===id||r.data.obligation?.creator===id)
+   remove('scheduleRecords','oc_schedule_records',r=>r.member===id||r.data.substitute===id||r.data.obligation?.creator===id||
+    r.kind==='direct-escalation'&&r.data.levels.some((level:DirectLevel)=>level.targets.some(t=>t.member===id)))
    const lists=eraseBusinessMember(state,id,[oldName,...aliases]);identities.push(...lists);for(const list of lists)await fence('email-list',list);remember('oc_business_services')
    const redactedEntries=new Set<string>()
    const redactEntry=(entry:{id:string;text:string})=>{const text=redact(entry.text);if(text!==entry.text){redactedEntries.add(entry.id);entry.text=text}}

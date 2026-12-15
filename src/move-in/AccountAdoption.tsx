@@ -1,9 +1,10 @@
+import type {DirectPolicy} from '../schedule-coordination/direct'
 import { useState } from 'react'
 import { useWorkspaceContext } from '../app/shell/WorkspaceContext'
 import { doorClient } from './door-client'
 import type { PersonLinks, PersonPreview } from './pagerduty-people'
 
-type Report = {alreadyAdopted?:boolean; workspaceFingerprint?:string; source:number; applied?:Record<string,number>;
+type Report = {directPolicies?:DirectPolicy[];alreadyAdopted?:boolean; workspaceFingerprint?:string; source:number; applied?:Record<string,number>;
   people?:PersonPreview[]; peopleLinks?:PersonLinks;
   differences?:{kind:string;id:string;field:string;reason:string}[]}
 
@@ -43,6 +44,11 @@ export function AccountAdoption({planId,fingerprint,refresh}:{planId:string;fing
       </label>)}
     </section>}
     {report?.applied&&<><table><caption>Workspace records</caption><tbody>{Object.entries(report.applied).map(([kind,count])=><tr key={kind}><th scope="row">{kind==='users'?'New members':kind.replaceAll('_',' ')}</th><td>{count}</td></tr>)}</tbody></table>
+      {report.workspaceFingerprint&&report.directPolicies?.map(p=><section key={p.id}>
+        <h4>Direct escalation · imports paused</h4>
+        <p>{p.id} · {p.data.services.join(', ')} · Repeats: {p.data.repeatCount}</p>
+        <ol>{p.data.levels.map((l,i)=><li key={i}>{l.targets.map(t=>t.sourceId+' → '+t.member).join(', ')} · {l.delayMinutes} min · {l.sourceStrategy??(l.targets.length>1?'Choose assignment before activation':'Single responder')}</li>)}</ol>
+      </section>)}
       <details><summary>Mapping differences ({report.differences?.length})</summary><ul>{report.differences?.map((d,i)=><li key={i}>{d.kind} {d.id} · {d.field} · {d.reason}</li>)}</ul></details></>}
     {report?.workspaceFingerprint&&<><p>Imported notification rules are held until the member turns them on.</p>
       <p>Adoption makes the listed records available in the workspace. Members receive no invitations. Save a restore point before adopting.</p>

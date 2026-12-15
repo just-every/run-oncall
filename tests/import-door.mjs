@@ -1352,3 +1352,4 @@ try {
 
 }
 await (await import('./pagerduty-workspace.mjs')).pagerDutyWorkspace()
+await (await import('./direct-escalation.mjs')).directEscalation()

@@ -1,3 +1,5 @@
+import {DirectEscalation} from './DirectEscalation'
+import type {DirectPolicy} from '../schedule-coordination/direct'
 import { AccountAdoption } from './AccountAdoption'
 import {useEffect,useState,useRef} from 'react'
 import {createPortal} from 'react-dom'
@@ -151,6 +153,11 @@ export function MoveIn({admin,connect,request}:{admin:boolean;connect:boolean;re
   },{retryInput:hasPlan||Boolean(selected?.id)})
  }} undo={()=>setConfirmUndo(true)}/>
  {job?.vendor==='pagerduty'&&job.door&&!job.checkOnly&&!job.scheduleTargetsOnly&&job.state==='completed'&&!job.needsCheck&&!job.checkUnavailable&&<AccountAdoption key={job.door.planId} planId={job.door.planId} fingerprint={job.door.fingerprint} refresh={refreshAfterSave}/>}
+ {choices.directPolicies?.map((policy:DirectPolicy)=><DirectEscalation key={policy.id+':'+policy.revision} policy={policy}
+   services={choices.services} members={choices.members} busy={busy} save={input=>void run(async()=>{
+     await request('/api/schedule-coordination',input)
+     await refreshAfterSave()
+   })}/>)}
  {confirmUndo&&<InlineConfirm action="Confirm undo" keep="Keep this import" busy={busy} onCancel={()=>setConfirmUndo(false)} onConfirm={()=>{
   const selected=job
   const hasPlan=Boolean(selected?.door?.planId)

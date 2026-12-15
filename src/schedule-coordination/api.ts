@@ -2,6 +2,9 @@ import type {Schedule} from '../family/response-operations/schedules';
 import {fail,type Member} from '../family/response-operations/domain';
 import {pagingSnapshot,commitPaging,putSchedule} from '../paging-store';
 import {record,records,responsive,swapState,swapSchedule,reminderDue} from './model';
+import {changeDirect} from './direct'
+import {policyServices} from '../family/response-operations/escalation'
+import {stopOnCall} from '../family/response-operations/on-call-notifications/model'
 import {auditKind} from '../audit-store';
 export const tokenHash=async(value:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
 export function installScheduleCoordination(api:any,body:(c:any)=>Promise<any>){
@@ -12,9 +15,13 @@ export function installScheduleCoordination(api:any,body:(c:any)=>Promise<any>){
  api.post('/api/schedule-coordination',async(c:any)=>{
   const s=await pagingSnapshot(c.env.DB),actor=s.workspace.members.find(m=>m.id===c.get('actor').id&&m.active);
   if(!actor||!responsive(s.workspace,actor.id))fail('Current responder or admin required',403);
-  const input=await body(c);auditKind(c.env.DB,'schedule.'+(['request','approve','accept','decline','cancel','policy','reminder','subscribe','revoke'].includes(input.action)?input.action:'refused'));
+  const input=await body(c);auditKind(c.env.DB,'schedule.'+(['direct-escalation','request','approve','accept','decline','cancel','policy','reminder','subscribe','revoke'].includes(input.action)?input.action:'refused'));
   let row,feedToken:string|undefined,changed:Schedule|undefined;
-  if(input.action==='request'){
+  if(input.action==='direct-escalation'){
+   if(actor.role!=='admin'||actor.machine)fail('Current administrator required',403)
+   row=changeDirect(s.workspace,input,s.archive.policies.flatMap(policyServices))
+   stopOnCall(s.workspace,Date.now())
+  }else if(input.action==='request'){
    const schedule=s.archive.schedules.find(v=>v.id===input.schedule);if(!schedule)fail('Unknown schedule',404);
    if(input.scheduleRevision!==schedule.revision)fail('Schedule changed; reload',409);
    if(Date.parse(input.start)<=Date.now())fail('Swap must start in the future');
@@ -63,6 +70,6 @@ export function installScheduleCoordination(api:any,body:(c:any)=>Promise<any>){
   }else fail('Unknown schedule coordination action');
   const archive=changed?{...s.archive,schedules:s.archive.schedules.map(v=>v.id===changed!.id?changed!:v)}:s.archive;
   await commitPaging(c.env.DB,s,archive,token=>changed?[putSchedule(c.env.DB,changed,token)]:[],{digest:c.get('sessionDigest'),member:actor.id},{saveWorkspace:true,scheduleChange:!!changed});
-  return c.json({record:{...row,data:row.kind==='subscription'?{scope:row.data.scope,target:row.data.target}:row.data},...(feedToken?{url:new URL('/calendar/'+feedToken+'.ics',c.req.url).href}:{}),paging:'OFF'});
+  return c.json({record:{...row,data:row.kind==='subscription'?{scope:row.data.scope,target:row.data.target}:row.data},...(feedToken?{url:new URL('/calendar/'+feedToken+'.ics',c.req.url).href}:{}),...(row.kind==='direct-escalation'?{}:{paging:'OFF'})});
  });
 }

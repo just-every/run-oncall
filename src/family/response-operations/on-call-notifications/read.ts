@@ -1,3 +1,4 @@
+import {boundary,totalSteps} from './direct.ts'
 import {fail,type State} from '../domain.ts';
 
 // Stored run outcomes end with the claim "no sender, paging OFF", written before Oncall had a sender and kept as
@@ -24,11 +25,12 @@ export function onCallNotifications(state:State,query:{incident?:string;alert?:s
         state:run.state,step:run.step,policy:run.policy,urgency:run.urgency,startedAt:run.startedAt,secondStepAt:run.secondStepAt,endsAt:run.endsAt,
         endedAt:run.endedAt,outcome:outcome(run.outcome),
         records:records.map((r,index)=>{
-          const stepEndsAt=r.step===1?run.secondStepAt:run.endsAt;
+          const direct=run.policy.secondStep==='direct'?run.policy:null;
+          const stepEndsAt=direct?new Date(boundary(run.startedAt,direct,r.step)).toISOString():r.step===1?run.secondStepAt:run.endsAt;
           const next=records.slice(index+1).find(next=>next.step===r.step&&next.dueAt<stepEndsAt);
           return {id:r.id,step:r.step,person:person(r.member),contact:r.contact,rule:r.rule,dueAt:r.dueAt,recordedAt:r.recordedAt,
             status:answered?'answered' as const:run.state!=='running'||r.state==='stopped'?'closed' as const:r.state==='pending'&&Date.parse(r.dueAt)>at?'waiting' as const:'due' as const,
-            next:next?'rule' as const:r.step===1&&run.policy.secondStep!=='none'?'step' as const:'end' as const,
+            next:next?'rule' as const:(direct?r.step<totalSteps(direct):r.step===1&&run.policy.secondStep!=='none')?'step' as const:'end' as const,
             waitSeconds:Math.max(0,(Date.parse(next?.dueAt??stepEndsAt)-Date.parse(r.dueAt))/1000),
             state:r.state,outcome:outcome(r.outcome)};
         })};

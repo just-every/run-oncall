@@ -7,6 +7,8 @@ import type { SourceRecord } from '../modules/import-kit/src/types'
 import { parentKinds, pagerdutyWrapper } from './pagerduty-source'
 import { mailbox } from './rotations'
 import { adoptCoverage, nativeId } from './pagerduty-coverage'
+import {directSource,directPolicy} from './direct-policy'
+import type {DirectPolicy} from '../schedule-coordination/direct'
 import { sourceStanding, type PersonLinks } from './pagerduty-people'
 
 const incidentStates=new Map<string,Incident['state']>([['triggered','declared'],['acknowledged','acknowledged'],['resolved','resolved']])
@@ -188,7 +190,15 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
     schedules.push(schedule);carry(r,['id','name','time_zone','schedule_layers','final_schedule'])
     for(const o of overrides) carry(o,['id','user','start','end','schedule_id'])
   }
+  const direct:DirectPolicy[]=[]
   for(const r of policies) {
+    if(directSource(r.data)) {
+      const policy=directPolicy(r,services,policies,memberIds,state,actor.id,at)
+      direct.push(add(state.scheduleRecords??=[],policy) as DirectPolicy)
+      carry(r,['id','services','escalation_rules','num_loops'])
+      note(r,'escalation_rules','Direct escalation remains paused. Review each assignment before enabling it.')
+      continue
+    }
     const steps=r.data.escalation_rules, serviceIds=services.filter(s=>s.data.escalation_policy?.id===r.id).map(s=>nativeId(s.id))
     const rota=schedules.find(s=>s.id===nativeId(steps?.[0]?.targets?.[0]?.id))
     if(!rota || !serviceIds.length || !Array.isArray(steps) || ![1,2].includes(steps.length) || r.data.num_loops!==0 ||
@@ -259,5 +269,5 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
   }
   for(const r of rows) if(!processed.has(r)) retain(r,r.kind==='integrations'?'Integration definition stays in Move in. Original credentials and inbound endpoints do not transfer.':'No equivalent workspace record or its parent could not be adopted. Source retained in the journal.')
   validateArchive(state)
-  return {schedules,escalations,memberIds,receipt:{applied,differences,source:records.length}}
+  return {schedules,escalations,memberIds,receipt:{applied,differences,...(direct.length?{directPolicies:direct}:{}),source:records.length}}
 }

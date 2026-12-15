@@ -1,3 +1,4 @@
+import {directSource} from './direct-policy'
 import {emailSettings} from './email-settings'
 import {addressRanges} from './address-match'
 import {pagerdutyContacts,pagerdutyEvidence} from './pagerduty-mapping'
@@ -200,6 +201,8 @@ export function mapping(vendor:Vendor,source:{records:MappingRecord[]},now:numbe
     return {effects:[],unmapped:[{field:'override',reason:`${label}: represented in the complete paused schedule; retained here as source evidence`}]}
    }
    if(['escalations','escalation_policies'].includes(record.kind)&&['opsgenie','pagerduty','jsm'].includes(vendor)) {
+    if(vendor==='pagerduty'&&directSource(value)&&Array.isArray(value.services)&&value.services.length)
+      return {effects:[],unmapped:[{field:'escalation_rules',reason:'Direct user policy retained for workspace adoption. Review its service and responder links there. No paging is enabled.'}]}
     const steps=value.rules??value.escalation_rules
     if(!Array.isArray(steps)||!steps.length||steps.length>2)throw Error(`Policy ${label}: missing or more than two steps`)
     if((value.repeat?.count??value.num_loops??0)!==0||value.repeatEnabled)throw Error(`Policy ${label}: repeats are unsupported`)

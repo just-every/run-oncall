@@ -1,11 +1,11 @@
 {
-  "version": "0.5.67",
-  "date": "2026-12-14",
-  "publicReleaseNotes": "- Connect Pingdom state changes, Sentry issue and metric alert actions, and correlated Cloudflare Notifications to a service or a routed key in Settings. See the monitoring provider guide for supported events and setup.\n- Existing notification rules can page the assigned responder by email. Adding a source leaves paging settings unchanged. Verify each destination independently and keep your existing pager. Sentry issue alerts need manual follow-up.",
+  "version": "0.5.68",
+  "date": "2026-12-15",
+  "publicReleaseNotes": "- Adopt PagerDuty direct-user escalations into Oncall with their service links, ordered levels, repeated responders and waits. Imported policies start paused.\n- Under Settings → Move in, review the people and assignment at each level. Choose how to assign a group when the export omitted the strategy. An administrator can enable the policy for new alerts or pause it. Each responder still needs their own enabled notification rules.",
   "contractChanges": {},
   "extensionPointChanges": [],
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Deploy signed v0.5.67 from v0.5.66 with rer 0.2.233 on the existing D1 and deployment identity. Keep mail settings and secrets. There are no new migrations. From earlier versions, follow the preceding upgrade instructions first. Before enabling a source, verify the canonical HTTPS route, header and body preservation, query privacy for Pingdom and the one-second response deadline for Sentry. Before adding new sources, you can redeploy signed v0.5.66 on the same D1 and deployment identity. After adding a new provider, revoke its key and stop forwarding events if needed. Retain the history and use a compatible forward fix. v0.5.66 cannot validate the new provider records, even after revocation.",
-  "previousVersion": "0.5.66"
+  "agentUpdateInstructions": "Update from signed v0.5.67 with rer 0.2.233 on the existing deployment and stores. Take a consistent backup first. No new migration or setup fields. Preview the reviewed account again before adopting. Check the linked services, member IDs and group strategy. Round robin starts locally with the first listed responder. Verify actual notification channels and recovery independently before relying on them. Before adopting any direct policies, redeploy v0.5.67 on the same identity and stores. Once adopted, pause direct escalation to stop later steps and keep history. Use a compatible forward repair. v0.5.67 cannot validate these policies or their notification runs, even while paused.",
+  "previousVersion": "0.5.67"
 }
