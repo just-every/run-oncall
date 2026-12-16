@@ -44,8 +44,13 @@ export async function receiverSource(env:Bindings, access:NativeAccess, request:
   if (source && (!origin || !origin.text.includes(' from '+reviewedFingerprint+' to ') || source.provider!==provider || source.service!==service || !source.routing) ||
       !source && origin) throw new ToolRefusal('revision_conflict')
   const binding=JSON.stringify([principal.agent.id,member.id,planId,reviewedFingerprint,integration,service,provider,sponsor.installation,sponsor.subject])
-  const stageKey=await changeHash(JSON.stringify([planId,reviewedFingerprint,integration,service,provider]))
-  const staged=!!source && !source.active && source.revision===1 && !!await env.DB.prepare(
-    'SELECT 1 FROM oc_receiver_stages WHERE source=? AND binding=?').bind(id,stageKey).first()
-  return {id,marker,binding,source,staged,stageKey}
+  const tuple=[planId,reviewedFingerprint,integration,service,provider]
+  // Keep the original stage format. A later preparation and its encryption
+  // envelope belong only to that revision, never to a previous cycle.
+  const stageKey=(revision:number)=>changeHash(JSON.stringify(revision===1?tuple:[...tuple,revision]))
+  const revision=source?.revision??0
+  const staged=!!source && !source.active && !!await env.DB.prepare(
+    'SELECT 1 FROM oc_receiver_stages WHERE source=? AND binding=?').bind(id,await stageKey(revision)).first()
+  const credentialBinding=revision>1?JSON.stringify([binding,revision]):binding
+  return {id,marker,binding,source,staged,stageKey,credentialBinding}
 }

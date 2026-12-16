@@ -1,5 +1,5 @@
 import {bindReceiver} from './receiver-bind'
-import {resultFor,type Lookup} from './receiver-result'
+import {restageGuard,resultFor,type Lookup} from './receiver-result'
 import {receiverAccess} from './receiver-revoke'
 import { runtimeBindings, type Bindings } from '../auth.server'
 import type { IntakeSource } from '../intake/model'
@@ -14,7 +14,7 @@ const read='integrations:read', write='endpoints:write'
 const proof={type:'string',pattern:'^[a-f0-9]{64}$'} as const
 const fields={planId:string,reviewedFingerprint:proof,integration:{type:'string' as const,pattern:'^[A-Za-z0-9_-]{1,80}$'},
   service:string,provider:{enum:['pingdom','cloudflare','sentry']}}
-const create={...fields,revision:{type:'integer' as const,minimum:0,maximum:1},activate:{type:'boolean'},
+const create={...fields,revision:{type:'integer' as const,minimum:0,maximum:Number.MAX_SAFE_INTEGER-1},activate:{type:'boolean'},
   credential:{anyOf:[input({sha256:proof},['sha256']),input({
     envelope:{type:'string',maxLength:6000},ciphertext:{type:'string',maxLength:512},
   },['envelope','ciphertext'])]}}
@@ -38,15 +38,17 @@ export function receiverTools(env:Bindings):ToolDefinition[] {
   return [...receiverAccess(env),{
     ...base,name:'oncall.integrations.review_receiver',scope:read,readOnly:true,classes:['standard'],
     title:'Review a saved PagerDuty source and its Oncall route',
-    description:'Requires imports:write. Confirm a reviewed integration ID, provider and native service ID. Review current routing or prepare local encryption. For an uncertain result, include lookup with original key and action. This read discloses no credential and never retries.',
+    description:'Requires imports:write. Confirm a reviewed integration ID, provider and native service ID. Review the route and revision. Only canRestage true permits a new preparation after cancellation. For an uncertain result, include lookup with original key and action. This read discloses no credential and never retries.',
     inputSchema:input({...fields,lookup:input({key:string,action:{enum:['activate','stage','revoke']}},['key','action'])},Object.keys(fields)),
     classify:async(args,ctx)=>{await inspect(args,ctx,read);return standard},
     run:async(args,ctx)=>{
-      const {access,source,binding,request,staged}=await inspect(args,ctx,read,true)
-      const current=source?view(source,env.AUTH_ORIGIN,request,staged):{integration:request.integration,
+      const {access,source,binding,request,staged,credentialBinding}=await inspect(args,ctx,read,true)
+      const unused=source && !staged && await restageGuard(access,ctx,binding,source)
+      const canRestage=unused && await env.DB.prepare('SELECT 1 WHERE '+unused.sql).bind(...unused.values).first()
+      const current=source?{...view(source,env.AUTH_ORIGIN,request,staged),...canRestage?{canRestage:true}:{}}:{integration:request.integration,
         service:request.service,provider:request.provider,revision:0,active:false,staged:false}
       const result=args.lookup?{current,outcome:await resultFor(env,ctx,binding,args.lookup as Lookup)}:
-        source && !staged?current:{...current,preparation:await prepareReceiver(runtimeBindings(env).SESSION_SECRET,binding,ctx.now())}
+        source && !staged?current:{...current,preparation:await prepareReceiver(runtimeBindings(env).SESSION_SECRET,credentialBinding,ctx.now())}
       if(!await env.DB.prepare('SELECT 1 WHERE '+access.guard.sql).bind(...access.guard.values).first())
         throw new ToolRefusal('revision_conflict')
       return {result}
@@ -54,7 +56,7 @@ export function receiverTools(env:Bindings):ToolDefinition[] {
   },{
     ...base,name:'oncall.integrations.bind_receiver',scope:write,readOnly:false,classes:['access','live'],
     title:'Bind a reviewed integration to an adopted service',
-    description:'Requires imports:write. Use activate false at revision 0 without a credential to stage an inert route. Use activate true with a credential on a new or staged route at the reviewed revision. Pingdom and Cloudflare also support a SHA-256 digest. Never supply plaintext. Does not change the provider or enable paging.',
+    description:'Requires imports:write. Use activate false without a credential at revision 0 or, after cancellation, at the current revision only when review returns canRestage true. Use a fresh key. Use activate true with a credential on a new or staged route at the reviewed revision. Pingdom and Cloudflare also support a SHA-256 digest. Never supply plaintext. Does not change the provider or enable paging.',
     inputSchema:input(create,[...Object.keys(fields),'revision','activate']),revisionType:'integer',
     authority:async(args,ctx)=>({subject:(await inspect(args,ctx,write)).id,widens:true}),
     target:async(args,ctx)=>({kind:'intake',id:(await inspect(args,ctx,write)).id}),
@@ -65,7 +67,7 @@ export function receiverTools(env:Bindings):ToolDefinition[] {
     },
     summary:async(args,ctx)=>{
       const {id,request}=await inspect(args,ctx,write)
-      return {target:{id},items:[(args.activate?'Activate ':'Stage inactive ')+request.provider+' receiver for PagerDuty '+request.integration,
+      return {target:{id},items:[(args.activate?'Activate ':args.revision?'Prepare inactive at revision '+args.revision+' · ':'Stage inactive ')+request.provider+' receiver for PagerDuty '+request.integration,
         'Route authenticated alerts only to '+request.service,'Provider changes and paging are separate.']}
     },
     run:(args,ctx)=>nativeCall(async()=>{

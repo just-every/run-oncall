@@ -44,14 +44,14 @@ export async function readCurrentMember(env: Bindings, request: Request, coverag
 function snapshotReads(db: D1Database, digest: string, full: boolean, branded: boolean) {
   return [
     memberSession(db, digest),
-    ...(full ? [db.prepare(erasureFenceRead)] : []),
+    ...(full ? [db.prepare(erasureFenceRead), db.prepare('SELECT source FROM oc_receiver_stages')] : []),
     ...(branded ? [installationNameRead(db)] : []),
   ];
 }
 
 async function snapshot(db: D1Database, session: Access, full: boolean, coverage: boolean, document?: InstallationDocumentRead, prefetched?: TrackedRead) {
   const read = prefetched ?? await readTracked(db, snapshotReads(db, session.digest, full, !!document));
-  const [authority, fences, branding] = read.extras;
+  const [authority, fences, stages, branding] = read.extras;
   const current: Member | null = authority.results[0] ? JSON.parse(authority.results[0].data) : null;
   if (!current || current.id !== session.member.id) fail('Access revoked', 401);
   if (document) document.branding = branding.results[0];
@@ -59,6 +59,14 @@ async function snapshot(db: D1Database, session: Access, full: boolean, coverage
   const pagingRevision: number | undefined = coverage ? read.rows('paging_control')[0]?.revision : undefined;
   if (coverage && (!Number.isSafeInteger(pagingRevision) || pagingRevision! < 0)) fail('Critical scheduling storage missing', 503);
   const workspace = decodeWorkspace(workspaceRecords(read, fences, full ? undefined : ['members', 'services', 'teams']), false);
+  // Project local preparations only in this UI snapshot. Revisions alone
+  // cannot distinguish a preparation from a retired or restored route.
+  if (full && stages.results.length) {
+    const pending = new Set(stages.results.map(row => row.source));
+    for (const source of workspace.intakeSources ?? []) {
+      if (!source.active && pending.has(source.id)) Object.assign(source, {prepared: true});
+    }
+  }
   return {current, workspace, schedules, pagingRevision};
 }
 
@@ -106,7 +114,7 @@ export async function readWorkspace(env: Bindings, request: Request, document?: 
   let prefetched: TrackedRead | undefined;
   const readNativeLink: NativeLinkRead | undefined = document && (async (statement, digest) => {
     const read = await readTracked(env.DB, [...snapshotReads(env.DB, digest, true, true), statement]);
-    const [authority, , , mapping] = read.extras;
+    const [authority, , , , mapping] = read.extras;
     // A newly linked session must pass the snapshot fence after its insert.
     prefetched = authority.results[0] ? read : undefined;
     return mapping.results[0] ?? null;

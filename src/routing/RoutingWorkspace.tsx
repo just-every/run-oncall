@@ -32,12 +32,12 @@ export function RoutingWorkspace(props:Props) {
   const source=sources.find(s=>s.id===selected)??sources[0];
   return <div className="routing-workspace">
     {sources.length>1&&<label className="field"><span id={uid}>Routed integration</span><select aria-labelledby={uid} value={source?.id} onChange={e=>setSelected(e.target.value)}>{sources.map(s=><option key={s.id} value={s.id}>{s.name}{s.routing?.team?' · '+(props.state.teams?.find(t=>t.id===s.routing!.team)?.name??'Team unavailable'):''} · {s.active?'active':'inactive'}</option>)}</select></label>}
-    {source?<RoutingKey key={source.id} {...props} source={source}/>:<section className="panel padded"><h2>Routed integration keys</h2><p>Send several services through one monitoring key. Ordered rules choose one allowed service for each event, before that service’s coordination policy runs.</p></section>}
+    {source?<RoutingKey key={source.active?source.id:source.id+':'+source.revision} {...props} source={source}/>:<section className="panel padded"><h2>Routed integration keys</h2><p>Send several services through one monitoring key. Ordered rules choose one allowed service for each event, before that service’s coordination policy runs.</p></section>}
     {props.admin&&<RoutingKeyForm state={props.state} busy={props.busy} run={props.run} defaultOpen={!sources.length} onCreated={setSelected}/>}
   </div>;
 }
 
-function RoutingKey({state,admin,busy,run,source}:Props&{source:IntakeSource}) {
+function RoutingKey({state,admin,busy,run,source}:Props&{source:IntakeSource & {prepared?:boolean}}) {
   const initial=source.routing!.versions.at(-1)!,draft=useVersionDraft('routed-key',source.id,initial.version,{rules:initial.rules,catchAll:initial.catchAll});
   const base=draft.baseVersion,rules=draft.value.rules,catchAll=draft.value.catchAll,setRules=(rules:RoutingRule[])=>draft.edit({...draft.value,rules}),setCatchAll=(catchAll:string|null)=>draft.edit({...draft.value,catchAll});
   const [clientSecret,setSecret]=useState('');
@@ -45,7 +45,7 @@ function RoutingKey({state,admin,busy,run,source}:Props&{source:IntakeSource}) {
   useEffect(()=>{setNewKey('');},[admin,source.active]);
   const services=state.services.filter(s=>source.routing!.scope.includes(s.id)),current=source.routing!.versions.at(-1)!;
   // A prepared receiver activates only through its reviewed request; here it can only be cancelled.
-  const receiver=isReceiver(state,source.id),pending=receiver&&!source.active&&source.revision===1;
+  const receiver=isReceiver(state,source.id),pending=receiver&&!source.active&&source.prepared===true;
   const changed=()=>{setPreview(null);setError('');};
   const edit=(index:number,value:RoutingRule)=>{setRules(rules.map((r,i)=>i===index?value:r));changed();};
   return <>
@@ -71,7 +71,7 @@ function RoutingKey({state,admin,busy,run,source}:Props&{source:IntakeSource}) {
       {confirm==='publish'&&<InlineConfirm action={'Publish version '+(current.version+1)} keep="Keep draft" busy={busy} onCancel={()=>setConfirm(undefined)} onConfirm={async()=>{const result=await run('/api/routing/keys/'+encodeURIComponent(source.id)+'/publish',{baseVersion:base,rules,catchAll},'Routing rules published');if(result){draft.accepted(result.version,{rules,catchAll});setPreview(null);setConfirm(undefined);}}}>Apply this routing draft to new events? Retained decisions stay unchanged.</InlineConfirm>}
       {admin&&source.provider!=='sentry'&&<button type="button" disabled={busy||reading||!source.active} onClick={async()=>{setReading(true);setError('');setNewKey('');try{const result=await request('/api/integrations/intake/'+encodeURIComponent(source.id)+'/reveal',{});setNewKey(result.key);}catch(error){setError(failureMessage(error));}finally{setReading(false);}}}>Show key</button>}
       {admin&&pending&&<details><summary>Cancel this prepared receiver</summary><button disabled={busy} onClick={()=>setConfirm('revoke')}>Cancel prepared receiver</button>
-       {confirm==='revoke'&&<InlineConfirm action="Cancel receiver now" keep="Keep prepared" busy={busy} onCancel={()=>setConfirm(undefined)} onConfirm={async()=>{const result=await run('/api/intake/sources/'+encodeURIComponent(source.id)+'/revoke',{revision:source.revision},'Prepared receiver cancelled');if(result)setConfirm(undefined);}}>Retire this prepared receiver? It never accepted events and cannot be activated afterwards.</InlineConfirm>}
+       {confirm==='revoke'&&<InlineConfirm action="Cancel receiver now" keep="Keep prepared" busy={busy} onCancel={()=>setConfirm(undefined)} onConfirm={async()=>{const result=await run('/api/intake/sources/'+encodeURIComponent(source.id)+'/revoke',{revision:source.revision},'Prepared receiver cancelled');if(result)setConfirm(undefined);}}>Cancel this preparation? The route stays inactive. Preparing it again requires a new authorized request.</InlineConfirm>}
       </details>}
       {admin&&!pending&&<details><summary>Rotate or revoke this key</summary>{(source.active||!receiver)&&<button disabled={busy} onClick={()=>setConfirm('rotate')}>Rotate routed key</button>}<button disabled={busy||!source.active} onClick={()=>setConfirm('revoke')}>Revoke routed key</button>
        {confirm==='rotate' && source.provider==='sentry' && <ClientSecret value={clientSecret} change={setSecret}/>}

@@ -11,6 +11,35 @@ const claim=` FROM agent_door_calls c JOIN agent_door_audit a ON a.id=c.decision
   WHERE c.agent=? AND c.key=? AND c.digest<>'' AND (c.expires_at IS NULL OR c.expires_at>?)
   AND json_extract(a.row,'$.tombstone') IS NULL`
 
+// Inactivity alone also describes a retired live route or a portable restore.
+// Require the local, completed stage immediately before this cancellation.
+// Use the same predicate for discovery and the guarded workspace write.
+export async function restageGuard(access:NativeAccess,ctx:ToolContext,binding:string,source:IntakeSource) {
+  const {id,revision,routing}=source
+  if(source.active || revision<2 || !routing || routing.versions.length!==1 ||
+    access.state.intakeReceipts?.some(receipt=>receipt.source===id))return
+  const native='Revoked integration '+id+'; revision '+revision
+  const revoked=access.state.audit.find(row=>row.kind==='intake-source-revoked' && row.at===source.updatedAt &&
+    (row.text===native || row.text==='Revoked integration '+id+' at revision '+revision))
+  if(!revoked)return
+  const owner=await subject(binding,ctx),now=ctx.now()
+  const completed=`EXISTS(SELECT 1 FROM oc_receiver_results r
+    JOIN agent_door_calls c ON c.decision_id=r.decision AND c.digest=r.digest
+    JOIN agent_door_audit a ON a.id=r.decision
+    WHERE r.source=? AND r.revision=? AND r.action=? AND r.binding=? AND r.expires>?
+    AND c.agent=? AND c.state='done' AND c.digest<>'' AND c.expires_at>?
+    AND json_extract(a.row,'$.tombstone') IS NULL)`
+  const sql=`NOT EXISTS(SELECT 1 FROM oc_receiver_stages WHERE source=?)
+    AND NOT EXISTS(SELECT 1 FROM oc_receiver_results WHERE source=? AND action='activate')
+    AND NOT EXISTS(SELECT 1 FROM oc_intake_credentials WHERE source=?)
+    AND NOT EXISTS(SELECT 1 FROM oc_incumbent_credentials WHERE source=?)
+    AND ${completed}`
+  const values=[id,id,id,id,id,revision-1,'stage',owner,now,ctx.agent.id,now]
+  // Routing cancellations are native administrator writes, with no agent call.
+  if(revoked.text===native)return {sql,values}
+  return {sql:sql+' AND '+completed,values:[...values,id,revision,'revoke',owner,now,ctx.agent.id,now]}
+}
+
 // A result past its lookup window is unreadable. Removing it never touches the
 // call claim, so an uncertain mutation stays claimed and is never released for retry.
 export const expireReceiverResults=(db:D1Database,now:number)=>db.prepare('DELETE FROM oc_receiver_results WHERE expires<=?').bind(now)
