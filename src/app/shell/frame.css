@@ -1,10 +1,56 @@
-/* O4's frame uses Oncall's existing paper, type, fields and rail. Section bodies keep their own styles. */
+/* Scope the palette to the mounted workspace, including dialogs portalled to body. */
+body:has(.app.oncall-frame) {
+  --oc-paper: #f5f7fb;
+  --oc-paper-deep: #edf1f7;
+  --oc-surface: #fff;
+  --oc-ink: #16263c;
+  --oc-ink-soft: #35465e;
+  --oc-muted: #53647b;
+  --oc-line: #dce3ed;
+  --oc-rule: #cbd6e4;
+  --oc-now: #d64d5b;
+  --oc-now-wash: #fff0f1;
+  --oc-now-ink: #a6273b;
+  --oc-accent: #2451a6;
+  --oc-accent-wash: #e7efff;
+  --oc-accent-line: #3669bf;
+  --oc-next: #5376b4;
+  --oc-next-wash: #e7efff;
+  --oc-done-ink: #146246;
+  --oc-done-wash: #e2f6ee;
+  --oc-shadow-card: 0 2px 5px rgb(22 38 60 / 4%);
+  --oc-radius-pill: 9px;
+  --app-panel: var(--oc-surface);
+  --app-line: var(--oc-line);
+  --app-field: var(--oc-surface);
+  --app-field-line: #8594a9;
+  --app-shadow: var(--oc-shadow-card);
+  --app-sage-wash: var(--oc-done-wash);
+  --app-sage-ink: var(--oc-done-ink);
+  background: var(--oc-paper);
+  color: var(--oc-ink);
+}
+.app.oncall-frame {background: var(--oc-paper);}
+.oncall-frame .shell-rail {align-self: stretch; background: var(--oc-surface); border-right: 1px solid var(--oc-line);}
+.oncall-frame .nav-group {display: grid; gap: 3px;}
+.oncall-frame .nav-group + .nav-group {margin-top: 18px;}
+.oncall-frame .nav-heading, .incident-action-list [role=group] > span {
+  display: block; padding: 4px 12px; font-size: 12px; letter-spacing: .075em;
+  text-transform: uppercase; color: var(--oc-muted); font-weight: 700;
+}
+.oncall-frame .nav:hover {background: var(--oc-paper-deep);}
+.oncall-frame .nav.active {color: var(--oc-accent); background: var(--oc-accent-wash);}
+.oncall-frame .nav-count {border-radius: 6px; background: var(--oc-paper-deep); color: var(--oc-ink-soft); line-height: 22px;}
+.oncall-frame .nav.active .nav-count {background: var(--oc-surface); color: inherit;}
+.oncall-frame .primary, .incident-sheet .primary {border-radius: 9px; box-shadow: none;}
+.oncall-frame .rail-foot {border-top: 1px solid var(--oc-line); padding-top: 12px;}
 .oncall-frame .brand {min-width: 0; max-width: 100%; flex-wrap: nowrap;}
 .oncall-frame .brand .oc-mark {flex: none;}
 .oncall-frame .brand > span {min-width: 0; line-height: 1.05; overflow-wrap: anywhere;}
+.oncall-frame .installation-brand:has([data-rer-demo-exit]) .brand {margin-bottom: 28px;}
 .oncall-frame .installation-brand {min-width: 0; display: grid; gap: 8px;}
 .oncall-frame .installation-name {font-size: 14px; line-height: 1.35; color: var(--oc-ink); overflow-wrap: anywhere;}
-.oncall-frame .shell-rail {gap: 28px;}
+.oncall-frame .shell-rail .sidebar {height: 100dvh; gap: 28px;}
 .oncall-frame .rail-foot {margin-top: auto; display: grid; gap: 16px;}
 .oncall-frame .nav-label {min-width: 0;}
 .oncall-frame .nav-count {margin-left: auto; min-width: 24px; text-align: center; font-size: 13px; font-weight: 650;}
@@ -23,7 +69,7 @@
 .oncall-frame .sheet-heading {display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; font-size: 18px; font-weight: 650;}
 .oncall-frame .sheet-heading button {min-height: 44px;}
 .oncall-frame .shell-sheet .nav {min-height: 44px; width: 100%; font-size: 15px; border: 0; border-radius: 10px; background: transparent;}
-.oncall-frame .shell-sheet .nav.active {background: var(--oc-now-wash);}
+.oncall-frame .shell-sheet .nav.active {background: var(--oc-accent-wash);}
 .oncall-frame .sheet-settings {margin-top: 12px; background: transparent; border: 0; border-radius: 10px; text-align: left;}
 .oncall-frame .shell-sheet .owner-menu {margin-bottom: 12px;}
 .oncall-frame .owner-popup a {color: inherit; text-decoration: none;}
@@ -32,12 +78,17 @@
 @media (max-width: 900px) {
   .app.oncall-frame {display: block; background: var(--oc-paper);}
   .oncall-frame .shell-rail {display: none;}
-  .oncall-frame .mobile-bar {height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; background: var(--oc-paper-deep);}
+  .oncall-frame .mobile-bar {min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; background: var(--oc-surface); border-bottom: 1px solid var(--oc-line);}
   .oncall-frame .mobile-bar .brand {padding: 0; font-size: 22px; flex: 1; min-height: 44px; display: flex; align-items: center;}
   .oncall-frame .mobile-bar .installation-brand {display: flex; align-items: center; gap: 12px; flex: 1;}
   .oncall-frame .mobile-bar .brand {flex: none;}
   .oncall-frame .mobile-bar .installation-name {min-width: 0;}
-  .oncall-frame .mobile-bar button {min-height: 44px; flex: none;}
+  .oncall-frame .mobile-bar button {min-height: 44px; flex: none; border-radius: var(--oc-radius-pill);}
+  /* Reserve a second line for the native demo link below the lockup. */
+  .oncall-frame .mobile-bar .installation-brand:has([data-rer-demo-exit]) {
+    flex: 0 1 auto; flex-direction: column; align-items: flex-start; gap: 0;
+  }
+
   .oncall-frame .workspace {padding: 0 16px 40px;}
   .oncall-frame .header {padding: 24px 0 12px;}
   .oncall-frame .header h1 {font-size: 28px;}

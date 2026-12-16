@@ -9,7 +9,7 @@ import {request} from '../../useWorkspace';
 import {Mark} from '../../landing/Mark';
 import {identity} from '../../identity';
 import {NavIcon} from '../NavIcon';
-import {dailyNavigation, settingsNavigation, settingsItem, type NavItem} from './nav';
+import {dailyNavigation, settingsNavigation, settingsItem, type NavGroup, type NavItem} from './nav';
 import {OwnerMenu} from './OwnerMenu';
 import {useWorkspaceValue, WorkspaceContext} from './WorkspaceContext';
 import {StatusSection} from '../../sections/status';
@@ -67,28 +67,33 @@ export function AppShell() {
     {item.icon && <NavIcon name={item.icon} />}<span className="nav-label">{item.label}</span>
     {item.count !== undefined && <span className="nav-count" aria-label={`${item.count} ${item.id === 'incidents' ? 'open' : 'active'}`}>{item.count}</span>}
   </a>);
-  const title = [...daily, ...settingsNavigation].find(item => item.id === page)?.label ?? 'Oncall';
+  const navigation = (groups: NavGroup[], mobile = false) => groups.map(({label, items}) =>
+    <div key={label} className="nav-group" role="group" aria-label={label || undefined}>
+      {label && <span className="nav-heading" aria-hidden="true">{label}</span>}
+      {links(items, mobile)}
+    </div>);
+  const title = [...daily, ...settingsNavigation].flatMap(group => group.items).find(item => item.id === page)?.label ?? 'Oncall';
   const brand = <a href={stakeholder ? '/status' : '/on-call'} className="brand"><Mark size={30} /><span data-rer-name>{identity.product}</span></a>;
   return <WorkspaceContext.Provider value={workspace}><div className="app oncall-frame">
     <a className="skip" href="#main">Skip to content</a>
-    <aside className="sidebar shell-rail">
+    <aside className="shell-rail"><div className="sidebar">
       <div className="installation-brand">{brand}{installation && <span className="installation-name">{installation}</span>}</div>
       {settings && !stakeholder && <a className="nav settings-back" href="/on-call">‹ Oncall</a>}
-      <nav className="navigation" aria-label={settings && !stakeholder ? 'Settings' : 'Workspace'}>{links(settings && !stakeholder ? settingsNavigation : daily)}</nav>
+      <nav className="navigation" aria-label={settings && !stakeholder ? 'Settings' : 'Workspace'}>{navigation(settings && !stakeholder ? settingsNavigation : daily)}</nav>
       <div className="rail-foot">{!settings && !stakeholder && links([settingsItem])}{owner()}</div>
-    </aside>
-    <div className="mobile-bar">
+    </div></aside>
+    <header className="mobile-bar">
       <div className="installation-brand">{brand}{installation && <span className="installation-name">{installation}</span>}</div>
       <button ref={menuButton} aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={() => {sheetNavigation.current = false; setSheetSettings(settings && !stakeholder); setSheetOpen(true);}}>Menu</button>
-    </div>
+    </header>
     <dialog className="shell-sheet" ref={sheet} aria-label="Menu" onClose={() => {setSheetOpen(false); if (!sheetNavigation.current) menuButton.current?.focus({preventScroll: true});}} onClick={event => {if (event.target === sheet.current) {const rect=sheet.current.getBoundingClientRect(); if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)closeSheet();}}}>
       <div className="sheet-heading"><span>{sheetSettings ? 'Settings' : 'Menu'}</span><button onClick={closeSheet}>Close menu</button></div>
       {sheetSettings ? <>
         <button className="nav settings-back" onClick={() => setSheetSettings(false)}>‹ Oncall</button>
-        <nav className="navigation" aria-label="Settings">{links(settingsNavigation, true)}</nav>
+        <nav className="navigation" aria-label="Settings">{navigation(settingsNavigation, true)}</nav>
       </> : <>
         {owner()}
-        <nav className="navigation" aria-label="Workspace">{links(daily, true)}</nav>
+        <nav className="navigation" aria-label="Workspace">{navigation(daily, true)}</nav>
         {!stakeholder && <button className="nav sheet-settings" onClick={() => setSheetSettings(true)}><NavIcon name="settings" />Settings</button>}
       </>}
     </dialog>

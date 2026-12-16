@@ -31,7 +31,7 @@ export function receiverTools(env:Bindings):ToolDefinition[] {
     if (!ctx.scopes.includes('imports:write')) throw new ToolRefusal('insufficient_scope')
     const access=execute?await policyExecutionAccess(env,ctx,scope):await nativeAccess(env,ctx,scope,undefined,true)
     const request=args as Receiver
-    const resolved=await nativeCall(()=>receiverSource(env,access,request))
+    const resolved=await nativeCall(()=>receiverSource(env,access,request,args))
     return {access,request,...resolved}
   }
   const base={clauses:['OC-038','OC-053'],untrusted:true,outputSchema:{type:'object' as const}}
@@ -66,9 +66,10 @@ export function receiverTools(env:Bindings):ToolDefinition[] {
       return [{class:'access',facts:{measure:1,direction:'widens'}},{class:'live',facts:{measure:1,service:request.service}}]
     },
     summary:async(args,ctx)=>{
-      const {id,request}=await inspect(args,ctx,write)
+      const {id,request,witness,source}=await inspect(args,ctx,write)
+      if(args.revision!==(source?.revision??0)) throw new ToolRefusal('revision_conflict')
       return {target:{id},items:[(args.activate?'Activate ':args.revision?'Prepare inactive at revision '+args.revision+' · ':'Stage inactive ')+request.provider+' receiver for PagerDuty '+request.integration,
-        'Route authenticated alerts only to '+request.service,'Provider changes and paging are separate.']}
+        'Route authenticated alerts only to '+request.service,'Provider changes and paging are separate.','Import review '+witness]}
     },
     run:(args,ctx)=>nativeCall(async()=>{
       const review=await inspect(args,ctx,write,true)

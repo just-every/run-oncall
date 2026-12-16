@@ -51,7 +51,11 @@ export function useWorkspace({alerts = false, incidentId = '', coverage = false,
   const [ready, setReady] = useState(false);
   const [error, updateError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [lastAction, setLastAction] = useState<{text:string; source?:string; revision?:number}>({text:""});
+  const setNotice = (text:string) => setLastAction({text});
+  // A new preparation can arrive even before our confirmation read returns.
+  const notice = !lastAction.source || state?.intakeSources?.some(source =>
+    source.id === lastAction.source && source.revision === lastAction.revision) ? lastAction.text : "";
   const failures = useActionFailure();
   const preserveView = useViewAnchor();
   const reading = useRef<Promise<void> | null>(null);
@@ -295,7 +299,10 @@ export function useWorkspace({alerts = false, incidentId = '', coverage = false,
         if (reading.current) await reading.current.catch(() => {});
         await refresh();
       } catch (error) {readFailed(error);}
-      setNotice(result?.changed === false ? '' : typeof success === "function" ? success(result) : success);
+      const text = result?.changed === false ? '' : typeof success === "function" ? success(result) : success;
+      if (typeof path === 'string' && (path === '/api/routing/keys' || /^\/api\/intake\/sources\/[^/]+\/revoke$/.test(path))) {
+        setLastAction({text, source:result.id, revision:result.revision});
+      } else setNotice(text);
       setBusy(false);
       finish(result);
       return result;

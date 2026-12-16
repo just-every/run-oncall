@@ -1,7 +1,7 @@
+import {IncidentTime} from '../app/IncidentMeta';
 import {incidentStateLabel, severityLabel} from '../reviews/display';
 import {Tooltip} from '../app/Tooltip';
 import type {IncidentProps} from './types';
-import {shortTime} from './types';
 
 export function IncidentHead({incident, state, actions}: Pick<IncidentProps, 'incident' | 'state'> & {actions: () => void}) {
   const service = state.services.find(service => service.id === incident.service);
@@ -9,8 +9,8 @@ export function IncidentHead({incident, state, actions}: Pick<IncidentProps, 'in
     {key: 'state', value: <span className={'incident-state state-' + incident.state}>{incidentStateLabel(incident.state)}</span>},
     {key: 'service', value: service?.name},
     {key: 'environment', value: service?.environment},
-    {key: 'severity', value: severityLabel(incident.severity)},
-    {key: 'created', value: incident.createdAt && <time dateTime={incident.createdAt}>{shortTime(incident.createdAt)}</time>},
+    {key: 'severity', value: <span className={`sev-${incident.severity}`}>{severityLabel(incident.severity)}</span>},
+    {key: 'created', value: incident.createdAt && <IncidentTime at={incident.createdAt}/>},
   ].filter(field => typeof field.value === 'string' ? field.value.trim() : field.value);
   return <header className="incident-head">
     <div className="incident-title-row">

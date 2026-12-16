@@ -19,7 +19,7 @@ export function receiverAccess(env:Bindings):ToolDefinition[] {
     const access=execute?await policyExecutionAccess(env,ctx,permission):await nativeAccess(env,ctx,permission,undefined,true)
     const request={planId:args.plan_id,reviewedFingerprint:args.fingerprint_id,integration:args.integration_id,
       service:args.service_id,provider:args.provider_id} as Receiver
-    const {id,binding,source,staged}=await nativeCall(()=>receiverSource(env,access,request))
+    const {id,binding,source,staged,witness}=await nativeCall(()=>receiverSource(env,access,request,args))
     if(!source || id!==args.id || mode==='revoke' && ((!source.active && !staged) || String(source.revision)!==args.revision_id))
       throw new ToolRefusal('revision_conflict')
     if(mode==='replay'){
@@ -29,7 +29,7 @@ export function receiverAccess(env:Bindings):ToolDefinition[] {
         (await resultFor(env,ctx,binding,{key:ctx.idempotencyKey,action:'revoke'})).status!=='confirmed')
         throw new ToolRefusal('revision_conflict')
     }
-    return {access,id,binding,source}
+    return {access,id,binding,source,witness}
   }
   return [{
     name:'oncall.integrations.read_receiver_access',scope:'integrations:read',readOnly:true,classes:['standard'],
@@ -60,8 +60,8 @@ export function receiverAccess(env:Bindings):ToolDefinition[] {
     },
     authority:async(args,ctx)=>({subject:(await current(args,ctx)).id,widens:false}),
     summary:async(args,ctx)=>{
-      const {source}=await current(args,ctx)
-      return {target:{id:source.id},items:['Retire '+source.provider+' receiver for '+source.service,'Revision '+source.revision]}
+      const {source,witness}=await current(args,ctx)
+      return {target:{id:source.id},items:['Retire '+source.provider+' receiver for '+source.service,'Revision '+source.revision,'Import review '+witness]}
     },
     run:(args,ctx)=>nativeCall(async()=>{
       const {access,id,binding,source}=await current(args,ctx,true)

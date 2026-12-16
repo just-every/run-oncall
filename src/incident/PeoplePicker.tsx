@@ -16,7 +16,8 @@ export function PeoplePicker(props: IncidentProps & {field: 'commander' | 'assig
   const people = props.state.members.filter(member => member.active && !member.machine && ['admin', 'responder'].includes(member.role)).sort((a, b) => Number(b.id === props.actor.id) - Number(a.id === props.actor.id) || a.name.localeCompare(b.name));
   const options = [...people.map(member => ({id: member.id, label: member.id === props.actor.id ? 'Me · ' + member.name : member.name})), {id: '', label: 'Unassigned'}];
   const value = save.values[field];
-  const close = () => {setOpen(false); button.current?.focus({preventScroll: true});};
+  // Release modal focus before returning to the trigger.
+  const close = () => {dialog.current?.close(); setOpen(false); button.current?.focus({preventScroll: true});};
   useEffect(() => {
     if (!open) return;
     const node = dialog.current!;

@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "2b88207057f43f78311f70caff6185c0c9517a85edce025be6dccbeaceb25f80",
+      "sha256": "b1ed59ab37f2d943141e8b1c201692bd9582fe43389f319b19235c3fe7c53be5",
       "executable": false
     },
     "CLAUDE.md": {
@@ -280,7 +280,7 @@
       "executable": false
     },
     "docs/pagerduty-workspace.md": {
-      "sha256": "bd0b48e36436c9bf00c50bc5bbfa84e0009ad2994e3d288f350fa2da944a74b4",
+      "sha256": "90f2c679b66009e63dc9919069481cf2542fc8a38b1bba37d94e62433a50a9be",
       "executable": false
     },
     "docs/paging.md": {
@@ -948,7 +948,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "0c25e9f403ea7c20d3e49bdb01ce5910870c20ce65024b84ab9ecef1d1634a1d",
+      "sha256": "d336f01b03844b9c574fe2e9f423b3e97829f98206f52cb782e4b38649ea0e1b",
       "executable": false
     },
     "RELEASE.md": {
@@ -1959,6 +1959,10 @@
       "sha256": "fb1b15cbb23fa51130de78022a429e9c9f84022c9bb36f96ecf638ee6dc917c6",
       "executable": false
     },
+    "src/agent-door/receiver-history.ts": {
+      "sha256": "94f6bdbafe911227c262c4c64eeb67abf205af58ec81721df89af1a6cb480b77",
+      "executable": false
+    },
     "src/agent-door/receiver-qualification.ts": {
       "sha256": "9ba6f5499b2e5fdbecc87f0fc9c6f6c8027889d5166f4ca0b770f3a2a7f07e34",
       "executable": false
@@ -1968,11 +1972,11 @@
       "executable": false
     },
     "src/agent-door/receiver-revoke.ts": {
-      "sha256": "d52fd58225f25bdc4932077e8651906346b74b0a2fdc052f1afe23770e5b9dc2",
+      "sha256": "e41e50165b956a67b75e16def747e92b9df15b3ae100bcc788c67f74f7cb66d4",
       "executable": false
     },
     "src/agent-door/receiver-source.ts": {
-      "sha256": "438d7eea83db64ded9e1d5f5675ad3e7d7ad12e4514c624bde02867f9b80b950",
+      "sha256": "3ff53a403ef0a6ebbf1e98b5ec22ab45ffc6b1a4c80c5d2fc67489f2292c284f",
       "executable": false
     },
     "src/agent-door/receiver-sponsor.ts": {
@@ -1980,7 +1984,7 @@
       "executable": false
     },
     "src/agent-door/receiver-tools.ts": {
-      "sha256": "a299e630bcec635d624b1ea8f7aaa21f88218b714cee49dfa1d0f583a73a0e05",
+      "sha256": "ba7a35fed63fadc2ddce9a8ef77d51f34159f0e491a3f4f5a452e41ead0da0b1",
       "executable": false
     },
     "src/agent-door/resources.ts": {
@@ -2108,7 +2112,7 @@
       "executable": false
     },
     "src/app/IncidentMeta.tsx": {
-      "sha256": "5c6102444f66c36a5f1e5da2fe00821d44da85848df6b474f3e40bf0027bc542",
+      "sha256": "aa5f8e11c700b240f74dd94d94327cbdb87de7f0947355f7edce0777009a31de",
       "executable": false
     },
     "src/app/IncidentResponseControls.tsx": {
@@ -2152,7 +2156,7 @@
       "executable": false
     },
     "src/app/shell/AppShell.tsx": {
-      "sha256": "88ac34bb1829e5bb49b973d0414818304ab165f0b157cfcb77b428fc2c8423d6",
+      "sha256": "65c4eec764421e8cc22c3a9c9190496429f45d433f929709ff5ad40dde17fbec",
       "executable": false
     },
     "src/app/shell/document.ts": {
@@ -2160,11 +2164,11 @@
       "executable": false
     },
     "src/app/shell/frame.css": {
-      "sha256": "02ff135c7ea7eec5b30c263290a2c005561e12f5a019fac9e1e543e8b15cd6c8",
+      "sha256": "626a4c30d79557c644797c76e43eef984fa9a10604f72fa823ccd91a4d4e6721",
       "executable": false
     },
     "src/app/shell/nav.ts": {
-      "sha256": "291c535ae633e24e5609473fa51e8f81f8e17b0f31291ed0e72eda21448a9e84",
+      "sha256": "09bdce783953058967b2c906c0c071ad28d1cfbd1777c277baaaecf15fb52875",
       "executable": false
     },
     "src/app/shell/OwnerMenu.tsx": {
@@ -2924,11 +2928,11 @@
       "executable": false
     },
     "src/incident/incident.css": {
-      "sha256": "2aaff2ed7ce8733f2f1ac329a0a5a7a4ed13ac3987cc6d48c6a9b8be8e01d8af",
+      "sha256": "1bc329e2ad775f83a64f090da8daa931eee08802c77a0c8919b25cf6d4bbca72",
       "executable": false
     },
     "src/incident/IncidentHead.tsx": {
-      "sha256": "69f6909141d658c71a5dfb87e615acb54e1d9dd4e39a931a4b8b4b9adc4ba56d",
+      "sha256": "7912e4232206fb2129bf3d6493007de22d9fc684e6f35f02e2c8e8cc11512adb",
       "executable": false
     },
     "src/incident/IncidentPage.tsx": {
@@ -2984,7 +2988,7 @@
       "executable": false
     },
     "src/incident/MoreMenu.tsx": {
-      "sha256": "ebb844eaa447a5b9e8fb2c622758f8ba8642a562ee4e1aee98d43e4ead384e1c",
+      "sha256": "648ebadaf698d81065dc424d8eb57e16ea36860e67928e0c73a790dc510fc260",
       "executable": false
     },
     "src/incident/NextStep.tsx": {
@@ -2996,7 +3000,7 @@
       "executable": false
     },
     "src/incident/PeoplePicker.tsx": {
-      "sha256": "f4bedff18228039324c8f6cbf0cf4468effa5713055f380c09dcf51bcb796e12",
+      "sha256": "68b3a2c02276ca5f54e7f6fc9aeb8707a29ddb3fd867d9d4e0882973ab5612ea",
       "executable": false
     },
     "src/incident/refreshAfterWrite.ts": {
@@ -3008,7 +3012,7 @@
       "executable": false
     },
     "src/incident/Timeline.tsx": {
-      "sha256": "fd76d6f83eed4ba5783413481299a68983636e7e04f4a117b6ab176f939d729b",
+      "sha256": "717dc7e7d9a9d0e7b112452b9fb86b5603b71c114ddfd2190abf2daabd44a5eb",
       "executable": false
     },
     "src/incident/types.ts": {
@@ -6336,11 +6340,11 @@
       "executable": false
     },
     "src/on-call/on-call.css": {
-      "sha256": "17aec3f465bd935f33fe2fa7e72bb0024ac3d22f34b418c3a99433b073196a32",
+      "sha256": "eb0d534a57fa74080855d1e354e80d8d594c5f9748ba71141db4996d92d5ddde",
       "executable": false
     },
     "src/on-call/OnCallHome.tsx": {
-      "sha256": "65179e9e4e3285a798653b254d4984387a35c4dfdad113a740750cec10055168",
+      "sha256": "f7ec90d6b9e881ebebab7dda87bf7959c3207b79542062c8601485530a915f56",
       "executable": false
     },
     "src/on-call/OnCallScreen.tsx": {
@@ -6348,7 +6352,7 @@
       "executable": false
     },
     "src/on-call/OpenLine.tsx": {
-      "sha256": "d4b42d88bd0f2eca5f97d86bb093dd9cb1f58b4a7c2e5a1bad50f14d4b59dbef",
+      "sha256": "7347484afe0ef0110d4fd1b1212000803420ffd2a34b1859c2e9a7edf6eef9ce",
       "executable": false
     },
     "src/on-call/PagerNotice.tsx": {
@@ -6412,7 +6416,7 @@
       "executable": false
     },
     "src/on-call/WeekBands.tsx": {
-      "sha256": "73821230d47232b547e712b80b7dd54f6208db72878f248e7bf79d58437e5242",
+      "sha256": "9457bdffea247e8e1e921f2d37d8bbfc798f08a823651342b4c081c526c0e616",
       "executable": false
     },
     "src/orchestration/correlation.ts": {
@@ -7224,7 +7228,7 @@
       "executable": false
     },
     "src/useWorkspace.ts": {
-      "sha256": "a144600c118f91bb90e8a246f8437d0c12e70c6adf5b5bd3ddf3f5270d8c465f",
+      "sha256": "f1b49eecb4a4eb2d65c6061fbc91fa02a2294f14007b93e0989a59609430de9d",
       "executable": false
     },
     "src/workspace-document.ts": {

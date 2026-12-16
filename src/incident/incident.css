@@ -1,11 +1,32 @@
-/* The incident keeps Oncall's ink, paper, type and fields. */
 .incident-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
-.incident-board.has-incident { grid-template-columns: minmax(290px, .7fr) minmax(0, 1.3fr); }
+.incident-board.has-incident { grid-template-columns: clamp(290px, 26vw, 390px) minmax(0, 1fr); padding-top: 24px; }
+.incident-board .incident.current, .incident-board .incident.current:has(.state-resolved) { background: var(--oc-accent-wash); border-color: var(--oc-accent-line); }
+.incident-board .incident:hover:not(:disabled) { border-color: var(--oc-muted); }
+.incident-board .triage-filters .search { margin-top: 10px; }
+.incident-board :is(.triage-filters details, .saved-views) { padding: 0; margin: 0; }
+.incident-board :is(.triage-filters, .saved-views) summary { padding-block: 11px; }
+.incident-board .incident-timeline { background: var(--oc-surface); border: 0; padding: 0; }
+.incident-timeline .event:not(:last-child)::before { background: var(--oc-rule); }
+.incident-timeline .event-symbol { border-color: var(--oc-muted); }
+.incident-timeline .event:first-child .event-symbol { border-color: var(--oc-accent-line); }
+.incident-board .incident-meta [class^="sev-"] { font-weight: 700; }
+.incident-board .incident-icon, .incident-timeline > button.quiet { border-radius: var(--oc-radius-pill); }
+.incident-board time > span { display: inline-block; max-width: 100%; }
+.incident-board .incident-meta > time { display: block; }
+.incident-board .incident-meta > time::before, .incident-board .incident-meta > time + span::before { content: none; }
+.incident-board .incident-meta > time + span { display: block; }
+.incident-timeline .event-line { row-gap: 2px; }
+.incident-timeline .event time { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+.incident-body { padding-top: 18px; border-top: 1px solid var(--oc-line); }
+.incident-runbook li + li { border-top: 1px solid var(--oc-line); }
+.incident-runbook li { padding-block: 4px; }
+.incident-page .incident-person > button { border-color: var(--oc-line); border-radius: var(--oc-radius-pill); }
+.incident-page .incident-person > button:hover { border-color: var(--oc-muted); }
 .incident-board > * { min-width: 0; }
 .incident-board.has-incident :is(button,select,input:not([type=checkbox]),summary), .incident-sheet :is(button,select,input:not([type=checkbox]),summary) { min-height: 44px; }
 .incident-board.has-incident .triage-check { min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center; }
 .incident-board.has-incident .triage-mine { min-height: 44px; align-items: center; }
-.incident-page { display: grid; gap: 20px; padding: 24px; overflow-wrap: anywhere; }
+.incident-page { display: grid; gap: 14px; padding: 24px; overflow-wrap: anywhere; }
 .incident-page h1 { margin: 0; }
 .incident-page h3 { margin: 0 0 12px; font-size: 17px; }
 .incident-title-row { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
@@ -28,6 +49,14 @@
 .incident-runbook label { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
 .incident-runbook input { width: 18px; height: 18px; flex: none; accent-color: var(--oc-ink); }
 .incident-timeline { padding: 16px; }
+.incident-timeline .event-symbol { border-color: var(--oc-muted); }
+.incident-timeline .event:first-child .event-symbol { border-color: var(--oc-accent-line); }
+.incident-board .incident-meta [class^="sev-"] { font-weight: 700; }
+.incident-board .incident-icon, .incident-timeline > button.quiet { border-radius: var(--oc-radius-pill); }
+.incident-board time > span { display: inline-block; max-width: 100%; }
+.incident-board .incident-meta > time { display: block; }
+.incident-board .incident-meta > time::before, .incident-board .incident-meta > time + span::before { content: none; }
+.incident-board .incident-meta > time + span { display: block; }
 .incident-timeline .event-line { flex-wrap: wrap; }
 .incident-timeline .event p { font-size: 14px; }
 .incident-back { display: none; }
@@ -43,7 +72,10 @@
 .incident-sheet .workflow-choice { min-height: 44px; align-items: center; }
 .incident-sheet .response-controls { padding: 0; margin: 0; border: 0; }
 .incident-menu-sheet { width: min(380px, calc(100vw - 48px)); }
-.incident-action-list { display: grid; gap: 2px; }
+.incident-action-list, .incident-action-list [role=group] { display: grid; gap: 2px; }
+.incident-action-list [role=group] + [role=group] { border-top: 1px solid var(--oc-line); padding-top: 10px; margin-top: 6px; }
+.incident-action-list button:focus-visible { position: relative; z-index: 1; scroll-margin-top: 90px; }
+body:has(.incident-menu-sheet[open]) .incident-head .oncall-tooltip-content { visibility: hidden; transition: none; }
 .incident-action-list button { min-height: 44px; border-color: transparent; border-radius: 8px; text-align: left; }
 .incident-action-list button:hover { background: var(--oc-paper-deep); }
 .incident-response-fields { display: grid; gap: 20px; }
@@ -51,7 +83,7 @@
 .incident-response-fields .field > span { display: flex; gap: 8px; align-items: baseline; }
 .incident-response-fields .field input { margin-top: 6px; }
 @media (max-width: 899px) {
-  .incident-board.has-incident { display: block; }
+  .incident-board.has-incident { display: block; padding-top: 0; }
   .incident-board.has-incident > .incidents { display: none; }
   .incident-back, .incident-evidence-link { display: flex; align-items: center; min-height: 44px; }
   .incident-back { margin-bottom: 12px; }
@@ -100,6 +132,9 @@ body:has(.incident-sheet[open], .incident-people-dialog[open]) { overflow: hidde
 .workspace:has(.incident-board.has-incident) > .notice { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 899px) { .oncall-frame .incident-back { margin-top: 10px; } }
 @media (max-width: 899px) {
+  .incident-people { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .incident-person > button { width: 100%; overflow-wrap: anywhere; }
+  .incident-person-label { display: inline-block; min-width: 5em; }
   .incident-page { padding-bottom: 16px; gap: 12px; }
   .incident-body { gap: 12px; }
   .incident-runbook, .incident-timeline { padding: 14px; }

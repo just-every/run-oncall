@@ -1,5 +1,7 @@
 # 0.5.73 · 2026-12-16
 
+- After a checked schedule import, use the [adopted account receipt](docs/pagerduty-workspace.md) to review and prepare retained integrations. Changes to an integration or parent service require reconciliation.
+- On call and Incidents have grouped navigation, clearer shift times and incident controls. Routing clears outdated confirmations and success messages when a preparation changes.
 - An authorized agent can prepare the same unused receiver again after cancellation, including one cancelled in v0.5.72. The receiver keeps its ID, routing history and existing receipts. The new preparation stays inactive.
 - Review the current revision before starting again. Previously active receivers and routes without sufficient local evidence stay retired. Activation still needs a separate decision and credential.
 
@@ -20,11 +22,13 @@ If busy, let paging continue and check again after the incident. An idle snapsho
 
 Keep the project pin at rer 0.2.233. Use an installed rer launcher at 0.2.238 or later. This update adds no migration. When upgrading from earlier releases, apply migrations/core/0188_receiver_results.sql separately after 0186_page_starts.sql and 0187_notification_additions.sql.
 
+After a checked catch-up, use the original adopted account receipt. An administrator can recover door.planId and door.fingerprint from the matching completed account job at GET /api/move-in/jobs?vendor=pagerduty. Supply them as planId and reviewedFingerprint with the original integration ID, adopted service ID and reviewed provider. Stop on uncertain or changed evidence. Do not reimport. Review again and obtain fresh approval after a head change.
+
 To prepare a route, use `bind_receiver` with `activate: false` and no credential. Confirm the intended route, revision, `staged: true` and `active: false` with `review_receiver`. Activation requires a separate explicit decision, the current revision and a credential. After a lost stage, activation or revocation reply, use `review_receiver` with the original target, key and action in the same authorization context before any repeat. Compare the recorded outcome with the current state. Never replay an uncertain write or resend its credential.
 
 After cancelling an unused preparation, review the same integration again in the original authorization context. Require `canRestage: true`, `active: false` and `staged: false`. Use the current revision, a fresh idempotency key and `activate: false` without a credential. Confirm the same receiver and route at the next revision. If the evidence is missing, expired or uncertain, stop. Never reset the revision, edit records or reuse an earlier approval.
 
-After portable restore, verify inactive routes separately. The transfer omits preparations, receiver results and verifiers. Three generic call keys travelled in the transfer test. Treat exports as sensitive. A recovered notification approval may lack Undo. Only the member can turn their own restored rules back on.
+After portable restore, verify inactive routes separately. The transfer omits preparations, receiver results and verifiers. All seven generic call keys travelled in the split-import transfer test. Treat exports as sensitive. A recovered notification approval may lack Undo. Only the member can turn their own restored rules back on.
 
 ### Recovery
 
