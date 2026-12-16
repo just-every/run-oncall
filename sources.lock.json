@@ -6144,7 +6144,7 @@
       "executable": false
     },
     "src/move-in/door.ts": {
-      "sha256": "e0d5984ce7b3612fe2ac7a16cb5f69f7048968d49ef7c46b68a13fc073a349ff",
+      "sha256": "eec32c2c397dbcf5d8527c83741542180aeeb387bc1e6642aafaa2b2e019ee27",
       "executable": false
     },
     "src/move-in/email-settings.ts": {

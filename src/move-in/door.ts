@@ -72,8 +72,13 @@ export async function importDoorResponse(request: Request, env: Bindings): Promi
   try { const body = await request.clone().text(); if (body.length <= 100_000){const input=JSON.parse(body);planId=input.planId;uploadId=input.uploadId} } catch { /* The door owns input refusals. */ }
  }
  const attempt = typeof planId === 'string' ? importAttempt(env.DB, { planId }) : undefined
+ let undoPlanId: string | undefined
  const door = createImportDoorHandler({ database: attempt?.database ?? env.DB, targets, claim, installationId: IMPORT_DOOR_KEY, ownerPrincipalId: owner.id,
-  destination: 'oncall', format: 'json', limits: DOOR_LIMITS, allowUndo:allowAccountUndo, onReconciled:clearCheckedLineage,
+  destination: 'oncall', format: 'json', limits: DOOR_LIMITS, onReconciled:clearCheckedLineage,
+  allowUndo(plan) {
+   if (plan.namespace === 'pagerduty') undoPlanId = plan.id
+   return allowAccountUndo(plan)
+  },
   explainNativeEdit:(row,provenance,inherited)=>row.revision.startsWith('account-')?explainNativeEdit(row,provenance,inherited):undefined, async source(namespace) {
    const listed = importSource(namespace)
    if (!listed) return null
@@ -84,6 +89,17 @@ export async function importDoorResponse(request: Request, env: Bindings): Promi
   } })
  const response = await door(request)
  await attempt?.finish(response?.ok === true)
+ // The kit names a failed Undo predicate as adoption before it checks replacement
+ // history. Keep the predicate on every batch and clarify only an admitted refusal.
+ if (undoPlanId && response?.status === 409) {
+  const failure = await response.clone().json() as { error: string }
+  if (failure.error === 'native_edit_conflict' && await env.DB.prepare(`SELECT 1 FROM ik_door_plans p
+   JOIN ik_jobs j ON j.id=p.job_id AND j.operation_key='door:'||p.id
+   JOIN ik_d1_history h ON h.job_id=j.id
+   WHERE p.id=? AND p.installation_id=? AND p.namespace='pagerduty' AND j.destination='oncall' AND j.principal_id=? LIMIT 1`)
+   .bind(undoPlanId, IMPORT_DOOR_KEY, owner.id).first())
+   return Response.json({ error: 'import_superseded', details: { reason: 'A newer import still holds records this import wrote. Undo the newer import first.' } }, { status: 409, headers })
+ }
  // The kit safely masks parser exceptions. Re-open only an already-admitted
  // plan refusal under that same verified, current grant to name the seed's
  // reason and withdraw its raw bytes (including refused credential fields).
