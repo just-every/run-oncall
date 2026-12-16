@@ -1,7 +1,7 @@
 import {pageStarts} from '../../../paging/page-starts';
 import type {Bindings} from '../../../auth.server';
 import {ownerAddress} from '../../../mail.server.mjs';
-import {relayText, type TextRelay} from '../../../paging/text-relay';
+import {relayText, relayWindow, type TextRelay} from '../../../paging/text-relay';
 import type {State} from '../domain';
 import type {DuePage} from './model';
 import {activeOwner, eligibility, inWindow, type Claim} from './eligibility';
@@ -44,7 +44,7 @@ export async function claimTextPages(db: D1Database, env: Bindings, state: State
 export async function sendClaimedTextPage(db: D1Database, env: Bindings, relay: TextRelay, claim: TextAttempt) {
   if (!claim.message) return;
   const outcome = await handoff(db, env, 'sms', claim, async () => true,
-    transport => relayText(relay, claim.message!, claim.attempt, transport));
+    transport => relayText(relay, claim.message!, claim.attempt, transport), relayWindow);
   db = pageStarts(env.DB).settlement();
   const result = 'result' in outcome ? outcome.result : outcome;
   const now = Date.now();
@@ -73,8 +73,9 @@ export async function dueTextRetries(db: D1Database, at: number) {
     AND attempts=1 AND next_attempt<=? ORDER BY next_attempt,id LIMIT 50`).bind(at).all<{id: string; alert: string}>()).results;
 }
 
-export async function retryTextPages(db: D1Database, env: Bindings, relay: TextRelay | null, state: State, pending: Awaited<ReturnType<typeof dueTextRetries>>, at: number) {
-  for (const {id, alert: alertId} of pending) {
+export async function retryTextPages(db: D1Database, env: Bindings, relay: TextRelay | null, state: State,
+  pending: Awaited<ReturnType<typeof dueTextRetries>>, at: number, isolated: (work: () => Promise<void>) => Promise<void>) {
+  for (const {id, alert: alertId} of pending) await isolated(async () => {
     const alert = state.alerts.find(alert => alert.id === alertId), run = alert?.onCall;
     const record = run?.records.find(record => 'sms:' + record.id === id);
     const page = alert && run && record ? {alert, run, record} : null;
@@ -82,7 +83,7 @@ export async function retryTextPages(db: D1Database, env: Bindings, relay: TextR
     if (!relay || !page || !message) {
       await db.prepare("UPDATE oc_page_deliveries SET status='failed',detail=?,updated_at=? WHERE id=? AND status='retry' AND attempts=1")
         .bind('Stopped before retry: rule or relay no longer available', at, id).run();
-      continue;
+      return;
     }
     const retry = {id, page, attempt: 2 as const}, guard = eligibility(env, 'sms', retry);
     const now = Date.now();
@@ -94,7 +95,7 @@ export async function retryTextPages(db: D1Database, env: Bindings, relay: TextR
       WHERE id=? AND status='retry' AND attempts=1 AND next_attempt<=?`).bind(now, id, now);
     const [claimed] = await db.batch([statement, cancel]);
     if (claimed.meta.changes === 1) await sendClaimedTextPage(db, env, relay, {...retry, statement, message});
-  }
+  });
 }
 
 export async function closeInterruptedTextPages(db: D1Database, at: number) {

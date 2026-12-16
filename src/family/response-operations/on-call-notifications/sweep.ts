@@ -21,6 +21,12 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
   await expirePageBudgets(db, at);
 
   const snapshot = await pagingSnapshot(db), state = snapshot.workspace;
+  // A lost settlement reply belongs to its own page. Later pages and retries still
+  // run through their own checks; the failure is raised once the pass is done.
+  const failures: unknown[] = [];
+  const isolated = async (work: () => Promise<void>) => {
+    try {await work();} catch (error) {failures.push(error);}
+  };
   if (due) {
     const before = JSON.stringify(state.alerts), revision = state.revision;
     const pages = advanceOnCall(state, snapshot.archive.schedules, at);
@@ -49,10 +55,11 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
         await Promise.all([...byAlert.values()].map(async attempts => {
           // Stable sorting retains saved rule order within a channel. A tied email goes first.
           attempts.sort((a, b) => a.page.record.dueAt.localeCompare(b.page.record.dueAt));
-          for (const attempt of attempts) await attempt.send();
+          for (const attempt of attempts) await isolated(attempt.send);
         }));
       }
     }
   }
-  await retryTextPages(db, env, relay, state, retries, at);
+  await retryTextPages(db, env, relay, state, retries, at, isolated);
+  if (failures.length) throw new AggregateError(failures, 'On-call page settlement failed');
 }

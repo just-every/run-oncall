@@ -34,6 +34,10 @@ function retryTime(value: string | null, now: number) {
   return Number.isFinite(at) && at <= 8.64e15 ? Math.max(at, now + 1000) : null;
 }
 
+/** The relay's own window, from invocation of the request. */
+export const relayWindow = 8000;
+
+/** `fetchPage` must bound the request by relayWindow from its own invocation. */
 export async function relayText(relay: TextRelay, text: string, attempt: number, fetchPage: typeof fetch): Promise<TextResult> {
   let response: Response;
   try {
@@ -42,7 +46,6 @@ export async function relayText(relay: TextRelay, text: string, attempt: number,
       headers: {'authorization': 'Bearer ' + relay.key, 'content-type': 'application/json'},
       body: JSON.stringify({text}),
       redirect: 'manual',
-      signal: AbortSignal.timeout(8000),
     });
   } catch {
     return {status: 'failed', detail: 'Text relay outcome unknown'};
