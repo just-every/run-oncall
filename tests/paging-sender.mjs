@@ -43,9 +43,9 @@ globalThis.fetch=async (input,init)=>{
  return Response.json({accepted:true,queued:true,textId:'text-00000000-0000-4000-8000-000000000001',to:'…1234'},{status:202});
 };`;
 
-const w = await localWorker({
+const openWorker = recipients => localWorker({
   AUTH_LOCAL: 'false', AUTH_ORIGIN: origin, OWNER_EMAIL: owner,
-  MAIL_PROVIDER: 'rer', MAIL_RECIPIENTS: 'owner', MAIL_API_KEY: key,
+  MAIL_PROVIDER: 'rer', MAIL_RECIPIENTS: recipients, MAIL_API_KEY: key,
   MAIL_FROM: 'Oncall <oncall@example.test>', MAIL_RELAY_URL: mailUrl, TEXT_RELAY_URL: textUrl,
 }, {clock: true, requestOrigin: origin, fetchSource, outboundLedger: true, workspaceSource: `
   class FixtureWorkspace extends WorkspaceControls {
@@ -56,7 +56,7 @@ const w = await localWorker({
     }
   }`});
 
-try {
+async function exercise(w, recipients) {
   let cookie;
   const request = (path, data, status = 200) => w.request(path, data, cookie, {origin, 'CF-Connecting-IP': '192.0.2.30'})
     .then(response => {
@@ -82,7 +82,7 @@ try {
   cookie = (await request('/auth/confirm', {token: confirm.searchParams.get('token')}, 303)).cookie;
   // Like a deploy whose owner never opened a mailed link: no click counts, and
   // the owner relay alone vouches for OWNER_EMAIL as an email page recipient.
-  w.sql("UPDATE oa_tokens SET revoked_at=1 WHERE kind='magic'");
+  if (recipients === 'owner') w.sql("UPDATE oa_tokens SET revoked_at=1 WHERE kind='magic'");
   const admin = (await read('/api/session')).member;
   const backup = await read('/api/members', {
     name: 'Backup responder', role: 'responder', password: 'synthetic-backup-responder-password',
@@ -97,7 +97,7 @@ try {
   };
   const rule = (id, destination, delayMinutes) => ({id, contact: destination.id, delayMinutes, urgency: 'high'});
   const saveRules = (member, revision, contacts, rules) => read('/api/members/' + member.id + '/notification-rules', {revision, contacts, rules});
-  await saveRules(admin, 0, [contact.email, contact.text, contact.legacy, contact.other],
+  const saved = await saveRules(admin, 0, [contact.email, contact.text, contact.legacy, contact.other],
     [rule('text-first', contact.legacy, 0), rule('email-first', contact.email, 0), rule('email-other', contact.other, 0)]);
   await saveRules(backup, 0, [contact.legacy, contact.backup], [rule('backup-text', contact.legacy, 0), rule('backup-email', contact.backup, 0)]);
   const service = 'checkout';
@@ -150,6 +150,40 @@ try {
     await assertCalls();
     return alert;
   };
+
+  // Owner-only mail would skip the second inbox before it could be claimed.
+  if (recipients === 'any') {
+    const path = '/api/members/' + admin.id + '/notification-rules';
+    const contacts = [contact.email, contact.other, contact.text];
+    const tiedRules = second => [rule('first', contact.email, 0), rule('second', second, 0), rule('sms', contact.text, 0)];
+    await read(path, {revision: saved.revision, contacts, rules: tiedRules(contact.email)}, 409);
+    assert.deepEqual(await read(path), saved, 'duplicate rejection preserves the complete set and revision');
+    await saveRules(admin, saved.revision, contacts, tiedRules(contact.other));
+
+    // The first response is still outstanding when the acknowledgement commits.
+    // Neither of the other tied claims may consume a request or an hourly unit.
+    const tied = await start('tied', 'hold');
+    const usage = () => w.sql("SELECT coalesce(sum(used),0) AS used FROM oc_page_budget")[0].used;
+    const before = usage(), pending = cron();
+    const deadline = Date.now() + 8000;
+    while (!(await calls()).length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+    await assertCalls('email');
+    await acknowledge(tied);
+    const claimed = await run(tied);
+    assert.equal(claimed.status, 'answered');
+    assert.deepEqual(claimed.records.map(r => r.dueAt), [claimed.startedAt, claimed.startedAt, claimed.startedAt]);
+    assert.deepEqual(claimed.pages.map(p => p.channel), ['email', 'email', 'sms']);
+    assert.ok(claimed.pages.every(p => p.status === 'sending'));
+    await read('/__release', {});
+    await pending;
+    await assertCalls('email');
+    const settled = await run(tied);
+    assert.deepEqual(settled.pages.map(p => [p.channel, p.status]).sort(),
+      [['email', 'sent'], ['email', 'skipped'], ['sms', 'failed']]);
+    assert.equal(usage(), before + 1);
+    assert.deepEqual(await w.outboundRequests(), []);
+    return;
+  }
 
   assert.deepEqual(await channels(), {email: 'owner', text: 'unverified'});
   const queued = await start('queued');
@@ -230,27 +264,15 @@ try {
   assert.deepEqual(stopped.pages.map(item => [item.channel, item.step, item.status, item.attempts]),
     [['email', 1, 'sent', 1], ['sms', 1, 'failed', 1]]);
 
-  // The first response is still outstanding when the acknowledgement commits.
-  // Neither of the other tied claims may consume a request or an hourly unit.
-  await saveRules(admin, 2, [contact.email, contact.text], [
-    rule('first', contact.email, 0), rule('second', contact.email, 0), rule('sms', contact.text, 0),
-  ]);
-  const tied = await start('tied', 'hold');
-  const usage = () => w.sql("SELECT coalesce(sum(used),0) AS used FROM oc_page_budget")[0].used;
-  const before = usage(), pending = cron();
-  const deadline = Date.now() + 8000;
-  while (!(await calls()).length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
-  await assertCalls('email');
-  await acknowledge(tied);
-  assert.ok((await run(tied)).pages.every(p => p.status === 'sending'));
-  await read('/__release', {});
-  await pending;
-  await assertCalls('email');
-  assert.deepEqual((await run(tied)).pages.map(p => p.status).sort(), ['failed', 'sent', 'skipped']);
-  assert.equal(usage(), before + 1);
   assert.deepEqual(await w.outboundRequests(), []);
-
-  console.log('PASS Oncall relay paging from intake and Cron, email first, masked acceptance, visible refusals, owner-only SMS, one scheduled retry, and acknowledgment');
-} finally {
-  await w.close();
 }
+
+for (const recipients of ['owner', 'any']) {
+  const w = await openWorker(recipients);
+  try {
+    await exercise(w, recipients);
+  } finally {
+    await w.close();
+  }
+}
+console.log('PASS Oncall relay paging from intake and Cron, email first, masked acceptance, visible refusals, owner-only SMS, one scheduled retry, and acknowledgment');
