@@ -1,3 +1,18 @@
+# 0.5.70 · 2026-12-16
+
+- Acknowledging an alert or its incident can stop queued email and text pages. Oncall checks again before sending and stops text retries when the escalation step ends.
+- Text messages get their full sending window after local checks. If Oncall loses confirmation that it recorded one result, it continues checking the other pages without repeating that send.
+- A notice already starting within about a tenth of a second of the acknowledgement may still send. This timing is approximate. A suspended sender can resume later.
+- A slow check can still delay later pages or cause a queued email to time out before sending. Check provider records before acting on an uncertain result.
+
+### Upgrade from 0.5.69
+
+Before updating signed v0.5.69, stop writes and senders in all regions and allow in-flight work to finish. Save a consistent copy of the code and closed stores. Keep the deployment identity, grants and settings. Apply migrations/core/0186_page_starts.sql with rer 0.2.233. It retires obsolete text retries and retains unresolved attempts.
+
+### Recovery
+
+Prefer a forward repair. Keep migration 0186, its ledger entry, grants, spend and unresolved outcomes. Never run the older Worker on upgraded data. To inspect the previous state, restore signed v0.5.69 with its matching frozen stores in isolation with delivery off. Preserve later work separately and reconcile changes and provider outcomes before resuming. Do not replay uncertain sends.
+
 # 0.5.69 · 2026-12-15
 
 - Bind reviewed Pingdom, Cloudflare and Sentry sources to individual adopted services through the signed agent tools. Read back each route and append member notification rules without turning on held destinations. The manager handles the provider side separately.

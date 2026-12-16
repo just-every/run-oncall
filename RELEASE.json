@@ -1,11 +1,13 @@
 {
-  "version": "0.5.69",
-  "date": "2026-12-15",
-  "publicReleaseNotes": "- Bind reviewed Pingdom, Cloudflare and Sentry sources to individual adopted services through the signed agent tools. Read back each route and append member notification rules without turning on held destinations. The manager handles the provider side separately.\n- An authorized Business agent can read, enable or pause a service-bound direct escalation. Imports remain paused.\n- To enable, supply the company’s ordered services, member assignments, strategy for every level and explicit texting choice. Texting off stops SMS rules for this policy. Allowing texting leaves existing member and sender limits in place.",
+  "version": "0.5.70",
+  "date": "2026-12-16",
+  "publicReleaseNotes": "- Acknowledging an alert or its incident can stop queued email and text pages. Oncall checks again before sending and stops text retries when the escalation step ends.\n- Text messages get their full sending window after local checks. If Oncall loses confirmation that it recorded one result, it continues checking the other pages without repeating that send.\n- A notice already starting within about a tenth of a second of the acknowledgement may still send. This timing is approximate. A suspended sender can resume later.\n- A slow check can still delay later pages or cause a queued email to time out before sending. Check provider records before acting on an uncertain result.",
   "contractChanges": {},
   "extensionPointChanges": [],
-  "migrations": [],
+  "migrations": [
+    "0186_page_starts.sql"
+  ],
   "breaking": false,
-  "agentUpdateInstructions": "Update from signed v0.5.68 with rer 0.2.233 on the existing deployment and stores. Keep a consistent backup. No new migration, setup field or permission scope. Use imports:write with integrations:read to review and endpoints:write to bind receivers. Read and add member notification rules under policies:read and policies:write. Use oncall.policies.read_direct with policies:read and oncall.policies.set_direct with policies:write and a current administrator sponsor. Use the current revision. Company policy governs execution. Use activation null to pause. Before the first agent activation, redeploy v0.5.68 with the same identity and stores if necessary. After an agent activation, pause the direct policy and repair forward. v0.5.68 cannot validate the retained texting choice or enforce it, even after pause.",
-  "previousVersion": "0.5.68"
+  "agentUpdateInstructions": "Before updating signed v0.5.69, stop writes and senders in all regions and allow in-flight work to finish. Save a consistent copy of the code and closed stores. Keep the deployment identity, grants and settings. Apply migrations/core/0186_page_starts.sql with rer 0.2.233. It retires obsolete text retries and retains unresolved attempts. Prefer a forward repair. Keep migration 0186, its ledger entry, grants, spend and unresolved outcomes. Never run the older Worker on upgraded data. To inspect the previous state, restore signed v0.5.69 with its matching frozen stores in isolation with delivery off. Preserve later work separately and reconcile changes and provider outcomes before resuming. Do not replay uncertain sends.",
+  "previousVersion": "0.5.69"
 }
