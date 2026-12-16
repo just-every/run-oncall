@@ -206,7 +206,11 @@ function privacyTool(env: Bindings): ToolDefinition {
       const classes = await erasureClasses(env, access.state, kind, id, admission)
       const custody = [await erasureReceipt(env, ctx, args, classes)]
       const result = await eraseSubject({ secret: env.SESSION_SECRET, db: env.DB, state: access.state, actor, guard: admission, input, kind, id, importContext, custody })
-      const resource = uri('erasures', await subjectErasureIdentity(kind,id))
+      // The call's later persistence is audited too. Link it to the value-free erasure identity,
+      // never to the erased id the erasure batch has just forgotten.
+      const erased = await subjectErasureIdentity(kind,id)
+      auditIdentity(env.DB, { subject: { kind: 'erasure', id: erased } })
+      const resource = uri('erasures', erased)
       ctx.emit('privacy.erased', resource, { kind, state: result.state })
       return { result, resources: [{ uri: resource, name: `Erased ${kind}` }] }
     }),

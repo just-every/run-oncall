@@ -1,3 +1,4 @@
+import {retireKeys} from './revoke'
 import {sealCredential,sourceCustody} from '../changes/credentials';
 import {runtimeBindings} from '../auth.server';
 import { requireNewSubjectIdentity } from '../subject-erasure-identity.ts'
@@ -45,7 +46,7 @@ export function installIntakeManagement(api:any,deps:Dependencies) {
     source.active=false;source.revision++;source.updatedAt=new Date().toISOString();
     state.audit.push({id:crypto.randomUUID(),at:source.updatedAt,actor:c.get('actor').id,kind:'intake-source-revoked',text:`Revoked integration ${source.id}; revision ${source.revision}`});
     auditIdentity(c.env.DB,{source:{kind:'intake-source',id:source.id},subject:{kind:'intake-source',id:source.id}});
-    const token=crypto.randomUUID(),result=await c.env.DB.batch([...workspaceWrite(c.env.DB,state,state.revision,deps.guard(c),token),c.env.DB.prepare('DELETE FROM oc_intake_credentials WHERE source=? AND EXISTS(SELECT 1 FROM workspace_control WHERE write_token=?)').bind(source.id,token),c.env.DB.prepare('DELETE FROM oc_incumbent_credentials WHERE source=? AND EXISTS(SELECT 1 FROM workspace_control WHERE write_token=?)').bind(source.id,token)]);
+    const token=crypto.randomUUID(),result=await c.env.DB.batch([...workspaceWrite(c.env.DB,state,state.revision,deps.guard(c),token),...retireKeys(c.env.DB,source.id,token)]);
     if(result[0].meta.changes!==1)fail('Workspace or authority changed; reload',409);
     return c.json(source);
   });

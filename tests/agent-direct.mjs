@@ -73,9 +73,16 @@ export async function agentDirect({tool,origin,responder,agentId,observe,outboun
    const service=initial.services[i],integration='PI'+i,key=randomBytes(32).toString('hex')
    const args={...reviewed,service,integration,provider}
    const review=()=>read('integrations.review_receiver',args)
-   const pending=await review()
+   let pending=await review()
    assert.equal(pending.revision,0)
-   const command={...args,revision:0,activate:true,credential:i===1?{sha256:digest(key)}:await credential(pending.preparation,key)}
+   if(i===2){
+     const stage=saved(await write('integrations.bind_receiver',{...args,revision:0,activate:false}))
+     assert.equal(stage.active,false)
+     pending=await review()
+     assert.equal(pending.staged,true)
+     assert.deepEqual(pending.route,stage.route)
+   }
+   const command={...args,revision:pending.revision,activate:true,credential:i===1?{sha256:digest(key)}:await credential(pending.preparation,key)}
    const bind=(overrides={},auth={},nonce)=>write('integrations.bind_receiver',{...command,...overrides},auth,nonce)
    const stable=await observe()
    if (!i) {
@@ -143,7 +150,7 @@ export async function agentDirect({tool,origin,responder,agentId,observe,outboun
  }
  const snapshot=await observe()
  assert.deepEqual(snapshot.audit.filter(a=>a.agent===agentId).map(a=>a.kind).sort(),
-   ['direct-escalation','notification-rules',...providers.map(()=> 'routing-key')])
+   ['direct-escalation','notification-rules','routing-key',...providers.map(()=> 'routing-key')])
  assert.equal(snapshot.runs.length,5)
  for (const run of snapshot.runs) {
    assert.equal(run.records[0].state,'stopped')
@@ -168,6 +175,14 @@ export async function agentDirect({tool,origin,responder,agentId,observe,outboun
  const removed=saved(await write('policies.undo_notifications',{member,revision:quiet.revision,addition:quiet.addition.id}))
  assert.deepEqual(removed.rules,stored.rules)
  assert.equal(removed.recalled,false)
+ const target=targets[2].receiver.revoke
+ const grants=async()=>(await read('integrations.read_receiver_access',target)).effectiveGrants
+ assert.deepEqual(await grants(),[target.id])
+ denied(await write('integrations.revoke_receiver',target,responder))
+ const retired=saved(await write('integrations.revoke_receiver',target))
+ assert.equal(retired.active,false)
+ assert.deepEqual(await grants(),[])
+ denied(await write('integrations.revoke_receiver',target))
  assert.deepEqual(await outbound(),before)
  console.log('PASS signed MCP only, five Pingdom/Cloudflare/Sentry receiver rules and routed alerts, notifications, assignments, both texting decisions, role/scope denials, audit, repeat, pause, zero outbound')
  return {...command,revision:final.revision}

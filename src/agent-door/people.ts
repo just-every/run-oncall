@@ -25,6 +25,10 @@ export function claimedOncallOwner(env: Bindings): Promise<ClaimedOncallOwner | 
 }
 
 const roles = new Set(['admin', 'responder', 'viewer', 'stakeholder'])
+/** The Business subject a bearer resolved through. Symbol keys travel with the
+ * request's person copies but never into JSON, audit or saved approvals. */
+export const businessSubject = Symbol('oncall.business-subject')
+const resolvedBy = (person: Person | null, sub: string) => person && Object.assign(person, { [businessSubject]: sub })
 function asPerson(id: string, data: string, email: string): Person | null {
   const member = JSON.parse(data) as Member
   if (member.id !== id || member.active !== true || member.erased || member.machine || !roles.has(member.role)) return null
@@ -89,7 +93,7 @@ export function oncallPeople(env: Bindings): PeopleAdapter {
       if (!settings) return null
       if (settings.owner_id === sub) {
         const owner = await claimedOncallOwner(env)
-        return owner ? person(owner.id) : null
+        return owner ? resolvedBy(await person(owner.id), sub) : null
       }
       const row = await env.DB.prepare(`SELECT operator_id FROM bs_team
         WHERE business_id=? AND state<>'conflict' AND operator_id IS NOT NULL`)
@@ -97,7 +101,7 @@ export function oncallPeople(env: Bindings): PeopleAdapter {
       if (!row) return null
       const current = await person(row.operator_id)
       const unique = await env.DB.prepare("SELECT COUNT(*) AS n FROM bs_team WHERE operator_id=? AND state<>'conflict' AND business_id IS NOT NULL").bind(row.operator_id).first<{ n: number }>()
-      return current && unique?.n === 1 ? current : null
+      return current && unique?.n === 1 ? resolvedBy(current, sub) : null
     },
     async session(request) {
       const digest = await sessionCookieDigest(env.DB, request)

@@ -467,6 +467,18 @@
       ]
     },
     {
+      "name": "oncall.integrations.read_receiver_access",
+      "scope": "integrations:read",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "OC-038",
+        "OC-053"
+      ]
+    },
+    {
       "name": "oncall.integrations.review_receiver",
       "scope": "integrations:read",
       "readOnly": true,
@@ -477,6 +489,87 @@
         "OC-038",
         "OC-053"
       ]
+    },
+    {
+      "name": "oncall.integrations.revoke_receiver",
+      "scope": "endpoints:write",
+      "readOnly": false,
+      "classes": [
+        "access"
+      ],
+      "clauses": [
+        "OC-038",
+        "OC-053"
+      ],
+      "widens": false,
+      "narrowing": {
+        "effect": "revoke",
+        "target": [
+          "id",
+          "plan_id",
+          "fingerprint_id",
+          "integration_id",
+          "service_id",
+          "provider_id",
+          "revision_id"
+        ]
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "plan_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "fingerprint_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "integration_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "service_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "provider_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "enum": [
+              "pingdom",
+              "cloudflare",
+              "sentry"
+            ]
+          },
+          "revision_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[1-9][0-9]*$"
+          }
+        },
+        "required": [
+          "id",
+          "plan_id",
+          "fingerprint_id",
+          "integration_id",
+          "service_id",
+          "provider_id",
+          "revision_id"
+        ],
+        "additionalProperties": false
+      }
     },
     {
       "name": "oncall.notes.add",
@@ -918,6 +1011,44 @@
           "kind": "client"
         },
         "pointer": "/data/effectiveGrants"
+      }
+    },
+    {
+      "tool": "oncall.integrations.revoke_receiver",
+      "step": "revoke-receiver",
+      "witness": {
+        "tool": "oncall.integrations.read_receiver_access",
+        "args": {
+          "id": {
+            "$from": "bind-receiver",
+            "pointer": "/revoke/id"
+          },
+          "plan_id": {
+            "$from": "bind-receiver",
+            "pointer": "/revoke/plan_id"
+          },
+          "fingerprint_id": {
+            "$from": "bind-receiver",
+            "pointer": "/revoke/fingerprint_id"
+          },
+          "integration_id": {
+            "$from": "bind-receiver",
+            "pointer": "/revoke/integration_id"
+          },
+          "service_id": {
+            "$from": "bind-receiver",
+            "pointer": "/revoke/service_id"
+          },
+          "provider_id": {
+            "$from": "bind-receiver",
+            "pointer": "/revoke/provider_id"
+          },
+          "revision_id": {
+            "$from": "bind-receiver",
+            "pointer": "/revoke/revision_id"
+          }
+        },
+        "pointer": "/effectiveGrants"
       }
     }
   ],
@@ -2368,6 +2499,94 @@
           "class": "live"
         }
       ]
+    },
+    {
+      "id": "read-receiver-access",
+      "tool": "oncall.integrations.read_receiver_access",
+      "args": {
+        "id": {
+          "$from": "bind-receiver",
+          "pointer": "/revoke/id"
+        },
+        "plan_id": {
+          "$from": "bind-receiver",
+          "pointer": "/revoke/plan_id"
+        },
+        "fingerprint_id": {
+          "$from": "bind-receiver",
+          "pointer": "/revoke/fingerprint_id"
+        },
+        "integration_id": {
+          "$from": "bind-receiver",
+          "pointer": "/revoke/integration_id"
+        },
+        "service_id": {
+          "$from": "bind-receiver",
+          "pointer": "/revoke/service_id"
+        },
+        "provider_id": {
+          "$from": "bind-receiver",
+          "pointer": "/revoke/provider_id"
+        },
+        "revision_id": {
+          "$from": "bind-receiver",
+          "pointer": "/revoke/revision_id"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
+        }
+      ]
+    },
+    {
+      "id": "revoke-receiver",
+      "tool": "oncall.integrations.revoke_receiver",
+      "args": {
+        "id": {
+          "$from": "bind-receiver",
+          "pointer": "/revoke/id"
+        },
+        "plan_id": {
+          "$from": "bind-receiver",
+          "pointer": "/revoke/plan_id"
+        },
+        "fingerprint_id": {
+          "$from": "bind-receiver",
+          "pointer": "/revoke/fingerprint_id"
+        },
+        "integration_id": {
+          "$from": "bind-receiver",
+          "pointer": "/revoke/integration_id"
+        },
+        "service_id": {
+          "$from": "bind-receiver",
+          "pointer": "/revoke/service_id"
+        },
+        "provider_id": {
+          "$from": "bind-receiver",
+          "pointer": "/revoke/provider_id"
+        },
+        "revision_id": {
+          "$from": "bind-receiver",
+          "pointer": "/revoke/revision_id"
+        }
+      },
+      "expect": [
+        {
+          "class": "access",
+          "facts": {
+            "direction": "narrows"
+          }
+        }
+      ],
+      "target": {
+        "kind": "intake",
+        "id": {
+          "$from": "bind-receiver",
+          "pointer": "/revoke/id"
+        }
+      }
     },
     {
       "id": "read-rules",

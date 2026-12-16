@@ -6,6 +6,7 @@ import { nativeId } from '../move-in/pagerduty-coverage'
 import { ToolRefusal } from '../modules/agent-door/index'
 import { importEnabled } from './import-effects'
 import type { NativeAccess } from './native'
+import { receiverSponsor } from './receiver-sponsor'
 
 export type Receiver = {
   planId:string; reviewedFingerprint:string; integration:string; service:string
@@ -21,6 +22,7 @@ export async function receiverSource(env:Bindings, access:NativeAccess, request:
   guard.sql+=' AND '+importEnabled+' AND '+completedAccount+' AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?)'
   guard.values.push(planId,reader.access.installationId,reviewedFingerprint,member.id,state.revision)
   if (!await env.DB.prepare('SELECT 1 WHERE '+guard.sql).bind(...guard.values).first()) throw new ToolRefusal('revision_conflict')
+  const sponsor=await receiverSponsor(env,access)
   const saved=await reviewedAccountSnapshot(reader,planId)
   if (saved.plan.fingerprint!==reviewedFingerprint ||
       !state.audit.some(a=>a.kind==='pagerduty-account-adopted' && a.id==='pd-account:'+saved.bundleSha256))
@@ -39,8 +41,11 @@ export async function receiverSource(env:Bindings, access:NativeAccess, request:
   const marker='pd-receiver:'+id
   const source=state.intakeSources?.find(s=>s.id===id)
   const origin=state.audit.find(a=>a.id===marker && a.kind==='routing-key')
-  if (source && (!origin || source.provider!==provider || source.service!==service || !source.routing) ||
+  if (source && (!origin || !origin.text.includes(' from '+reviewedFingerprint+' to ') || source.provider!==provider || source.service!==service || !source.routing) ||
       !source && origin) throw new ToolRefusal('revision_conflict')
-  const binding=JSON.stringify([principal.agent.id,member.id,planId,reviewedFingerprint,integration,service,provider])
-  return {id,marker,binding,source}
+  const binding=JSON.stringify([principal.agent.id,member.id,planId,reviewedFingerprint,integration,service,provider,sponsor.installation,sponsor.subject])
+  const stageKey=await changeHash(JSON.stringify([planId,reviewedFingerprint,integration,service,provider]))
+  const staged=!!source && !source.active && source.revision===1 && !!await env.DB.prepare(
+    'SELECT 1 FROM oc_receiver_stages WHERE source=? AND binding=?').bind(id,stageKey).first()
+  return {id,marker,binding,source,staged,stageKey}
 }

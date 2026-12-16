@@ -221,7 +221,9 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 | --- | --- | --- | --- |
 | `oncall.integrations.bind_receiver` | `endpoints:write` | `access`, `live` | `access`: `tests/agent-door.mjs` (`bind-receiver`); `live`: `tests/agent-door.mjs` (`bind-receiver`) |
 | `oncall.integrations.read` | `integrations:read` | `standard` | `standard`: `tests/agent-door.mjs` (`integrations`) |
+| `oncall.integrations.read_receiver_access` | `integrations:read` | `standard` | `standard`: `tests/agent-door.mjs` (`read-receiver-access`) |
 | `oncall.integrations.review_receiver` | `integrations:read` | `standard` | `standard`: `tests/agent-door.mjs` (`review-receiver`) |
+| `oncall.integrations.revoke_receiver` | `endpoints:write` | `access` | `access`: `tests/agent-door.mjs` (`revoke-receiver`) |
 
 ### Notes
 

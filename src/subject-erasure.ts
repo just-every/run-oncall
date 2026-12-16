@@ -17,6 +17,7 @@ import { commitSubjectErasure } from './changes/erasure'
 import { subjectErasureIdentity } from './subject-erasure-identity.ts'
 import { authority, fail, validateArchive, type Member, type State } from './family/response-operations/domain'
 import { handoffSnapshot } from './handoff-store'
+import { isReceiver, receiverMarker } from './intake/receiver-stage.ts'
 
 type Dependencies={body:(c:any)=>Promise<any>;state:(c:any,admin?:boolean)=>Promise<State>;guard:(c:any)=>{sql:string;values:(string|number|null)[]}}
 export type SubjectErasureInput={confirmation:string;workspaceRevision:number;identitiesReviewed?:boolean;importedPeople?:string[]}
@@ -49,6 +50,8 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
   const outstanding:{destination:string;state:string;reason:string}[]=[]
   const changedIncidents=new Set<string>()
   let imported:Awaited<ReturnType<typeof prepareNativeImportCustodyErasure>>|undefined
+  // A reviewed receiver's agent calls carry its id; retire them with the source.
+  let receiver:string|undefined
   const remember=(table:string)=>{if(!tables.includes(table))tables.push(table)}
   const remove=(key:keyof State,table:string,predicate:(row:any)=>boolean)=>{
    const rows=state[key] as any[]|undefined
@@ -300,9 +303,10 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
    const source=kind==='intake'?state.intakeSources?.find(r=>r.id===id):state.changeSources?.find(r=>r.id===id)
    if(!source)fail('Unknown integration',404)
    if(kind==='intake'&&id.startsWith('native:'))fail('Erase the native integration key to remove every retained scope and its credentials',409)
-   const auditPatterns=kind==='change'?[`change source ${id} on `,`change source ${id}; revision `]:[`integration ${id}; revision `,`integration ${id}; owner `,`key ${id}; revision `,`routed key ${id} rule version `,`publish for ${id}: base `,`key ${source.name} throttled `]
+   const auditPatterns=kind==='change'?[`change source ${id} on `,`change source ${id}; revision `]:[`integration ${id}; revision `,`integration ${id}; owner `,`key ${id}; revision `,`routed key ${id} rule version `,`publish for ${id}: base `,`key ${source.name} throttled `,`receiver ${id} and `,`integration ${id} at revision `]
+   if(kind==='intake'&&isReceiver(state,id))receiver=id
    const auditKinds=kind==='change'?['change-source','change-source-revoked']:['intake-source','intake-source-revoked','routing-key','routing-published','routing-publish-refused','intake-rejected','intake-throttled','incumbent-key-supplied','incumbent-key-rotated','incumbent-key-activated']
-   remove('audit','oc_audit',r=>auditKinds.includes(r.kind)&&auditPatterns.some(pattern=>r.text.includes(pattern)))
+   remove('audit','oc_audit',r=>r.id===receiverMarker(id)||auditKinds.includes(r.kind)&&auditPatterns.some(pattern=>r.text.includes(pattern)))
    if(kind==='intake'){
     const roots=(await db.prepare("SELECT id,revision,data FROM move_in_objects WHERE kind='integration' AND json_extract(data,'$.intakeSource')=?").bind(id).all<{id:string;revision:string;data:string}>()).results
     if(roots.length>1)fail('Conflicting imported integration bindings; nothing was erased. Resolve the retained import custody first.',409)
@@ -318,7 +322,7 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
     remove('intakeSources','oc_intake_sources',r=>r.id===id)
     remove('keyAllowances','oc_key_allowances',r=>r.id==='intake:'+id)
     eraseCredential('sources','id',['intake:'+id])
-    for(const table of ['oc_intake_credentials','oc_incumbent_credentials'])eraseCredential(table,'source',[id])
+    for(const table of ['oc_intake_credentials','oc_incumbent_credentials','oc_receiver_stages','oc_receiver_results'])eraseCredential(table,'source',[id])
     eraseCredential('oc_key_rate_usage','key_id',['intake:'+id]);eraseCredential('oc_key_rate_notified','key_id',['intake:'+id])
    }
   } else {
@@ -341,6 +345,6 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
   // paired with a newer native journal on either restore door.
   await fence(kind,id)
   auditKind(db,kind+'.erase');auditIdentity(db,{subject:{kind,id}})
-  const receipt=await commitSubjectErasure(db,state,guard,{tables,identities,statements,updated,inserted,execute:imported?.execute,agentValues:kind==='member'?[...identities,...agentNames]:undefined,agentMembers:kind==='member'?[id]:undefined},secret)
+  const receipt=await commitSubjectErasure(db,state,guard,{tables,identities,statements,updated,inserted,execute:imported?.execute,agentValues:kind==='member'?[...identities,...agentNames]:receiver?[receiver]:undefined,agentMembers:kind==='member'?[id]:undefined},secret)
   return {...receipt,...(kind==='member'?{outstanding}:{} ),...(imported?{importCustody:imported.counts()}:{})}
 }

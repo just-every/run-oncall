@@ -8,6 +8,7 @@ import { exact, routingRules } from './definition.ts';
 import { evaluateRouting } from './engine.ts';
 import { previewRouting } from './preview.ts';
 import { routingSave, routingSource, type RoutingDependencies } from './management.ts';
+import { refusePendingReceiver } from '../intake/receiver-stage.ts';
 
 export function installRoutingOperations(api:any,deps:RoutingDependencies) {
   api.post('/api/routing/keys/:id/publish',async(c:any)=>{
@@ -24,10 +25,11 @@ export function installRoutingOperations(api:any,deps:RoutingDependencies) {
       fail('Routing base version is stale; reload and replay before publishing',409);
     }
     if(source.routing.versions.length>=10000)fail('Routing version capacity reached; export before extending capacity',429);
+    const guard=await refusePendingReceiver(c.env.DB,deps.guard(c),source.id);
     const version={version:current.version+1,...routingRules(source.routing.scope,input.rules,input.catchAll),publishedBy:actor.id,publishedAt:at};
     source.routing.versions.push(version);source.revision++;source.updatedAt=at;
     state.audit.push({id:crypto.randomUUID(),at,actor:actor.id,kind:'routing-published',text:`Published routed key ${source.id} rule version ${version.version} from base ${current.version}`});
-    await routingSave(c,deps,state);return c.json(version,201);
+    await routingSave(c,deps,state,guard);return c.json(version,201);
   });
   api.post('/api/routing/keys/:id/preview',async(c:any)=>{
     const input=await deps.body(c),state=await deps.state(c,true),actor=c.get('actor');authority(state,actor,true);
