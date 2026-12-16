@@ -241,6 +241,7 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 | `oncall.policies.remove_paused` | `policies:write` | `destructive` | `destructive`: `tests/agent-door.mjs` (`paused-policy-put-back`) |
 | `oncall.policies.replace_paused_target` | `policies:write` | `standard` | `standard`: `tests/agent-door.mjs` (`paused-policy-replace`) |
 | `oncall.policies.set_direct` | `policies:write` | `standard`, `sensitive`, `live` | `standard`: `tests/agent-door.mjs` (`direct-enable`, `direct-pause`); `sensitive`: `tests/agent-door.mjs` (`direct-enable`, `direct-pause`); `live`: `tests/agent-door.mjs` (`direct-enable`, `direct-pause`) |
+| `oncall.policies.undo_notifications` | `policies:write` | `standard`, `sensitive`, `live` | `standard`: `tests/agent-door.mjs` (`undo-notification-addition`); `sensitive`: `tests/agent-door.mjs` (`undo-notification-addition`); `live`: `tests/agent-door.mjs` (`undo-notification-addition`) |
 
 ### Privacy
 
@@ -353,3 +354,11 @@ Native erasure computes destructive for one erased subject. It also computes acc
 Native erasure receipts contain only installation and workspace, approval, sponsor, agent, client and consent bindings, revision, argument and target digests, and the witnessed class facts. These facts commit with the erasure and contain no erased content or cached result. An exact completed retry uses those facts after current authority and company policy are checked; Base alone returns the original approval outcome. A member erasure that redacts its own saved approval instead returns Base's `subject_erased` tombstone: deletion commits once and the class facts survive locally, but class-aware completed replay of that approval is not supported. Older receipts upgraded without witnessed class facts refuse with `erasure_classification_unavailable`, without repeating deletion or fabricating historical facts. Receipts never export; another native subject erasure clears the previous receipts, and workspace changes invalidate their revision binding. Missing scopes, revoked consent, Pause and sponsor demotion still refuse. External deletion is not claimed and standby remains not reconciled.
 
 Team replay receipts (`oc_agent_team_receipts`) contain only binding IDs, revisions and digests, including the IDs whose manager authority increased. They hold no team names, argument bodies or cached results. They remain installation-bound, never enter portable exports, and native subject erasure inventories and clears them in its transaction.
+
+### Stage member rules and undo an addition
+
+Discover the boolean `rules[].enabled` and the `policies.undo_notifications` tool before staging. Read the member's current revision. Ask `policies.read_notifications` with that member and a `preview` containing the proposed revision, texting decision, contacts and rules. Resolve any reported collisions. Email comparison ignores case, and all SMS contacts select the same owner relay. A different delay or urgency is a different effect. Only the member can explicitly enable a held destination.
+
+Call `policies.add_notifications` once with `enabled: false` on **every** new rule. Omission enables a new rule. A top-level flag is invalid. Stop on refusal or missing support. Read the member back and confirm every held ID and the addition receipt before proceeding. A review does not suspend an enabled rule.
+
+To undo, read again with the original agent and sponsor. Match the addition ID, member, rule IDs and current revision. Inspect `outstanding` for pending, sending, retry and unknown outcomes. Use `policies.undo_notifications` with the member, current revision and addition ID. An edited or reused addition cannot be removed this way. A shared contact survives. Read again after a lost result or replay. Undo removes saved settings only. Already selected work may still run, and uncertain outcomes must be reconciled without sending again.

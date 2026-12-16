@@ -1,3 +1,18 @@
+# 0.5.71 · 2026-12-16
+
+- Agents can add a set of notification rules with each rule switched off. Approvers see the member, destinations and which rules will be on. Reviewers can undo an unchanged addition without removing earlier rules.
+- If a reply is lost, repeat the same request with the same key to recover the result. If the reply was lost during approval, the recovered review may lack Undo. Check the saved rules before making another change.
+- After a restore, editing labels leaves rules off. Only the member can explicitly turn their own rules back on. An administrator cannot do this for another member.
+- This update adds 0187_notification_additions.sql after 0186_page_starts.sql from v0.5.70.
+
+### Upgrade from 0.5.70
+
+Before updating v0.5.70, stop writes and senders in all regions, let active work finish and save the code with a consistent copy of the closed stores. Keep the deployment identity, settings and grants. Apply migrations/core/0187_notification_additions.sql after 0186_page_starts.sql with rer 0.2.233. Existing rules keep their settings. Addition and recovery receipts stay local to the installation.
+
+### Recovery
+
+Prefer a forward repair. Keep 0187, its migration history and all later work, including grants, receipts, spend and uncertain deliveries. Never run older code on upgraded data. For inspection, restore v0.5.70 with its matching frozen stores in isolation with delivery off. Reconcile later changes and provider outcomes before resuming. Do not replay uncertain sends.
+
 # 0.5.70 · 2026-12-16
 
 - Acknowledging an alert or its incident can stop queued email and text pages. Oncall checks again before sending and stops text retries when the escalation step ends.

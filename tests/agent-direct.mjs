@@ -111,7 +111,12 @@ export async function agentDirect({tool,origin,responder,agentId,observe,outboun
  assert.deepEqual(await observe(),idle)
  const stored=saved(await add())
  assert.deepEqual(stored.rules,rule.rules)
- assert.deepEqual(await rules(),stored)
+ const {addition,...contents}=stored
+ const {additions,outstanding,...readback}=await rules()
+ assert.deepEqual(readback,contents)
+ assert.deepEqual(additions,[addition])
+ denied(await add({revision:stored.revision,enabled:false}))
+ denied(await add({revision:stored.revision,contacts:[],rules:[{...rule.rules[0],id:'duplicate'}]}))
  denied(await add())
  assert.deepEqual(await policy(),initial)
  const activation={services:initial.services,levels:initial.levels.map(l=>({members:l.members,strategy:'assign_to_everyone'})),texting:false}
@@ -158,6 +163,11 @@ export async function agentDirect({tool,origin,responder,agentId,observe,outboun
  await inspect('allowed')
  const final=saved(await change({...pause,revision:on.revision}))
  assert.equal(final.active,false)
+ const quiet=saved(await add({revision:stored.revision,contacts:[],rules:[{...rule.rules[0],id:'quiet',delayMinutes:1,enabled:false}]}))
+ assert.equal(quiet.rules.at(-1).enabled,false)
+ const removed=saved(await write('policies.undo_notifications',{member,revision:quiet.revision,addition:quiet.addition.id}))
+ assert.deepEqual(removed.rules,stored.rules)
+ assert.equal(removed.recalled,false)
  assert.deepEqual(await outbound(),before)
  console.log('PASS signed MCP only, five Pingdom/Cloudflare/Sentry receiver rules and routed alerts, notifications, assignments, both texting decisions, role/scope denials, audit, repeat, pause, zero outbound')
  return {...command,revision:final.revision}

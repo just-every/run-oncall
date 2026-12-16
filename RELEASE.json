@@ -1,13 +1,13 @@
 {
-  "version": "0.5.70",
+  "version": "0.5.71",
   "date": "2026-12-16",
-  "publicReleaseNotes": "- Acknowledging an alert or its incident can stop queued email and text pages. Oncall checks again before sending and stops text retries when the escalation step ends.\n- Text messages get their full sending window after local checks. If Oncall loses confirmation that it recorded one result, it continues checking the other pages without repeating that send.\n- A notice already starting within about a tenth of a second of the acknowledgement may still send. This timing is approximate. A suspended sender can resume later.\n- A slow check can still delay later pages or cause a queued email to time out before sending. Check provider records before acting on an uncertain result.",
+  "publicReleaseNotes": "- Agents can add a set of notification rules with each rule switched off. Approvers see the member, destinations and which rules will be on. Reviewers can undo an unchanged addition without removing earlier rules.\n- If a reply is lost, repeat the same request with the same key to recover the result. If the reply was lost during approval, the recovered review may lack Undo. Check the saved rules before making another change.\n- After a restore, editing labels leaves rules off. Only the member can explicitly turn their own rules back on. An administrator cannot do this for another member.\n- This update adds 0187_notification_additions.sql after 0186_page_starts.sql from v0.5.70.",
   "contractChanges": {},
   "extensionPointChanges": [],
   "migrations": [
-    "0186_page_starts.sql"
+    "0187_notification_additions.sql"
   ],
   "breaking": false,
-  "agentUpdateInstructions": "Before updating signed v0.5.69, stop writes and senders in all regions and allow in-flight work to finish. Save a consistent copy of the code and closed stores. Keep the deployment identity, grants and settings. Apply migrations/core/0186_page_starts.sql with rer 0.2.233. It retires obsolete text retries and retains unresolved attempts. Prefer a forward repair. Keep migration 0186, its ledger entry, grants, spend and unresolved outcomes. Never run the older Worker on upgraded data. To inspect the previous state, restore signed v0.5.69 with its matching frozen stores in isolation with delivery off. Preserve later work separately and reconcile changes and provider outcomes before resuming. Do not replay uncertain sends.",
-  "previousVersion": "0.5.69"
+  "agentUpdateInstructions": "Before updating v0.5.70, stop writes and senders in all regions, let active work finish and save the code with a consistent copy of the closed stores. Keep the deployment identity, settings and grants. Apply migrations/core/0187_notification_additions.sql after 0186_page_starts.sql with rer 0.2.233. Existing rules keep their settings. Addition and recovery receipts stay local to the installation. Prefer a forward repair. Keep 0187, its migration history and all later work, including grants, receipts, spend and uncertain deliveries. Never run older code on upgraded data. For inspection, restore v0.5.70 with its matching frozen stores in isolation with delivery off. Reconcile later changes and provider outcomes before resuming. Do not replay uncertain sends.",
+  "previousVersion": "0.5.70"
 }

@@ -78,8 +78,10 @@ export interface ToolDefinition {
   run(args: Record<string, unknown>, ctx: ToolContext): Promise<{ result: unknown; resources?: Array<{ uri: string; name: string }>; undo?: unknown }>
   /** Read the public result from a native witness committed in the same D1 transaction as the mutation.
    * The context carries the retained operation ID. Return null when the witness is absent.
-   * Recovery is read-only and does not reconstruct resources or Undo data. */
+   * Recovery is read-only and does not reconstruct resources; Undo data only through committedUndo. */
   committedResult?(args: Record<string, unknown>, ctx: ToolContext): Promise<unknown | null>
+  /** Undo data for a review reopened by recovery, derived from the committed result. */
+  committedUndo?(result: unknown): unknown
   revisionType?: 'integer' | 'number' | 'string'
   revision?(args: Record<string, unknown>, ctx: ToolContext): Promise<string | number | null>
   summary?(args: Record<string, unknown>, ctx: ToolContext): ApprovalSummary | Promise<ApprovalSummary>
@@ -87,6 +89,8 @@ export interface ToolDefinition {
   /** Resolve persisted native queue identity, bound to its originating admission. */
   continuationItem?(args: Record<string, unknown>, ctx: ToolContext): { id: string; operationId: string } | null | Promise<{ id: string; operationId: string } | null>
   undo?(saved: unknown, ctx: UndoContext): Promise<void>
+  /** Whether this person's Undo can still succeed now. Omitted means always offered. */
+  undoAvailable?(saved: unknown, person: { id: string }): Promise<boolean>
   authority?: 'none' | ((args: Record<string, unknown>, ctx: ToolContext) => Promise<{ subject: string; widens: boolean } | null>)
   effect?: { kind: 'record'; justification: string }
   proof?: 'native'; proofKind?: string

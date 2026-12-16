@@ -594,6 +594,20 @@
       ]
     },
     {
+      "name": "oncall.policies.undo_notifications",
+      "scope": "policies:write",
+      "readOnly": false,
+      "classes": [
+        "standard",
+        "sensitive",
+        "live"
+      ],
+      "clauses": [
+        "OC-027",
+        "OC-038"
+      ]
+    },
+    {
       "name": "oncall.privacy.erase",
       "scope": "privacy:write",
       "readOnly": false,
@@ -3654,6 +3668,35 @@
       "expect": [
         {
           "class": "destructive"
+        }
+      ]
+    },
+    {
+      "id": "undo-notification-addition",
+      "tool": "oncall.policies.undo_notifications",
+      "args": {
+        "member": {
+          "$from": "direct-read",
+          "pointer": "/levels/0/members/0"
+        },
+        "revision": {
+          "$from": "add-rules",
+          "pointer": "/revision"
+        },
+        "addition": {
+          "$from": "add-rules",
+          "pointer": "/addition/id"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
+        },
+        {
+          "class": "sensitive"
+        },
+        {
+          "class": "live"
         }
       ]
     }

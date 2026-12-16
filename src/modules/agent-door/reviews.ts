@@ -21,11 +21,13 @@ export async function openReview(rt: Runtime, tool: string, principal: Principal
   return { id }
 }
 const reviewsPath = '/agents/api/reviews', reviewWindow = 200
-export function reviewView(rt: Runtime, row: ReviewRecord) {
+export async function reviewView(rt: Runtime, row: ReviewRecord, person: { id: string }) {
   const saved: SavedReview = JSON.parse(row.saved)
   if ((saved as any).tombstone) return { id: row.id, state: row.state, ...(saved as any) }
+  const tool = rt.tools.find(tool => tool.name === saved.tool)
+  const available = saved.undo !== undefined && !!tool?.undo && row.state !== 'undone' && (!tool.undoAvailable || await tool.undoAvailable(saved.undo, person))
   return { id: row.id, decision_id: saved.decision_id, state: row.state, tool: saved.tool, classes: saved.classes, marked_by: row.marked_by, marked_at: row.marked_at,
-    summary: saved.summary, undo: { available: saved.undo !== undefined && !!rt.tools.find(tool => tool.name === saved.tool)?.undo && row.state !== 'undone' }, prepared_by: { agent: saved.principal.agent.name, for: saved.principal.person.name } }
+    summary: saved.summary, undo: { available }, prepared_by: { agent: saved.principal.agent.name, for: saved.principal.person.name } }
 }
 export async function reviewDoor(rt: Runtime, request: Request, person: Person, id?: string, action?: string) {
   if (!id) {
@@ -38,7 +40,7 @@ export async function reviewDoor(rt: Runtime, request: Request, person: Person, 
     if (after !== null && !Number.isSafeInteger(after)) return error('invalid_arguments')
     const rows = (await rt.options.db.prepare(`SELECT rowid AS position,* FROM agent_door_reviews${after === null ? '' : ' WHERE rowid<?'} ORDER BY rowid DESC LIMIT ${reviewWindow + 1}`).bind(...(after === null ? [] : [after])).all<ReviewRecord & { position: number }>()).results
     const scanned = rows.slice(0, reviewWindow), oldest = scanned.at(-1)?.position
-    const visible = await Promise.all(scanned.map(async row => { const saved: SavedReview = JSON.parse(row.saved); return ((saved as any).tombstone ? !!businessRole(rt.options.people, person) : (await matchingRefs(rt, person, saved.principal.person.id, saved.reviewers)).length) ? reviewView(rt, row) : null }))
+    const visible = await Promise.all(scanned.map(async row => { const saved: SavedReview = JSON.parse(row.saved); return ((saved as any).tombstone ? !!businessRole(rt.options.people, person) : (await matchingRefs(rt, person, saved.principal.person.id, saved.reviewers)).length) ? reviewView(rt, row, person) : null }))
     const next: Record<string, string> = rows.length > reviewWindow && oldest !== undefined ? { link: `<${reviewsPath}?after=${oldest}>; rel="next"` } : {}
     return json({ reviews: visible.filter(row => row !== null) }, 200, next)
   }
@@ -48,8 +50,10 @@ export async function reviewDoor(rt: Runtime, request: Request, person: Person, 
   if ((saved as any).tombstone) return error('subject_erased', 409)
   if (!(await matchingRefs(rt, person, saved.principal.person.id, saved.reviewers)).length) return error('forbidden', 403)
   if (request.method !== 'POST' || !['reviewed', 'flag', 'undo'].includes(action ?? '')) return error('method_not_allowed', 405)
-  if (row.state === 'undoing') return error('review_conflict', 409)
-  if (row.state === 'undone') return action === 'undo' ? json({ review: reviewView(rt, row) }) : error('review_closed', 409)
+  // An interrupted Undo stays 'undoing'. Only Undo may finish it; a tool whose
+  // undo recognises its own completed removal reports it instead of failing.
+  if (row.state === 'undoing' && action !== 'undo') return error('review_conflict', 409)
+  if (row.state === 'undone') return action === 'undo' ? json({ review: await reviewView(rt, row, person) }) : error('review_closed', 409)
   const effects: Effect[] = []
   if (action === 'undo') {
     const tool = rt.tools.find(tool => tool.name === saved.tool)
@@ -57,19 +61,23 @@ export async function reviewDoor(rt: Runtime, request: Request, person: Person, 
     // Undo is a person's act with that person's current authority.
     const current = await rt.options.people.person(person.id)
     if (!current?.active || current.id !== person.id) return error('forbidden', 403)
+    const prior = row.state === 'undoing' ? 'open' : row.state
     const changed = await rt.options.db.prepare("UPDATE agent_door_reviews SET state='undoing' WHERE id=? AND state=?").bind(id, row.state).run()
     if (!changed.meta.changes) return error('review_conflict', 409)
+    row.state = 'undoing'
     try { const ctx = undoContext(rt, current, saved.door, effects); await tool.undo(saved.undo, ctx) }
-    catch (cause) { await rt.options.db.prepare('UPDATE agent_door_reviews SET state=? WHERE id=?').bind(row.state, id).run(); if (cause instanceof ToolRefusal) return error(cause.code, 409, cause.details); throw cause }
+    catch (cause) { await rt.options.db.prepare("UPDATE agent_door_reviews SET state=? WHERE id=? AND state='undoing'").bind(prior, id).run(); if (cause instanceof ToolRefusal) return error(cause.code, 409, cause.details); throw cause }
   }
   if (action !== 'undo') {
     const marked = await rt.options.db.prepare('UPDATE agent_door_reviews SET state=? WHERE id=? AND state=?').bind(action === 'flag' ? 'flagged' : 'reviewed', id, row.state).run()
     if (!marked.meta.changes) return error('review_conflict', 409)
   }
+  // Finalize only the state this request set, so a delayed mark never overwrites a completed Undo.
+  const expected = action === 'undo' ? 'undoing' : action === 'flag' ? 'flagged' : 'reviewed'
   row.state = action === 'flag' ? 'flagged' : action === 'undo' ? 'undone' : 'reviewed'
   row.marked_by = person.id; row.marked_at = new Date(rt.now()).toISOString()
-  await rt.options.db.prepare("UPDATE agent_door_reviews SET state=?,marked_by=?,marked_at=? WHERE id=? AND json_extract(saved,'$.tombstone') IS NULL").bind(row.state, person.id, row.marked_at, id).run()
+  await rt.options.db.prepare("UPDATE agent_door_reviews SET state=?,marked_by=?,marked_at=? WHERE id=? AND state=? AND json_extract(saved,'$.tombstone') IS NULL").bind(row.state, person.id, row.marked_at, id, expected).run()
   if (action === 'flag') effects.push({ type: 'review.flagged', uri: `${rt.options.origin}/agents/reviews/${id}`, data: { classes: saved.classes, decision_id: saved.decision_id } })
   await appendEvents(rt, effects.map(effect => ({ ...effect, actor: { kind: 'person', person: { id: person.id, name: person.name } } })), saved.decision_id)
-  return json({ review: reviewView(rt, row) })
+  return json({ review: await reviewView(rt, row, person) })
 }

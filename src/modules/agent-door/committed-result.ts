@@ -63,7 +63,8 @@ export async function recoverCommittedResult(rt: Runtime, tool: ToolDefinition, 
         row.id, row.operation_id, result.execution_id ?? row.id, ...(approval ? [approval.id, approval.state, approval.result] : []))]
     if (approval) writes.push(db.prepare(`UPDATE agent_door_approvals SET state='executed',result=${stored.sql} WHERE id=? AND changes()=1`).bind(stored.value, approval.id))
     if (result.review) writes.push(await reviewInsert(rt, result.review.id, { decision_id: row.id, tool: tool.name, classes: evidence.classes,
-      principal, reviewers: evidence.document.reviewers ?? [], door: row.door, summary: evidence.reviewSummary }, true, true))
+      principal, reviewers: evidence.document.reviewers ?? [], door: row.door, summary: evidence.reviewSummary,
+      ...(tool.committedUndo ? { undo: tool.committedUndo(value) } : {}) }, true, true))
     // The receipt and dependent review or approval transition publish together.
     const [updated] = await db.batch(writes)
     return !!updated!.meta.changes

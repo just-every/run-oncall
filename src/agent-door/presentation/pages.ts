@@ -12,7 +12,7 @@ import { pageScript, pageStyle } from './page-style.ts'
 import { actionName, activityOutcome, answers, approvalStatus, approverNames, className, decisionName, factsSentence, isIdentifier, measureText, policyAnswer, words } from '../../modules/agent-door/page-words.ts'
 
 type Approval = ReturnType<typeof approvalView>
-type Review = ReturnType<typeof reviewView>
+type Review = Awaited<ReturnType<typeof reviewView>>
 interface Count { class: string; decision: string; count: number }
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
 const pretty = (value: unknown) => escape(JSON.stringify(value, null, 2))

@@ -1,3 +1,4 @@
+import {checkDestinations} from './destinations.ts';
 import {fail,type State} from '../domain.ts';
 import type {ScheduleRecord} from '../../../schedule-coordination/model.ts';
 
@@ -66,11 +67,16 @@ export function writeNotificationRules(state:State,actor:{id:string;role:string;
   if(!Number.isSafeInteger(v.revision)||v.revision!==(row?.revision??0))fail('Notification rules changed; reload and retry',409);
   const data = validateNotificationRules({contacts:v.contacts,rules:v.rules});
   const held = new Set((row?.data as NotificationRules | undefined)?.rules.filter(rule=>rule.enabled===false).map(rule=>rule.id));
+  // A recovered set is inactive. Saving it again brings every rule back off;
+  // only the member's own save may turn a rule on explicitly.
+  const reviving = !!row && !row.active;
   for(const rule of data.rules) {
+    if(reviving && (rule.enabled===undefined || actor.id!==memberId))rule.enabled=false;
     if(!held.has(rule.id))continue;
     if(rule.enabled===true && actor.id!==memberId)fail('Only this member can turn on their held notification rule',403);
     if(rule.enabled===undefined)rule.enabled=false;
   }
+  checkDestinations(notificationRulesView(state,member.id),data,actor.id===member.id);
   if(row){row.data=data;row.revision++;row.at=at;row.active=true;}
   else {
     const records = state.scheduleRecords ??= [];
