@@ -311,42 +311,85 @@ export async function adoptedCatchup() {
     assert.deepEqual(await w.outboundRequests(),[])
   }finally{await w.close()}
 }
-// A separately reviewed shift schedule must not strand the first account or
-// let its adoption consume the schedule, a stale approval or a shared member.
+// The schedule-only catch-up arrives after verification but before first adoption.
 export async function retainedScheduleAccount() {
+  const list=(n,fn)=>Array.from({length:n},(_,i)=>fn(i))
+  const ref=(kind,id)=>({type:kind+'_reference',id})
+  const users=list(2,i=>({id:'PU'+i,type:'user',name:'Test User '+i,email:'test'+i+'@example.invalid',
+    role:'user',invitation_sent:false,
+    contact_methods:list(4,j=>ref('email_contact_method','PC'+i+j)),
+    notification_rules:list(10-i,j=>ref('assignment_notification_rule','PN'+i+j))}))
+  const contact_methods=users.flatMap(u=>u.contact_methods.map(({id})=>({id,type:'email_contact_method',
+    label:'Mail '+id,address:id+'@example.invalid',enabled:true})))
+  const notification_rules=users.flatMap(u=>u.notification_rules.map(({id},j)=>({id,
+    type:'assignment_notification_rule',contact_method:u.contact_methods[j%4],urgency:'high',start_delay_in_minutes:j})))
+  const services=list(6,i=>({id:'PS'+i,type:'service',name:'Service '+i,escalation_policy:ref('escalation_policy','PE'+i%2),
+    integrations:(i===0?[0,6]:[i]).map(j=>({type:'vendor_inbound_integration',id:'PI'+j,
+      service:ref('service','PS'+i),name:'Shared label'}))}))
+  const escalation_policies=list(2,i=>({id:'PE'+i,type:'escalation_policy',name:'Policy '+i,num_loops:0,
+    services:services.filter(s=>s.escalation_policy.id==='PE'+i).map(s=>ref('service',s.id)),
+    escalation_rules:[{id:'PL'+i,escalation_delay_in_minutes:5,targets:[ref('user','PU'+i)]}]}))
+  const account={users:{users},contact_methods:{contact_methods},notification_rules:{notification_rules},
+    services:{services},escalation_policies:{escalation_policies}}
+  const start='2026-11-01T00:00:00Z'
+  const schedule={type:'schedule',id:'PR0',name:'Example rota',time_zone:'UTC',
+    schedule_layers:[{id:'LY0',name:'Day',start,end:null,rotation_virtual_start:start,rotation_turn_length_seconds:86400,
+      users:users.map(u=>({user:ref('user',u.id)})),restrictions:[]}]}
+  await adoptAfterSchedule(account,{schedules:{schedule}})
+  // The layer schedule stays in the journal. A v3 shift also creates a paused native target.
+  const [shift]=JSON.parse(await readFile('tests/fixtures/pagerduty-schedules-v3.json')).schedules_v3
+  await adoptAfterSchedule(account,{schedules_v3:[shift]})
+}
+
+async function adoptAfterSchedule(account,extra) {
   const w=await localWorker({},{outboundLedger:true})
   try {
     const owner=await w.request('/api/setup',{name:'Import owner',password:'synthetic-import-owner-pass'})
     assert.equal(owner.status,200)
     const door=ownerDoor(w,owner.cookie)
     const call=(action,args)=>door.call('pagerduty',action,args)
-    async function checked(file) {
+    async function checked(file,counts) {
       const {value:plan}=await door.preview('pagerduty',JSON.stringify(file))
+      assert.deepEqual(plan.counts.byKind,counts)
       assert.equal((await door.apply('pagerduty',plan)).value.job.state,'completed')
       assert.equal((await call('reconcile',{planId:plan.planId})).value.ok,true)
-      return {planId:plan.planId,reviewedFingerprint:plan.fingerprint}
+      return plan
     }
-    const account=await checked({users:{users:[{id:'PU1',type:'user',role:'user',name:'Finley',email:'finley@example.org',invitation_sent:false}]},
-      services:{services:[{id:'PS1',name:'Dock',type:'service'}]}})
-    const before=await call('account-preview',account)
-    const [shift]=JSON.parse(await readFile('tests/fixtures/pagerduty-schedules-v3.json')).schedules_v3
-    const head=await checked({schedules_v3:[shift]})
+    const first=await checked(account,{users:2,contact_methods:8,notification_rules:19,escalation_policies:2,services:6,integrations:7})
+    const before=await call('account-preview',{planId:first.planId,reviewedFingerprint:first.fingerprint,peopleLinks:{}})
+    assert.equal(before.status,200,before.value.error)
+    assert.ok(before.value.workspaceFingerprint)
+    const head=await checked(extra,extra.schedules_v3?{schedules_v3:1}:{schedules:1})
     await w.stop()
     await w.start()
     const jobs=await w.request('/api/move-in/jobs?vendor=pagerduty',undefined,owner.cookie)
-    const original=jobs.value.find(job=>job.door?.planId===account.planId)
-    const input={planId:original.door.planId,reviewedFingerprint:original.door.fingerprint,peopleLinks:{}}
+    assert.equal(jobs.value.length,2)
+    for(const [job,plan,total] of [[jobs.value[0],head,1],[jobs.value[1],first,44]]) {
+      assert.equal(job.state,'completed')
+      assert.ok(!job.checkOnly&&!job.needsCheck&&!job.checkUnavailable)
+      assert.deepEqual([job.door.planId,job.door.fingerprint,job.total],[plan.planId,plan.fingerprint,total])
+    }
+    const original=jobs.value[1].door
+    const input={planId:original.planId,reviewedFingerprint:original.fingerprint,peopleLinks:{}}
     const objects=async()=>(await w.request('/api/move-in/objects',undefined,owner.cookie)).value
+    const links=async()=>(await objects()).filter(r=>r.targetKind==='user').map(r=>r.value.adopted?.memberId).sort()
+    assert.deepEqual(await links(),[undefined,undefined])
     const schedule=async()=>(await objects()).find(row=>row.targetKind==='pagerduty_schedule_v3')
     const paused=await schedule()
-    assert.equal(paused.value.paused,true)
+    if(extra.schedules_v3)assert.equal(paused.value.paused,true)
+    assert.equal((await call('account',{})).value.planId,head.planId)
+    const {status,value:review}=await call('account-preview',input)
+    assert.equal(status,200,review.error)
+    assert.equal(review.source,44)
+    assert.equal(review.retained.headPlanId,head.planId)
+    assert.equal(review.retained.headFingerprint,head.fingerprint)
+    assert.equal(review.retained.integrations.length,7)
     assert.equal((await door.undo('pagerduty',input.planId)).status,409)
     assert.equal((await call('account-adopt',{...input,workspaceFingerprint:before.value.workspaceFingerprint})).status,409)
-    const {value:review}=await call('account-preview',input)
-    assert.equal(review.retained.headPlanId,head.planId)
-    const receipt=await call('account-adopt',{...input,workspaceFingerprint:review.workspaceFingerprint})
+    const receipt=await call('account-adopt',{...input,peopleLinks:review.peopleLinks,workspaceFingerprint:review.workspaceFingerprint})
+    assert.equal(receipt.status,200,receipt.value.error)
     assert.equal(receipt.value.alreadyAdopted,false)
-    assert.equal((await objects()).find(r=>r.targetKind==='user').value.adopted.memberId,'pagerduty:PU1')
+    assert.deepEqual(await links(),['pagerduty:PU0','pagerduty:PU1'])
     assert.deepEqual(await schedule(),paused)
     assert.equal((await call('account',{})).value.planId,head.planId)
     assert.equal((await door.undo('pagerduty',head.planId)).value.job.state,'undone')
