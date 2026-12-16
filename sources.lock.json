@@ -1968,7 +1968,7 @@
       "executable": false
     },
     "src/agent-door/receiver-revoke.ts": {
-      "sha256": "5c25e0f941a99953f81807a365621e65ed5f0135f351923febcd6307008bc986",
+      "sha256": "d52fd58225f25bdc4932077e8651906346b74b0a2fdc052f1afe23770e5b9dc2",
       "executable": false
     },
     "src/agent-door/receiver-source.ts": {
