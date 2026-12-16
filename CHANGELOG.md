@@ -7,11 +7,24 @@
 
 ### Upgrade from 0.5.70
 
-Before updating v0.5.70, stop writes and senders in all regions, let active work finish and save the code with a consistent copy of the closed stores. Keep the deployment identity, settings and grants. Apply migrations/core/0187_notification_additions.sql after 0186_page_starts.sql with rer 0.2.233. Existing rules keep their settings. Addition and recovery receipts stay local to the installation.
+Upgrade from v0.5.70 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the installation database directly. Both read-only counts must be zero.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
+
+Apply migrations/core/0187_notification_additions.sql after 0186_page_starts.sql with rer 0.2.233. Existing rules keep their settings. Addition and recovery receipts stay local to the installation.
 
 ### Recovery
 
-Prefer a forward repair. Keep 0187, its migration history and all later work, including grants, receipts, spend and uncertain deliveries. Never run older code on upgraded data. For inspection, restore v0.5.70 with its matching frozen stores in isolation with delivery off. Reconcile later changes and provider outcomes before resuming. Do not replay uncertain sends.
+Prefer a forward repair. If migration may have started, reconcile actual store history even if deployment receipts match. Repair forward after 0186. Keep 0187, its migration history and all later work, including grants, receipts, spend and uncertain deliveries. Never run older code on upgraded data. For inspection, restore v0.5.70 with its matching frozen stores in isolation with delivery off. Reconcile later changes and provider outcomes before resuming. Do not replay uncertain sends.
 
 # 0.5.70 · 2026-12-16
 
