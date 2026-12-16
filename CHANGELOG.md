@@ -1,3 +1,34 @@
+# 0.5.72 · 2026-12-16
+
+- An authorized agent can prepare a receiver for a reviewed integration. The route stays inactive with no verifier until explicit activation. In Routing, you can keep or cancel a preparation. Active receivers retain their existing controls.
+- If a reply is lost, look up the original result before considering another change. Check the current route separately. Revocation stops local admission and leaves the provider unchanged.
+- Migration 0188_receiver_results.sql follows 0187_notification_additions.sql. Receiver preparations and results stay local. A portable transfer can carry generic call keys.
+
+### Upgrade from 0.5.71
+
+Upgrade from v0.5.71 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session. Stop if the view is unavailable or incomplete. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the serving installation database directly. Require two zero counts in one fresh read immediately before the change. Stop on missing or conflicting evidence.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
+
+Keep the project pin at rer 0.2.233. Use an installed rer launcher at 0.2.238 or later. Apply migrations/core/0188_receiver_results.sql separately after 0186_page_starts.sql and 0187_notification_additions.sql.
+
+To prepare a route, use `bind_receiver` with `activate: false` and no credential. Confirm the intended route, revision, `staged: true` and `active: false` with `review_receiver`. Activation requires a separate explicit decision, the current revision and a credential. After a lost stage, activation or revocation reply, use `review_receiver` with the original target, key and action in the same authorization context before any repeat. Compare the recorded outcome with the current state. Never replay an uncertain write or resend its credential.
+
+After portable restore, verify inactive routes separately. The transfer omits preparations, receiver results and verifiers. Three generic call keys travelled in the transfer test. Treat exports as sensitive. A recovered notification approval may lack Undo. Only the member can turn their own restored rules back on.
+
+### Recovery
+
+Prefer a forward repair. Reconcile actual store history even if deployment receipts match. Preserve 0186, 0187, 0188 and all later work, including grants, receipts, spend and uncertain deliveries. Never run older code on migrated data. Inspect older code only with its matching frozen stores in isolation with delivery off. Isolate old v0.5.69 and returned v0.5.71 verifiers, which may still admit traffic. Reconcile later changes and provider outcomes before resuming. Do not replay uncertain sends.
+
 # 0.5.71 · 2026-12-16
 
 - Agents can add a set of notification rules with each rule switched off. Approvers see the member, destinations and which rules will be on. Reviewers can undo an unchanged addition without removing earlier rules.
