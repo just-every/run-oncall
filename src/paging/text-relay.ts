@@ -21,14 +21,23 @@ type TextResult = {status: 'sent' | 'failed' | 'retry'; detail: string; lastFour
 
 function retryTime(value: string | null, now: number) {
   if (!value) return null;
-  const at = /^\d+$/.test(value) ? now + Math.max(1, Number(value)) * 1000 : Date.parse(value);
+  const seconds = /^\d+$/.test(value);
+  const at = seconds ? now + Math.max(1, Number(value)) * 1000 : Date.parse(value);
+  if (!seconds) {
+    const utc = new Date(at).toUTCString();
+    // HTTP-date permits IMF-fixdate and the two obsolete wire formats.
+    const day = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][new Date(at).getUTCDay()];
+    const legacy = day + ', ' + utc.slice(5,7) + '-' + utc.slice(8,11) + '-' + utc.slice(14);
+    const ascii = utc.slice(0,3) + ' ' + utc.slice(8,11) + ' ' + utc.slice(5,7).replace(/^0/, ' ') + utc.slice(16,25) + ' ' + utc.slice(12,16);
+    if (![utc, legacy, ascii].includes(value)) return null;
+  }
   return Number.isFinite(at) && at <= 8.64e15 ? Math.max(at, now + 1000) : null;
 }
 
-export async function relayText(relay: TextRelay, text: string, attempt: number): Promise<TextResult> {
+export async function relayText(relay: TextRelay, text: string, attempt: number, fetchPage: typeof fetch): Promise<TextResult> {
   let response: Response;
   try {
-    response = await fetch(relay.url, {
+    response = await fetchPage(relay.url, {
       method: 'POST',
       headers: {'authorization': 'Bearer ' + relay.key, 'content-type': 'application/json'},
       body: JSON.stringify({text}),
@@ -44,6 +53,7 @@ export async function relayText(relay: TextRelay, text: string, attempt: number)
     const ref = typeof body.textId === 'string' && /^text-[a-z0-9-]{1,64}$/i.test(body.textId) ? body.textId : undefined;
     return {status: 'sent', detail: queuedText, lastFour: hint, ref};
   }
+  if (response.status === 202) return {status: 'failed', detail: 'Text relay outcome unknown'};
   if (response.status === 409 && body?.code === 'business_text_owner_phone_required')
     return {status: 'failed', detail: `${missingOwnerPhone}: add it at ${relay.confirmAt}`};
   if (response.status === 403) return {status: 'failed', detail: 'Relay refused the recipient'};

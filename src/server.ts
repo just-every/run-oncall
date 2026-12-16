@@ -2,10 +2,10 @@
 // the object that can use this installation's D1 database and provider bindings.
 import type { Bindings } from './auth.server';
 import { workspaceShellBuildPath } from './app/shell/document';
+import {workspaceName} from './workspace-object';
 export { OncallWorkspace } from './workspace-object';
 
 type WorkspacePlacement = {
-  name: string;
   options?: DurableObjectNamespaceGetDurableObjectOptions;
 };
 let placement: WorkspacePlacement | undefined;
@@ -16,16 +16,16 @@ async function discoverPlacement(db: D1Database): Promise<WorkspacePlacement> {
   const { meta } = await db.prepare('SELECT 1').run();
   const region = meta.served_by_region?.trim().toLowerCase();
   // Local D1 and the hosted demo's SQLite adapter omit the region.
-  // A reported region always names a distinct object. Only supported hints go to get().
+  // Region is a creation hint. All placement caches must use one installation object.
   const options = region && /^(wnam|enam|sam|weur|eeur|apac(?:-ne|-se)?|oc|afr|me)$/.test(region)
     ? { locationHint: region as DurableObjectLocationHint }
     : undefined;
-  return { name: `workspace-d1:${region || 'local'}`, options };
+  return { options };
 }
 
 function resolvePlacement(db: D1Database, ctx: ExecutionContext) {
   if (!discovery) {
-    discovery = discoverPlacement(db).then(result => { placement = result; return result; });
+    discovery = discoverPlacement(db).then(result => { placement = result; return result; }, error => { discovery = undefined; throw error; });
     ctx.waitUntil(discovery);
   }
   // A concurrent request waits in its own I/O context.
@@ -34,9 +34,8 @@ function resolvePlacement(db: D1Database, ctx: ExecutionContext) {
 }
 
 async function workspace(env: Bindings, ctx: ExecutionContext) {
-  const { name, options } = placement ?? await resolvePlacement(env.DB, ctx);
-  // A hint only applies to a new ID. The old object stored only an in-memory cache.
-  return env.WORKSPACE.get(env.WORKSPACE.idFromName(name), options);
+  const { options } = placement ?? await resolvePlacement(env.DB, ctx);
+  return env.WORKSPACE.get(env.WORKSPACE.idFromName(workspaceName), options);
 }
 
 export default {

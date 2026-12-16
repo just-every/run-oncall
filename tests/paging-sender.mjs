@@ -16,7 +16,7 @@ const privateMarker = 'private synthetic relay response';
 // Both transports use the emitted Worker. The recorder substitutes only for
 // the relay and never stores authorization headers or unmasked destinations.
 const fetchSource = `
-let providerMode='normal',providerCalls=[],pkceChallenge='',pkceValid=true,revoked=false;
+let release,providerMode='normal',providerCalls=[],pkceChallenge='',pkceValid=true,revoked=false;
 globalThis.fetch=async (input,init)=>{
  const request=new Request(input,init);
  const channel=request.url===${JSON.stringify(mailUrl)}?'email':request.url===${JSON.stringify(textUrl)}?'sms':'unexpected';
@@ -28,6 +28,7 @@ globalThis.fetch=async (input,init)=>{
  if (channel==='email') {
   call.valid=body.to===${JSON.stringify(owner)}&&typeof body.text==='string';
   call.text=body.text;
+  if (providerMode==='hold') await new Promise(resolve=>{release=resolve;});
   return Response.json({accepted:true,queued:true,messageId:'<oncall@relay.example.test>'},{status:202});
  }
  call.valid=Object.keys(body).join()==='text'&&typeof body.text==='string'&&body.text.length>0&&body.text.length<=300;
@@ -46,7 +47,14 @@ const w = await localWorker({
   AUTH_LOCAL: 'false', AUTH_ORIGIN: origin, OWNER_EMAIL: owner,
   MAIL_PROVIDER: 'rer', MAIL_RECIPIENTS: 'owner', MAIL_API_KEY: key,
   MAIL_FROM: 'Oncall <oncall@example.test>', MAIL_RELAY_URL: mailUrl, TEXT_RELAY_URL: textUrl,
-}, {clock: true, requestOrigin: origin, fetchSource});
+}, {clock: true, requestOrigin: origin, fetchSource, outboundLedger: true, workspaceSource: `
+  class FixtureWorkspace extends WorkspaceControls {
+    async fetch(request) {
+      if (new URL(request.url).pathname!=='/__release') return super.fetch(request);
+      release();
+      return Response.json({ok:true});
+    }
+  }`});
 
 try {
   let cookie;
@@ -221,6 +229,26 @@ try {
   assert.deepEqual(stopped.records.filter(record => record.rule?.delayMinutes === 2).map(record => record.state), ['stopped', 'stopped']);
   assert.deepEqual(stopped.pages.map(item => [item.channel, item.step, item.status, item.attempts]),
     [['email', 1, 'sent', 1], ['sms', 1, 'failed', 1]]);
+
+  // The first response is still outstanding when the acknowledgement commits.
+  // Neither of the other tied claims may consume a request or an hourly unit.
+  await saveRules(admin, 2, [contact.email, contact.text], [
+    rule('first', contact.email, 0), rule('second', contact.email, 0), rule('sms', contact.text, 0),
+  ]);
+  const tied = await start('tied', 'hold');
+  const usage = () => w.sql("SELECT coalesce(sum(used),0) AS used FROM oc_page_budget")[0].used;
+  const before = usage(), pending = cron();
+  const deadline = Date.now() + 8000;
+  while (!(await calls()).length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+  await assertCalls('email');
+  await acknowledge(tied);
+  assert.ok((await run(tied)).pages.every(p => p.status === 'sending'));
+  await read('/__release', {});
+  await pending;
+  await assertCalls('email');
+  assert.deepEqual((await run(tied)).pages.map(p => p.status).sort(), ['failed', 'sent', 'skipped']);
+  assert.equal(usage(), before + 1);
+  assert.deepEqual(await w.outboundRequests(), []);
 
   console.log('PASS Oncall relay paging from intake and Cron, email first, masked acceptance, visible refusals, owner-only SMS, one scheduled retry, and acknowledgment');
 } finally {

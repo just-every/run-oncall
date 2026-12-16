@@ -1,17 +1,29 @@
+import type {Bindings} from '../../../auth.server';
+import {eligibility, type Claim} from './eligibility';
+
 /** Hourly installation ceilings on billable pages, per channel. A real incident
  * pages its on-call people far below these; they bound what admitted intake can
  * make the installation spend at its mail provider and text relay. */
 export const pageBudgets = {email: 500, sms: 100} as const;
 export type PageChannel = keyof typeof pageBudgets;
 
-const hour = (at: number) => Math.floor(at / 3_600_000);
+export const hour = (at: number) => Math.floor(at / 3_600_000);
 
-/** Reserve one page against the channel's budget for this hour. False: the budget refuses it. */
-export async function reservePage(db: D1Database, channel: PageChannel, at: number) {
-  const reserved = await db.prepare(`INSERT INTO oc_page_budget(channel,hour,used) VALUES(?,?,1)
-    ON CONFLICT(channel,hour) DO UPDATE SET used=used+1 WHERE used<? RETURNING used`)
-    .bind(channel, hour(at), pageBudgets[channel]).first<{used: number}>();
-  return reserved !== null;
+// A conditional row change and its budget trigger are a single transaction.
+// An interrupted caller can release by identity without guessing the bucket.
+export async function reservePage(db: D1Database, env: Bindings, channel: PageChannel, claim: Claim, bucket: number) {
+  const guard = eligibility(env, channel, claim);
+  const result = await db.prepare(`UPDATE oc_page_deliveries AS d SET reserved_hour=?
+    WHERE id=? AND attempts=? AND status='sending' AND EXISTS (${guard.sql})
+    AND (reserved_hour=? OR NOT EXISTS(SELECT 1 FROM oc_page_budget WHERE channel=? AND hour=? AND used>=?)) RETURNING id`)
+    .bind(bucket, claim.id, claim.attempt, ...guard.values, bucket, channel, bucket, pageBudgets[channel]).first<string>('id');
+  return result === claim.id;
+}
+
+export async function releaseUnused(db: D1Database, claim: Claim) {
+  await db.prepare(`UPDATE oc_page_deliveries SET revoked=1,reserved_hour=NULL
+    WHERE id=? AND attempts=? AND status='sending' AND (revoked=0 OR reserved_hour IS NOT NULL)`)
+    .bind(claim.id, claim.attempt).run();
 }
 
 export const budgetRefusal = (channel: PageChannel) =>

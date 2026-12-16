@@ -34,7 +34,7 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
         relay ? claimTextPages(db, env, state, text, token, at) : [],
       ]);
       const attempts: {page: DuePage; statement: D1PreparedStatement; send: () => Promise<void>}[] = [
-        ...emails.map((claim, index) => ({page: email[index], statement: claim.statement, send: () => sendClaimedEmailPage(db, mail!.sender, claim)})),
+        ...emails.map((claim, index) => ({page: email[index], statement: claim.statement, send: () => sendClaimedEmailPage(db, env, mail!, claim)})),
         ...texts.map(claim => ({page: claim.page, statement: claim.statement, send: () => sendClaimedTextPage(db, env, relay!, claim)})),
       ];
       const results = await db.batch([...writes, ...attempts.map(attempt => attempt.statement)]);

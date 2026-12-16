@@ -480,7 +480,7 @@ async function replaceWorkspace(c: any, input: any, value: State, old: State,
     c.env.DB.prepare(
       "UPDATE workspace_control SET revision=?,write_token=? WHERE id=1 AND revision=? AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM handoff_state WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM oc_current_sessions WHERE token=? AND member=? AND expires>?) AND "+erasureFenceCondition,
     ).bind(value.revision, restoreToken, old.revision, pagingRestore.revision, handoffRestore.revision, c.get("sessionDigest"), current.id, Date.now(), fenceValues(value)),
-    ...workspaceRows(c.env.DB,value,restoreToken),
+    ...workspaceRows(c.env.DB,value,restoreToken,true),
     // Native replacement requires fresh owner confirmation. The mailbox FK
     // clears its local authority in this same guarded replacement batch.
     c.env.DB.prepare("DELETE FROM oa_owner_mailboxes WHERE EXISTS(SELECT 1 FROM workspace_control WHERE write_token=?)").bind(restoreToken),

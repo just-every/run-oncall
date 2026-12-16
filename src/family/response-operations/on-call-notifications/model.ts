@@ -162,7 +162,7 @@ export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Sc
     }
   }
 }
-function stopReason(state:State,alert:Alert):string|null {
+export function stopReason(state:State,alert:Alert):string|null {
   const policy=alert.onCall?.policy;
   if(policy?.secondStep==='direct'&&!currentDirect(state,policy))return 'Direct policy paused or changed';
   if(alert.state==='recovered')return 'Stopped by source recovery';

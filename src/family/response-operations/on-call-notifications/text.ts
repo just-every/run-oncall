@@ -1,11 +1,13 @@
+import {pageStarts} from '../../../paging/page-starts';
 import type {Bindings} from '../../../auth.server';
 import {ownerAddress} from '../../../mail.server.mjs';
 import {relayText, type TextRelay} from '../../../paging/text-relay';
 import type {State} from '../domain';
 import type {DuePage} from './model';
-import {budgetRefusal, reservePage} from './budget';
+import {activeOwner, eligibility, inWindow, type Claim} from './eligibility';
+import {handoff} from './handoff';
 
-type TextAttempt = {page: DuePage; id: string; statement: D1PreparedStatement; attempt: 1 | 2; message: string | null};
+type TextAttempt = Claim & {statement: D1PreparedStatement; message: string | null};
 const textId = (page: DuePage) => 'sms:' + page.record.id;
 
 function pageMessage(env: Bindings, state: State, {alert, run}: DuePage) {
@@ -20,10 +22,6 @@ function pageMessage(env: Bindings, state: State, {alert, run}: DuePage) {
   const serviceName = fit(clean(service) || 'Service', Math.min(70, Math.floor(budget / 2)));
   return `${fit(clean(title) || 'Alert', budget - serviceName.length)} · ${serviceName}${tail}`;
 }
-
-const activeOwner = `SELECT m.member_id FROM oa_operators o JOIN operator_members m ON m.operator_id=o.id
-  JOIN oc_members w ON w.id=m.member_id WHERE o.email=? AND o.role='owner' AND o.status='active'
-  AND json_extract(w.data,'$.active')=1 AND COALESCE(json_extract(w.data,'$.erased'),0)=0`;
 
 export async function claimTextPages(db: D1Database, env: Bindings, state: State, due: DuePage[], token: string, at: number): Promise<TextAttempt[]> {
   if (!due.length) return [];
@@ -43,28 +41,31 @@ export async function claimTextPages(db: D1Database, env: Bindings, state: State
   });
 }
 
-async function stillCurrent(db: D1Database, env: Bindings, {page, attempt}: TextAttempt) {
-  const {alert, record} = page;
-  return db.prepare(`SELECT 1 FROM oc_alerts a, json_each(a.data,'$.onCall.records') r
-    WHERE a.id=? AND json_extract(r.value,'$.id')=? AND json_extract(r.value,'$.member') IN (${activeOwner})
-    AND json_extract(a.data,'$.state')='active' AND json_extract(a.data,'$.onCall.state')<>'stopped'
-    AND COALESCE(json_extract(a.data,'$.coordination.state'),'') NOT IN ('acknowledged','closed')
-    AND (?=1 OR json_extract(a.data,'$.onCall.step')=?)
-    AND NOT EXISTS(SELECT 1 FROM oc_incidents i, json_each(i.data,'$.alerts') linked
-      WHERE linked.value=a.id AND json_extract(i.data,'$.state')<>'declared')`)
-    .bind(alert.id, record.id, ownerAddress(env) ?? '', attempt, record.step).first();
-}
-
 export async function sendClaimedTextPage(db: D1Database, env: Bindings, relay: TextRelay, claim: TextAttempt) {
   if (!claim.message) return;
-  const result: {status: string; detail: string; lastFour?: string; ref?: string; retryAt?: number} = !await stillCurrent(db, env, claim)
-    ? {status: 'failed' as const, detail: 'Stopped before sending: alert answered, escalation advanced or recipient changed'}
-    : !await reservePage(db, 'sms', Date.now()) ? {status: 'skipped' as const, detail: budgetRefusal('sms')}
-    : await relayText(relay, claim.message, claim.attempt);
+  const outcome = await handoff(db, env, 'sms', claim, async () => true,
+    transport => relayText(relay, claim.message!, claim.attempt, transport));
+  db = pageStarts(env.DB).settlement();
+  const result = 'result' in outcome ? outcome.result : outcome;
   const now = Date.now();
+  if (result.status === 'retry' && result.retryAt !== undefined) {
+    const retry = {...claim, attempt: 2 as const}, guard = eligibility(env, 'sms', retry);
+    const at = result.retryAt;
+    // A late 429 cannot arm a retry after a winning stop. If it wins first,
+    // the stop transaction itself cancels the retry.
+    const schedule = db.prepare(`UPDATE oc_page_deliveries AS d SET status='retry',detail=?,next_attempt=?,updated_at=?
+      WHERE id=? AND status='sending' AND attempts=1 AND ? AND EXISTS (${guard.sql})`)
+      .bind(result.detail, at, now, claim.id, Number(inWindow(retry, Math.max(at, now))), ...guard.values);
+    const end = db.prepare(`UPDATE oc_page_deliveries SET status='failed',detail=?,next_attempt=?,updated_at=?
+      WHERE id=? AND status='sending' AND attempts=1`)
+      .bind(result.detail + '. No retry within the current escalation step', at, now, claim.id);
+    await db.batch([schedule, end]);
+    return;
+  }
   await db.prepare(`UPDATE oc_page_deliveries SET status=?,to_hint=?,provider_ref=?,detail=?,next_attempt=?,updated_at=?
-    WHERE id=? AND status='sending'`)
-    .bind(result.status, result.lastFour ?? null, result.ref ?? null, result.detail, result.retryAt ?? now, now, claim.id).run();
+    WHERE id=? AND status='sending' AND attempts=?`)
+    .bind(result.status, 'lastFour' in result ? result.lastFour ?? null : null, 'ref' in result ? result.ref ?? null : null,
+      result.detail, now, now, claim.id, claim.attempt).run();
 }
 
 export async function dueTextRetries(db: D1Database, at: number) {
@@ -79,19 +80,20 @@ export async function retryTextPages(db: D1Database, env: Bindings, relay: TextR
     const page = alert && run && record ? {alert, run, record} : null;
     const message = relay && page ? pageMessage(env, state, page) : null;
     if (!relay || !page || !message) {
-      await db.prepare("UPDATE oc_page_deliveries SET status='failed',detail=?,updated_at=? WHERE id=? AND status='retry'")
+      await db.prepare("UPDATE oc_page_deliveries SET status='failed',detail=?,updated_at=? WHERE id=? AND status='retry' AND attempts=1")
         .bind('Stopped before retry: rule or relay no longer available', at, id).run();
       continue;
     }
-    const statement = db.prepare(`UPDATE oc_page_deliveries SET status='sending',attempts=2,updated_at=?
-      WHERE id=? AND status='retry' AND attempts=1 AND next_attempt<=?`).bind(at, id, at);
-    const claim: TextAttempt = {page, id, statement, attempt: 2, message};
-    if (!await stillCurrent(db, env, claim)) {
-      await db.prepare("UPDATE oc_page_deliveries SET status='failed',detail=?,updated_at=? WHERE id=? AND status='retry'")
-        .bind('Stopped before retry: alert answered, escalation advanced or recipient changed', at, id).run();
-      continue;
-    }
-    if ((await statement.run()).meta.changes === 1) await sendClaimedTextPage(db, env, relay, claim);
+    const retry = {id, page, attempt: 2 as const}, guard = eligibility(env, 'sms', retry);
+    const now = Date.now();
+    const statement = db.prepare(`UPDATE oc_page_deliveries AS d SET status='sending',attempts=2,reserved_hour=NULL,updated_at=?
+      WHERE id=? AND status='retry' AND attempts=1 AND next_attempt<=? AND ? AND EXISTS (${guard.sql})`)
+      .bind(now, id, now, Number(inWindow(retry, now)), ...guard.values);
+    const cancel = db.prepare(`UPDATE oc_page_deliveries SET status='failed',detail=coalesce(detail || '. ','') ||
+      'Stopped before retry: alert answered, escalation advanced or recipient changed',updated_at=?
+      WHERE id=? AND status='retry' AND attempts=1 AND next_attempt<=?`).bind(now, id, now);
+    const [claimed] = await db.batch([statement, cancel]);
+    if (claimed.meta.changes === 1) await sendClaimedTextPage(db, env, relay, {...retry, statement, message});
   }
 }
 

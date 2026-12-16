@@ -1,15 +1,16 @@
+import {pageStarts} from '../../../paging/page-starts';
 import type {Bindings} from '../../../auth.server';
 import {ownerAddress, pagingMail} from '../../../mail.server.mjs';
 import {normalizeEmail} from '../../../modules/operator-auth/index.mjs';
-import type {MailMessage, MailSender} from '../../../modules/operator-auth/index.mjs';
+import type {MailMessage} from '../../../modules/operator-auth/index.mjs';
 import {escapeHtml} from '../../../modules/operator-auth/http.mjs';
 import type {State} from '../domain';
 import type {DuePage} from './model';
 import {memberNotificationRules} from './rules';
-import {budgetRefusal, reservePage} from './budget';
+import {handoff} from './handoff';
 
 type Mail = NonNullable<ReturnType<typeof pagingMail>>;
-type Attempt = {id: string; statement: D1PreparedStatement; message: MailMessage | null; page: DuePage};
+type Attempt = {attempt: 1; id: string; statement: D1PreparedStatement; message: MailMessage | null; page: DuePage};
 
 const mailable = (value: unknown) => { try { return normalizeEmail(value); } catch { return undefined; } };
 
@@ -57,7 +58,7 @@ export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail,
       SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?)`)
       .bind(id, alert.id, record.step, run.policy.scheduleId || null, record.member, message ? 'sending' : 'skipped',
         message ? 1 : 0, at, refusal, at, at, token);
-    return {id, statement, message, page};
+    return {attempt: 1, id, statement, message, page};
   });
 }
 
@@ -73,7 +74,11 @@ function currentRule(state: State, {record}: DuePage, address: string | undefine
 
 // Immediately before provider handoff: the recipient is still an active
 // responder whose saved rule still mails this exact address.
-async function stillEligible(db: D1Database, {page: {record}, message}: Attempt) {
+async function stillEligible(db: D1Database, env: Bindings, mail: Mail, {page: {record}, message}: Attempt) {
+  if (mail.mode === 'owner') {
+    const owner = await verifiedOwner(db, env, mail.ownerRelay);
+    if (!owner?.verified || owner.member !== record.member || owner.address !== message?.to[0]) return false;
+  }
   const row = await db.prepare(`SELECT json_extract(c.value,'$.address') AS address
     FROM oc_members m JOIN oc_schedule_records n ON json_extract(n.data,'$.kind')='notification-rules' AND json_extract(n.data,'$.member')=m.id,
       json_each(n.data,'$.data.rules') r, json_each(n.data,'$.data.contacts') c
@@ -99,25 +104,18 @@ function pageMessage(env: Bindings, id: string, to: string, title: string, servi
   };
 }
 
-export async function sendClaimedEmailPage(db: D1Database, sender: MailSender, attempt: Attempt) {
+export async function sendClaimedEmailPage(db: D1Database, env: Bindings, mail: Mail, attempt: Attempt) {
   const {id, message} = attempt;
   if (!message) return;
-  const stopped = !await stillEligible(db, attempt) ? 'Stopped before sending: recipient, rule or address changed'
-    : !await reservePage(db, 'email', Date.now()) ? budgetRefusal('email') : null;
-  if (stopped) {
-    await db.prepare("UPDATE oc_page_deliveries SET status='skipped',detail=?,updated_at=? WHERE id=? AND status='sending'")
-      .bind(stopped, Date.now(), id).run();
-    return;
-  }
-  let accepted = false, providerRef: string | null = null, detail = 'Mail provider could not accept this page';
-  try {
-    const result = await sender.send(message);
-    accepted = result.status === 'accepted';
-    providerRef = accepted ? result.providerMessageId : null;
-    if (result.status === 'uncertain') detail = 'Mail provider outcome unknown';
-  } catch { /* Never retain provider bodies or recipient addresses in the delivery log. */ }
-  await db.prepare("UPDATE oc_page_deliveries SET status=?,provider_ref=?,detail=?,updated_at=? WHERE id=? AND status='sending'")
-    .bind(accepted ? 'sent' : 'failed', providerRef, accepted ? null : detail, Date.now(), id).run();
+  const outcome = await handoff(db, env, 'email', attempt, () => stillEligible(db, env, mail, attempt),
+    transport => pagingMail(env, transport)!.sender.send(message));
+  const result = 'result' in outcome ? outcome.result : null;
+  const accepted = result?.status === 'accepted';
+  const detail = 'detail' in outcome ? outcome.detail : result?.status === 'uncertain'
+    ? 'Mail provider outcome unknown' : 'Mail provider could not accept this page';
+  await pageStarts(env.DB).settlement().prepare("UPDATE oc_page_deliveries SET status=?,provider_ref=?,detail=?,updated_at=? WHERE id=? AND status='sending' AND attempts=1")
+    .bind('status' in outcome ? outcome.status : accepted ? 'sent' : 'failed', accepted ? result.providerMessageId : null,
+      accepted ? null : detail, Date.now(), id).run();
 }
 
 export async function closeInterruptedEmailPages(db: D1Database, at: number) {

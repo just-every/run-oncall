@@ -52,11 +52,11 @@ export function pagingMailMode(env) {
  return recipients
 }
 
-export function pagingMail(env) {
+export function pagingMail(env, fetchPage) {
  const mode = pagingMailMode(env)
  if (!mode) return null
  const options = productionMailOptions(env)
- const sender = configuredMail(env, options, mode)
+ const sender = configuredMail(env, options, mode, {fetch: fetchPage})
  return { mode, ownerRelay: ownerRelay(options, mode), sender: mode === 'owner' ? ownerOnly(env, sender) : sender }
 }
 
@@ -64,10 +64,10 @@ export function pagingMail(env) {
 // Business owner's platform-verified mailbox, and the sender pins OWNER_EMAIL.
 const ownerRelay = (options, recipients) => options.provider === 'rer' && recipients === 'owner'
 
-function configuredMail(env, options, recipients) {
+function configuredMail(env, options, recipients, dependencies) {
  const sender = ownerRelay(options, recipients)
-  ? createOwnerRelaySender({ ownerEmail: env.OWNER_EMAIL, relayUrl: env.MAIL_RELAY_URL, apiKey: env.MAIL_API_KEY })
-  : createMailSender(options)
+  ? createOwnerRelaySender({ ownerEmail: env.OWNER_EMAIL, relayUrl: env.MAIL_RELAY_URL, apiKey: env.MAIL_API_KEY }, dependencies)
+  : createMailSender(options, dependencies)
  return sender
 }
 

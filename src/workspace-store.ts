@@ -1,3 +1,4 @@
+import {revokePages} from './family/response-operations/on-call-notifications/revoke';
 import {stopOnCall} from './family/response-operations/on-call-notifications/model';
 import {stopRecoveredDeadlines} from './incident-deadlines/model';
 import { refreshBusinessStatus } from './business-status/model';
@@ -57,7 +58,7 @@ export async function loadWorkspace(db:D1Database):Promise<State> {
   return decodeWorkspace(workspaceRecords(read,read.extras[0]))
 }
 export function inheritWorkspaceSnapshot(next:State,previous:State):State {const snapshot=snapshots.get(previous);if(snapshot)snapshots.set(next,snapshot);return next}
-export function workspaceRows(db:D1Database,state:State,token:string):D1PreparedStatement[] {
+export function workspaceRows(db:D1Database,state:State,token:string,replacement=false):D1PreparedStatement[] {
   const gate = 'EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?)'
   const previous=snapshots.get(state),counts:MutationCounts={}
   for(const alert of state.alerts){
@@ -80,7 +81,7 @@ export function workspaceRows(db:D1Database,state:State,token:string):D1Prepared
     return writes
   })
   mutationCounts.set(state,counts)
-  return [...statements,restoreErasureFences(db,state,token),...nativePrefixWrites(db,state.intakeReceipts??[],token,previous&&new Set(previous.get('intakeReceipts')?.keys())),
+  return [...statements,...revokePages(db,state,token,replacement),restoreErasureFences(db,state,token),...nativePrefixWrites(db,state.intakeReceipts??[],token,previous&&new Set(previous.get('intakeReceipts')?.keys())),
     ...automationOrigins(db,state,token,previous&&new Set(previous.get('apiOutbox')?.keys()))]
 }
 export function workspaceWrite(db:D1Database,state:State,revision:number,authority:{sql:string;values:(string|number|null)[]},token=crypto.randomUUID()) {

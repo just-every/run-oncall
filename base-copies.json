@@ -88,7 +88,7 @@
       },
       "acknowledged": {
         ".github/workflows/verify.yml": {
-          "sha256": "a53304900348e7b4a846c733a63c11856cc00f15e8fd8068017c27d74e6b629b",
+          "sha256": "380f164d9de7dadc98ee47ac1ef1435fdc4363e28591ff0e834090947990b5d5",
           "mode": "100644"
         }
       }
@@ -3469,7 +3469,7 @@
       },
       "acknowledged": {
         "src/mail.server.d.mts": {
-          "sha256": "6a333021dfc8c78f0920ca45da164b206bd224934b79e8e34a27371ab70e0d5b",
+          "sha256": "9768d195e609b43a5b57b3451ca71c52b718252f946c829e11d2d5f34cddfe7e",
           "mode": "100644"
         }
       }

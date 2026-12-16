@@ -6,11 +6,21 @@ const writes = (sql: string) => /^(?:INSERT|REPLACE|UPDATE|DELETE)\b/i.test(sql.
 
 /** Every application write, including a single-statement run/RETURNING, shares D1's batch rollback. */
 export function auditedDatabase(database: D1Database, context: AuditContext) {
+  const result = batchDatabase(database, context)
+  bindAuditContext(result.db, context)
+  return result
+}
+
+// The installation boundary sits below audit, including first-run and raw
+// operations. Use the same statement unwrapping and RETURNING semantics.
+export type Submit = <T>(statements: D1PreparedStatement[]) => Promise<D1Result<T>[]>
+export function batchDatabase(database: D1Database, context: AuditContext | Submit) {
   const originals = new WeakMap<object, { statement: D1PreparedStatement; sql: string; write: boolean }>()
   async function batch<T>(statements: D1PreparedStatement[], finalOutcome?: AuditOutcome): Promise<D1Result<T>[]> {
     const entries = statements.map(statement => originals.get(statement) ?? { statement, sql: '', write: false })
     const sharedWrites = entries.filter(entry => entry.write)
     if (!finalOutcome && !sharedWrites.length) return database.batch<T>(entries.map(entry => entry.statement))
+    if (typeof context === 'function') return context<T>(entries.map(entry => entry.statement))
     // Base records policy decisions itself. Its custody/audit writes must not
     // look like repeated executions of the native action that preceded them.
     const sharedPersistence = sharedWrites.length>0&&sharedWrites.every(entry=>/^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|UPDATE|DELETE\s+FROM)\s+agent_door_/i.test(entry.sql))
@@ -53,6 +63,5 @@ export function auditedDatabase(database: D1Database, context: AuditContext) {
     const value = Reflect.get(target, property)
     return typeof value === 'function' ? value.bind(target) : value
   } })
-  bindAuditContext(db, context)
   return { db, record: (outcome: AuditOutcome) => batch([], outcome) }
 }

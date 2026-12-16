@@ -16,13 +16,18 @@ export function directAccount(repeats=0){
 
 export async function directEscalation(){
   const clock=Date.now(),token=randomUUID(),key=randomUUID(),relay='https://relay.example.invalid/api/managed-mail/send'
-  const deliveries=[]
+  const deliveries=[],texts=[],textRelay='https://relay.example.invalid/api/managed-mail/text'
   const w=await automationRuntime(async request=>{
-    if(request.url!==relay||request.method!=='POST'||request.headers.get('authorization')!=='Bearer '+key)return new Response(null,{status:403})
+    if(request.method!=='POST'||request.headers.get('authorization')!=='Bearer '+key)return new Response(null,{status:403})
+    if(request.url===textRelay){
+      texts.push(await request.json())
+      return Response.json({code:'managed_text_limited'},{status:429,headers:{'Retry-After':'421'}})
+    }
+    if(request.url!==relay)return new Response(null,{status:403})
     const {to,text}=await request.json()
     deliveries.push({to,text})
     return Response.json({queued:true,accepted:true,messageId:'<'+randomUUID()+'@relay.example.invalid>'},{status:202})
-  },{clock,bindings:()=>({SETUP_TOKEN:token,MAIL_PROVIDER:'rer',MAIL_FROM:'Oncall <app@example.invalid>',MAIL_API_KEY:key,MAIL_RELAY_URL:relay})})
+  },{clock,bindings:()=>({SETUP_TOKEN:token,MAIL_PROVIDER:'rer',MAIL_FROM:'Oncall <app@example.invalid>',MAIL_API_KEY:key,MAIL_RELAY_URL:relay,TEXT_RELAY_URL:textRelay})})
   const ok=(r,status=200)=>{assert.equal(r.status,status,r.value?.error??'Unexpected status');return r.value}
   const native=id=>'pagerduty:'+id
   try{
@@ -107,6 +112,27 @@ export async function directEscalation(){
     assert.equal(deliveries.length,21)
     assert.equal((await w.outboundRequests()).length,21)
     assert.ok((await api('state')).alerts.every(a=>a.onCall?.state!=='running'))
-    console.log('PASS five service links, reviewed people, direct groups, held import, timed repeats, recovery and pause. 21 local sink requests.')
+    // On the last repeated level, Retry-After lands a second past the end.
+    // Completion, pause and reactivation must never revive that delivery.
+    await api('members/'+ids[0]+'/notification-rules',{revision:1,
+      contacts:[{id:'mobile',type:'sms',label:'Account',address:'',countryCode:null}],
+      rules:[{id:'text',contact:'mobile',delayMinutes:5,urgency:'high'}]})
+    const change=async active=>api(route,{...control,active,revision:(await read())[0].revision,strategies:active?control.strategies:[]})
+    await change(true)
+    await event(4,'final')
+    await tick(45)
+    const alert=(await api('state')).alerts.find(a=>a.onCall?.state==='running')
+    const page=async()=>(await api('on-call/notifications?alert='+alert.id)).runs[0].pages.find(p=>p.channel==='sms')
+    assert.equal(texts.length,1)
+    assert.deepEqual(Object.keys(texts[0]),['text'])
+    const last=await page()
+    assert.deepEqual([last.step,last.attempts,last.status,last.nextAttempt],[4,1,'failed',clock+52*60000+1000])
+    await tick(52)
+    await change(false)
+    await change(true)
+    await tick(53)
+    assert.equal(texts.length,1)
+    assert.deepEqual(await page(),last)
+    console.log('PASS five service links, reviewed people, direct groups, held import, timed repeats, recovery, pause and expired final retry.')
   } finally {await w.close()}
 }
