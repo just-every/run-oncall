@@ -21,6 +21,7 @@ import { RoutedSenderSetup } from './RoutedSenderSetup';
 import { isReceiver } from '../intake/receiver-stage';
 import './routing.css';
 
+type RoutingSource = IntakeSource & {prepared?:boolean};
 type Props={state:State;admin:boolean;busy:boolean;run:IntakeRun};
 function OrchestrationDecision({label,value,state,source}:{label:string;value:RoutingExplanation;state:State;source:IntakeSource}) {
  const decision=value.serviceDecision,owner=decision?.owner??(value.service===null?source.routing?.owner:null);
@@ -29,15 +30,18 @@ function OrchestrationDecision({label,value,state,source}:{label:string;value:Ro
 
 export function RoutingWorkspace(props:Props) {
   const [selected,setSelected]=useState(''),uid=useId(),sources=(props.state.intakeSources??[]).filter(s=>s.routing&&!s.id.startsWith('native:'));
-  const source=sources.find(s=>s.id===selected)??sources[0];
+  const source:RoutingSource|undefined=sources.find(s=>s.id===selected)??sources[0];
+  // Keep ordinary controls open through rotation and revocation. A new preparation
+  // can reuse the same source ID, but must never inherit its previous confirmation.
+  const identity=source && JSON.stringify([source.id,source.prepared ? source.revision : null]);
   return <div className="routing-workspace">
     {sources.length>1&&<label className="field"><span id={uid}>Routed integration</span><select aria-labelledby={uid} value={source?.id} onChange={e=>setSelected(e.target.value)}>{sources.map(s=><option key={s.id} value={s.id}>{s.name}{s.routing?.team?' · '+(props.state.teams?.find(t=>t.id===s.routing!.team)?.name??'Team unavailable'):''} · {s.active?'active':'inactive'}</option>)}</select></label>}
-    {source?<RoutingKey key={source.active?source.id:source.id+':'+source.revision} {...props} source={source}/>:<section className="panel padded"><h2>Routed integration keys</h2><p>Send several services through one monitoring key. Ordered rules choose one allowed service for each event, before that service’s coordination policy runs.</p></section>}
+    {source?<RoutingKey key={identity} {...props} source={source}/>:<section className="panel padded"><h2>Routed integration keys</h2><p>Send several services through one monitoring key. Ordered rules choose one allowed service for each event, before that service’s coordination policy runs.</p></section>}
     {props.admin&&<RoutingKeyForm state={props.state} busy={props.busy} run={props.run} defaultOpen={!sources.length} onCreated={setSelected}/>}
   </div>;
 }
 
-function RoutingKey({state,admin,busy,run,source}:Props&{source:IntakeSource & {prepared?:boolean}}) {
+function RoutingKey({state,admin,busy,run,source}:Props&{source:RoutingSource}) {
   const initial=source.routing!.versions.at(-1)!,draft=useVersionDraft('routed-key',source.id,initial.version,{rules:initial.rules,catchAll:initial.catchAll});
   const base=draft.baseVersion,rules=draft.value.rules,catchAll=draft.value.catchAll,setRules=(rules:RoutingRule[])=>draft.edit({...draft.value,rules}),setCatchAll=(catchAll:string|null)=>draft.edit({...draft.value,catchAll});
   const [clientSecret,setSecret]=useState('');
