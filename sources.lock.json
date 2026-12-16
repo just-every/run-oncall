@@ -7468,7 +7468,7 @@
       "executable": false
     },
     "tests/member-coordination-browser.mjs": {
-      "sha256": "ca0fd188aeff8d9a3f0b68894970cb864f41a6d79c2d1fcc21fa9ef93955469d",
+      "sha256": "048cecd45953fb6e14c057391f70c3ee2401eb63eeedc83661141447f593c0b4",
       "executable": false
     },
     "tests/missed-ack-flow.mjs": {
