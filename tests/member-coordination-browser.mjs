@@ -67,13 +67,23 @@ async function serviceDirectorySearch(page, ownerPage, dependentId) {
  const before = await snapshot();
  assert.equal(before.paging.paging, 'OFF');
  const outboundBefore = await worker.outboundRequests();
+ // Each detail mounts an independently audited sample alert. Keep both tabs
+ // alive so we can compare the entire directory journey before letting either
+ // sample reach the Worker, then finish both real requests.
+ const phone = await page.context().newPage();
+ phone.on('pageerror', error => errors.push(error.message));
+ const previewUrl = worker.origin + '/api/urgency/preview';
+ const release = Promise.withResolvers();
+ const samples = [];
  const outbound = [];
  const observe = request => {if (new URL(request.url()).origin !== worker.origin) outbound.push(request.url());};
  page.context().on('request', observe);
  try {
   const directoryPath = '/settings/services';
-  const directory = page.getByRole('region', {name:'Services', exact:true});
-  const search = directory.getByRole('searchbox', {name:'Search by service name or environment'});
+  const directoryFor = tab => tab.getByRole('region', {name:'Services', exact:true});
+  const searchIn = region => region.getByRole('searchbox', {name:'Search by service name or environment'});
+  const directory = directoryFor(page);
+  const search = searchIn(directory);
   const clear = directory.getByRole('button', {name:'Clear search', exact:true});
   const links = directory.getByRole('link');
   const path = service => directoryPath + '/' + encodeURIComponent(service.id);
@@ -81,10 +91,10 @@ async function serviceDirectorySearch(page, ownerPage, dependentId) {
    const owner = state.members.find(member => member.id === service.owner);
    return service.name + ' ' + service.environment + ' · ' + (owner?.name ?? 'Unassigned');
   };
-  const result = service => directory.getByRole('link', {name:linkText(service), exact:true});
+  const result = (region, service) => region.getByRole('link', {name:linkText(service), exact:true});
   const assertResult = async service => {
    await expect(links).toHaveText([linkText(service)], {useInnerText:true});
-   await expect(result(service)).toHaveAttribute('href', path(service));
+   await expect(result(directory, service)).toHaveAttribute('href', path(service));
   };
 
   await page.goto(worker.origin + directoryPath);
@@ -103,19 +113,31 @@ async function serviceDirectorySearch(page, ownerPage, dependentId) {
   await expect(directory.getByRole('status')).toBeEmpty();
   await expect(links).toHaveText(state.services.map(linkText), {useInnerText:true});
 
-  for (const width of [1440,390]) {
-   await page.setViewportSize({width, height:1000});
-   await page.goto(worker.origin + directoryPath);
-   await search.fill('sTaGiNg');
-   await search.press('Tab');
-   await page.keyboard.press('Tab');
-   const link = result(dependent);
+  for (const [tab, width] of [[page,1440],[phone,390]]) {
+   const region = directoryFor(tab);
+   const field = searchIn(region);
+   await tab.setViewportSize({width, height:1000});
+   await tab.goto(worker.origin + directoryPath);
+   await field.fill('sTaGiNg');
+   await field.press('Tab');
+   await tab.keyboard.press('Tab');
+   const link = result(region, dependent);
    await expect(link).toBeFocused();
-   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `service search fits ${width}`);
-   await directory.screenshot({path:`${captureDirectory}/oc023-service-search-${width}.png`});
-   await page.keyboard.press('Enter');
-   await page.waitForURL(worker.origin + path(dependent));
-   const detail = page.getByRole('article', {name:dependent.name, exact:true});
+   assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `service search fits ${width}`);
+   await region.screenshot({path:`${captureDirectory}/oc023-service-search-${width}.png`});
+   await tab.route(previewUrl, async route => {
+    await release.promise;
+    await route.continue();
+   }, {times:1});
+   const sample = tab.waitForRequest(previewUrl);
+   await tab.keyboard.press('Enter');
+   await tab.waitForURL(worker.origin + path(dependent));
+   const request = await sample;
+   assert.equal(request.frame().url(), worker.origin + path(dependent));
+   assert.equal(request.method(), 'POST');
+   assert.equal(request.postDataJSON().service, dependent.id);
+   samples.push(request);
+   const detail = tab.getByRole('article', {name:dependent.name, exact:true});
    await expect(detail.getByRole('heading', {name:dependent.name, exact:true})).toBeVisible();
    if (width === 1440) {
     await expect(detail.getByText(dependent.environment, {exact:true})).toBeVisible();
@@ -125,13 +147,21 @@ async function serviceDirectorySearch(page, ownerPage, dependentId) {
    }
   }
   assert.deepEqual(await snapshot(), before, 'service search and keyboard navigation leave records, revisions, permanent audit and paging unchanged');
+  release.resolve();
+  for (const request of samples) {
+   const response = await request.response();
+   assert.equal(response?.status(), 200);
+   assert.equal(await response.finished(), null);
+  }
   assert.deepEqual(await worker.outboundRequests(), outboundBefore, 'service search and keyboard navigation make zero Worker outbound requests');
   assert.deepEqual(outbound, [], 'service search and keyboard navigation make zero browser outbound requests');
  } finally {
+  release.resolve();
+  await phone.close();
   page.context().off('request', observe);
   await page.setViewportSize({width:1440, height:1000});
  }
- console.log('PROBE OC-023 1: signed-in service directory matched protected names, links, environments and owners, including an Unassigned dependent service. Mixed-case name and environment queries, no match and clear passed at 1440. Tab and Enter opened the correct service at 1440 and 390. Records, revisions, permanent audit and paging matched before and after, with zero outbound requests.');
+ console.log('PROBE OC-023 1: signed-in service directory matched protected names, links, environments and owners, including an Unassigned dependent service. Mixed-case name and environment queries, no match and clear passed at 1440. Tab and Enter opened the correct service at 1440 and 390. Records, revisions, permanent audit and paging matched before the detail previews ran. Both previews succeeded with zero outbound requests.');
 }
 
 // Extend the existing autosave journey through the service and review screens.
