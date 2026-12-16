@@ -2,6 +2,7 @@ import type { Bindings } from '../auth.server'
 import { changeHash } from '../changes/credentials'
 import { receiverHistory } from './receiver-history'
 import { nativeId } from '../move-in/pagerduty-coverage'
+import { integrationService } from '../move-in/pagerduty-saved-account'
 import { ToolRefusal } from '../modules/agent-door/index'
 import type { NativeAccess } from './native'
 import { receiverSponsor } from './receiver-sponsor'
@@ -27,9 +28,8 @@ export async function receiverSource(env:Bindings, access:NativeAccess, request:
   const rows=records.filter(r=>r.kind==='integrations' && r.sourceId===integration)
   if (rows.length!==1) throw new ToolRefusal('not_found')
   const data=rows[0].payload as Record<string,any>
-  const parents=[data._service,data.service].filter(p=>p!==undefined)
-  if (!parents.length || parents.some(p=>!p || typeof p.id!=='string' || !p.id || nativeId(p.id)!==service) ||
-      records.filter(r=>r.kind==='services' && nativeId(r.sourceId)===service).length!==1 ||
+  const parent=integrationService(rows[0],records)
+  if (!parent || nativeId(parent)!==service ||
       state.services.filter(s=>s.id===service).length!==1 || !access.services.includes(service)) throw new ToolRefusal('invalid_arguments')
   if (!['vendor_inbound_integration','integration_reference',provider+'_inbound_integration'].includes(data.type))
     throw new ToolRefusal('invalid_arguments')

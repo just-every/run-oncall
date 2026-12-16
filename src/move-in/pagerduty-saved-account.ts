@@ -10,6 +10,17 @@ const payload = (record: SavedRecord) => object(record.payload)
 const parent = (record: SavedRecord) => payload(record)._pdParent as Parent | undefined
 const key = (kind: string, id: string) => JSON.stringify([kind, id])
 const recordKey = (record: SavedRecord) => key(record.kind, record.sourceId)
+
+// Review and receiver preparation must agree on the same explicit parent,
+// including when a nested integration also carries a service reference.
+export function integrationService(record: SavedRecord, records: SavedRecord[]) {
+ const data = payload(record)
+ const parents = [data._service, data.service].filter(p => p !== undefined).map(p => object(p).id)
+ const id = parents[0]
+ if (typeof id !== 'string' || !id || parents.some(parent => parent !== id)) return null
+ return records.filter(r => r.kind === 'services' && r.sourceId === id).length === 1 ? id : null
+}
+
 const subscriptionKinds = { incidents: 'incident_subscribers', business_services: 'subscribers' } as const
 function name(record: SavedRecord) {
  const value = payload(record)

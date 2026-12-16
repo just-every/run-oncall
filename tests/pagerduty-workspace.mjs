@@ -187,6 +187,7 @@ export async function pagerDutyWorkspace() {
   await directoryAdoption()
   await accountInputReview()
   await adoptedCatchup()
+  await retainedScheduleAccount()
   await accountActivityReadback()
   await directoryErasure()
 }
@@ -310,6 +311,50 @@ export async function adoptedCatchup() {
     assert.deepEqual(await w.outboundRequests(),[])
   }finally{await w.close()}
 }
+// A separately reviewed shift schedule must not strand the first account or
+// let its adoption consume the schedule, a stale approval or a shared member.
+export async function retainedScheduleAccount() {
+  const w=await localWorker({},{outboundLedger:true})
+  try {
+    const owner=await w.request('/api/setup',{name:'Import owner',password:'synthetic-import-owner-pass'})
+    assert.equal(owner.status,200)
+    const door=ownerDoor(w,owner.cookie)
+    const call=(action,args)=>door.call('pagerduty',action,args)
+    async function checked(file) {
+      const {value:plan}=await door.preview('pagerduty',JSON.stringify(file))
+      assert.equal((await door.apply('pagerduty',plan)).value.job.state,'completed')
+      assert.equal((await call('reconcile',{planId:plan.planId})).value.ok,true)
+      return {planId:plan.planId,reviewedFingerprint:plan.fingerprint}
+    }
+    const account=await checked({users:{users:[{id:'PU1',type:'user',role:'user',name:'Finley',email:'finley@example.org',invitation_sent:false}]},
+      services:{services:[{id:'PS1',name:'Dock',type:'service'}]}})
+    const before=await call('account-preview',account)
+    const [shift]=JSON.parse(await readFile('tests/fixtures/pagerduty-schedules-v3.json')).schedules_v3
+    const head=await checked({schedules_v3:[shift]})
+    await w.stop()
+    await w.start()
+    const jobs=await w.request('/api/move-in/jobs?vendor=pagerduty',undefined,owner.cookie)
+    const original=jobs.value.find(job=>job.door?.planId===account.planId)
+    const input={planId:original.door.planId,reviewedFingerprint:original.door.fingerprint,peopleLinks:{}}
+    const objects=async()=>(await w.request('/api/move-in/objects',undefined,owner.cookie)).value
+    const schedule=async()=>(await objects()).find(row=>row.targetKind==='pagerduty_schedule_v3')
+    const paused=await schedule()
+    assert.equal(paused.value.paused,true)
+    assert.equal((await door.undo('pagerduty',input.planId)).status,409)
+    assert.equal((await call('account-adopt',{...input,workspaceFingerprint:before.value.workspaceFingerprint})).status,409)
+    const {value:review}=await call('account-preview',input)
+    assert.equal(review.retained.headPlanId,head.planId)
+    const receipt=await call('account-adopt',{...input,workspaceFingerprint:review.workspaceFingerprint})
+    assert.equal(receipt.value.alreadyAdopted,false)
+    assert.equal((await objects()).find(r=>r.targetKind==='user').value.adopted.memberId,'pagerduty:PU1')
+    assert.deepEqual(await schedule(),paused)
+    assert.equal((await call('account',{})).value.planId,head.planId)
+    assert.equal((await door.undo('pagerduty',head.planId)).value.job.state,'undone')
+    assert.equal((await door.undo('pagerduty',input.planId)).status,409)
+    assert.deepEqual(await w.outboundRequests(),[])
+  } finally { await w.close() }
+}
+
 export async function accountActivityReadback() {
   const w=await localWorker({},{outboundLedger:true})
   try {

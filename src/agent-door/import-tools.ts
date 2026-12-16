@@ -3,6 +3,7 @@ import { adoptionPeople, runImport } from '../move-in/owner-door'
 import { ToolRefusal, type ToolContext, type ToolDefinition } from '../modules/agent-door/index'
 import { nativeAccess, nativeAudit, nativeCall } from './native'
 
+import { receiverSponsor } from './receiver-sponsor'
 import { importEffects, importPrincipal, importEnabled } from './import-effects'
 import type { EffectFence } from './effect-authority'
 
@@ -29,7 +30,8 @@ export function importTools(env: Bindings): ToolDefinition[] {
     return nativeCall(()=>adoptionPeople(env.DB,member.id,planId,reviewedFingerprint))
   }
   async function run(args:Record<string,unknown>,ctx:ToolContext,fence?:EffectFence) {
-      const {member,guard}=await current(args,ctx)
+      const access=await current(args,ctx)
+      const {member,guard}=access
       if (fence) {
         guard.sql+=' AND ('+fence.sql+')'
         guard.values.push(...fence.values)
@@ -61,7 +63,8 @@ export function importTools(env: Bindings): ToolDefinition[] {
         sql:`(${guard.sql}) AND EXISTS(SELECT 1 FROM bs_settings WHERE singleton=1 AND stopped=0 AND owner_id IS NOT NULL)`,
         params:guard.values,
       })
-      const response=await nativeCall(()=>runImport(request,env,member,authority,true,fence?importPrincipal(ctx):undefined))
+      const sponsor=async()=>JSON.stringify([await receiverSponsor(env,access),ctx.agent.id,ctx.clientId,ctx.consent])
+      const response=await nativeCall(()=>runImport(request,env,member,authority,true,fence?importPrincipal(ctx):undefined,sponsor))
       const result=await response.json() as {code?:string;error?:string}
       // A switch closed inside the write aborts the batch as the kit's generic conflict; say why.
       if(fence && !response.ok && result.error==='import_door_conflict'

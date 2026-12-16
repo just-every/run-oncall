@@ -19,7 +19,7 @@ import { alreadyImported, changedSinceImport, Refusal, supersededBy } from './re
 import { expireInterruptedImports, importAttempt } from './import-lifecycle'
 import { pagerdutyAccount } from './pagerduty-saved-account'
 import { DoorError } from '../modules/import-kit/src/door/protocol'
-import { allowAccountUndo, clearCheckedLineage, snapshotHeld } from './check-state'
+import { allowAccountUndo, clearCheckedLineage, latestPagerDutyJob, snapshotHeld } from './check-state'
 import { reviewCoverageWarnings, savedReviewItems as review } from './review-copy'
 import { explainNativeEdit } from './native-check'
 
@@ -179,7 +179,7 @@ export async function ownerImport(c: any): Promise<Response> {
 }
 
 /** Shared import workflow. The browser and agent mounts supply independent live authority. */
-export async function runImport(request:Request, env:Bindings, actor:Member, authority:()=>D1Sql, agent = false, effectPrincipal?:string):Promise<Response> {
+export async function runImport(request:Request, env:Bindings, actor:Member, authority:()=>D1Sql, agent = false, effectPrincipal?:string, sponsor?:()=>Promise<string>):Promise<Response> {
  const base=env.DB
  const vendor = request.headers.get('X-Import-Source') ?? '', source = importSource(vendor)
  if (!source) return answer({ error: 'unknown_import_source' }, 400)
@@ -199,8 +199,9 @@ export async function runImport(request:Request, env:Bindings, actor:Member, aut
     WHERE p.id=? AND p.installation_id=? AND p.namespace=? AND j.destination='oncall'`)
     .bind(input.planId, IMPORT_DOOR_KEY, vendor).first<{principal_id:string}>()
   : null
+ const email = await approver(db, actor)
  const door = createImportOperatorHandler({ database: db, targets, destination: 'oncall', format: 'json', limits: DOOR_LIMITS, ownerPrincipalId: checkOwner?.principal_id ?? actor.id,
-  installationId: IMPORT_DOOR_KEY, appOrigin: runtimeBindings(env).AUTH_ORIGIN, ownerEmail: await approver(db, actor), namespace: vendor,
+  installationId: IMPORT_DOOR_KEY, appOrigin: runtimeBindings(env).AUTH_ORIGIN, ownerEmail: email, namespace: vendor,
   authorize: async () => session, reconciliationDetails, explainNativeEdit, allowUndo:allowAccountUndo, onReconciled:clearCheckedLineage, ...source })
  const send = async (sent: Request) => {
   const response = (await door(sent)) ?? answer({ error: 'not_found' }, 404)
@@ -212,7 +213,8 @@ export async function runImport(request:Request, env:Bindings, actor:Member, aut
   const origin=runtimeBindings(env).AUTH_ORIGIN
   if(new URL(request.url).origin!==origin || request.headers.get('Origin')!==origin) return answer({error:'origin_required'},403)
   if(request.method!=='POST') return answer({error:'Use POST'},405)
-  try { return answer(await adoptPagerDutyAccount(read,db,authority,actor,input,action)) }
+  read.access={...read.access,email}
+  try { return answer(await adoptPagerDutyAccount(read,db,authority,actor,input,action,sponsor)) }
   catch(error) { if(error instanceof Fault)return refusal(error);throw error }
  }
  if (action === 'plan') {
@@ -290,6 +292,8 @@ export async function runImport(request:Request, env:Bindings, actor:Member, aut
   // reversal intent: a refused Undo leaves the import completed, as it always did. One that lands meanwhile is still named below.
   const own = await ownJob(db, input.planId, vendor, actor.id), blocked = own ? await undoRefusal(db, own) : null
   if (blocked) return refusal(blocked)
+  if (own && vendor==='pagerduty' && !await db.prepare('SELECT 1 WHERE '+latestPagerDutyJob).bind(own).first())
+   return refusal(new Refusal(409,'A newer PagerDuty import depends on this account. Review the latest job first. Nothing was undone.','IMPORT_SUPERSEDED'))
   const response = await send(request)
   if (response.ok) await forget(db, input.planId)
   if (response.status === 409 && await code(response) === 'import_door_conflict') {
