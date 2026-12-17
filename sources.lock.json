@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "127bfd66e545dcf4622a912c9a46b4b993fe7769473636555fb608a387d8a774",
+      "sha256": "b56fa565d49b601971b0eeab0734ccf87f1e91436d7eac7f295cfce33b2ae6f0",
       "executable": false
     },
     "CLAUDE.md": {
@@ -449,6 +449,10 @@
     },
     "HANDOVER.md": {
       "sha256": "57df3cf88464483581ebe2c458e24311b49675173b5af652d6f8d5a471a097b8",
+      "executable": false
+    },
+    "importers.json": {
+      "sha256": "2681c0a1dca1bd94b94e287e49ebd11e89ce5b90188c6e53c08228061005b320",
       "executable": false
     },
     "LICENSE": {
@@ -848,7 +852,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "8c56a30d468d2c3628d9e50f8164374b5097a2aa790f7dfe5e801cc1f26b4115",
+      "sha256": "f1e2ba581a2febc63fd35a3e10aabbd00226b61ee6e26165abaa73115992746d",
       "executable": false
     },
     "patches/miniflare@5.20260907.0-alpha.patch": {
@@ -948,7 +952,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "9c1db527fb5dde072a4f5483fba679f6c586167faa11569f35f9549f2cd682b9",
+      "sha256": "3e94bafdcf3257ee929b8d5d0744ce2b7b8dd628df9c384c4739240fe72845a9",
       "executable": false
     },
     "RELEASE.md": {
@@ -1828,7 +1832,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "1278cd277ec219df388856fac6398199e0527796baf384e81db20f9972607225",
+      "sha256": "566221a7921f81094d648a68b5b84789c4e66b90c836b9f79d7bad3f365d78b9",
       "executable": false
     },
     "src/agent-door/alert-tools.ts": {
