@@ -1,7 +1,8 @@
 # 0.5.76 · 2026-12-17
 
 - Oncall now declares its PagerDuty and Opsgenie move-ins in `importers.json`, so a Business plan or an agent that replaces either tool finds **Settings → Move in** (a saved file or a read-only key) and the [Move in guide](docs/move-in.md).
-- Declaring a move-in grants no access. Importing still needs a current administrator, the Business import door stays off until the installation owner turns it on, and paging stays off. No application code changed.
+- Declaring a move-in grants no access. Importing still needs a current administrator, the Business import door stays off until the installation owner turns it on, and paging stays off.
+- PagerDuty's `limited_user` (Responder) now moves in as a responder, where it arrived as an inactive viewer and stopped adoption of any escalation policy that pages that person. `restricted_access` and `read_only_limited_user` keep arriving as inactive viewers, each with its own reason, because their access is scoped to granted teams, objects or status pages. No one gains access.
 
 ### Upgrade from 0.5.75 or 0.5.74
 
@@ -18,7 +19,7 @@ SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
 
 If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
 
-This update adds the root `importers.json`, which declares the PagerDuty and Opsgenie move-ins at Settings → Move in, with release metadata. It changes no application code, migration, permission, default or responder behaviour, and it grants no access. Moving in still needs a current administrator session. The Business import door stays off, and `/api/rer/import/*` answers 404, until the installation owner turns on **Allow Business imports** or an approved Business installation first claims with `RER_IMPORT_DOOR=on`; paging stays off.
+This update adds the root `importers.json`, which declares the PagerDuty and Opsgenie move-ins at Settings → Move in, with release metadata. The one application change is the PagerDuty role map: `limited_user` (Responder) moves in as a responder, and `restricted_access` and `read_only_limited_user` stay inactive viewers with their own reasons. It changes no migration, permission, default or existing member, and it grants no access. Moving in still needs a current administrator session. The Business import door stays off, and `/api/rer/import/*` answers 404, until the installation owner turns on **Allow Business imports** or an approved Business installation first claims with `RER_IMPORT_DOOR=on`; paging stays off.
 
 Keep the project pin at rer 0.2.233. Use an installed rer launcher at 0.2.238 or later. This update adds no migration. When upgrading from earlier releases, apply migrations/core/0188_receiver_results.sql separately after 0186_page_starts.sql and 0187_notification_additions.sql.
 

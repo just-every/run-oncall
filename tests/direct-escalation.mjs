@@ -3,7 +3,8 @@ import {randomUUID} from 'node:crypto'
 import {automationRuntime,ownerDoor} from './worker.mjs'
 
 const reference=(type,id)=>({type:type+'_reference',id})
-const people=['Jules','Tori','Leah'].map((name,i)=>({id:'PU'+i,name,email:name.toLowerCase()+'@example.invalid',role:'user',type:'user',invitation_sent:false}))
+// PagerDuty's API names Responder limited_user. Tori is level 2 only, so adoption depends on that role.
+const people=['Jules','Tori','Leah'].map((name,i)=>({id:'PU'+i,name,email:name.toLowerCase()+'@example.invalid',role:i===1?'limited_user':'user',type:'user',invitation_sent:false}))
 const services=['Search','Billing','Registry','Edge','Directory'].map((name,i)=>({id:'PS'+i,name,type:'service',escalation_policy:reference('escalation_policy','PE1')}))
 export function directAccount(repeats=0){
   const policy={type:'escalation_policy',id:'PE1',name:'Central response',num_loops:repeats,
@@ -41,15 +42,17 @@ export async function directEscalation(){
     const preview=async source=>door.preview(vendor,Buffer.from(JSON.stringify(source)))
     const account=directAccount(1)
     const before=await api('state')
-    for(const bad of ['missing','duplicate','foreign','strategy']){
+    for(const bad of ['missing','duplicate','foreign','strategy','role']){
       const data=structuredClone(account),p=data.escalation_policies.escalation_policy
       if(bad==='missing')p.services.pop()
       if(bad==='duplicate')p.services[0]=p.services[1]
       if(bad==='foreign')p.escalation_rules[1].targets[0].id='unknown'
       if(bad==='strategy')p.escalation_rules[0].escalation_rule_assignment_strategy='unknown'
+      if(bad==='role')data.users.users[1].role='restricted_access'
       const response=await preview(data)
       const plan=ok(response)
-      await call('account-preview',{planId:plan.planId,reviewedFingerprint:plan.fingerprint},400)
+      const refusal=await call('account-preview',{planId:plan.planId,reviewedFingerprint:plan.fingerprint},400)
+      if(bad==='role')assert.match(refusal.error,/eligible exported user/)
       await call('discard',{planId:plan.planId})
     }
     const plan=ok(await preview(account)),base={planId:plan.planId,reviewedFingerprint:plan.fingerprint,peopleLinks:{PU0:(await api('session')).member.id}}

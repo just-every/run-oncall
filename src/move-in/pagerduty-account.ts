@@ -13,7 +13,13 @@ import { sourceStanding, type PersonLinks } from './pagerduty-people'
 
 const incidentStates=new Map<string,Incident['state']>([['triggered','declared'],['acknowledged','acknowledged'],['resolved','resolved']])
 const contactTypes=new Map<string,Contact['type']>([['email_contact_method','email'],['sms_contact_method','sms'],['phone_contact_method','phone']])
-const roles = new Map<string,Role>([['owner','admin'],['admin','admin'],['user','responder'],['observer','viewer'],['read_only_user','viewer']])
+// PagerDuty API role names: limited_user is Responder, user is Manager, read_only_user is Full Stakeholder.
+const roles = new Map<string,Role>([['owner','admin'],['admin','admin'],['user','responder'],['limited_user','responder'],['observer','viewer'],['read_only_user','viewer']])
+// Named PagerDuty roles with no equivalent. Each stays an inactive viewer: an Oncall role is workspace-wide, so taking either would widen access.
+const scopedRoles = new Map([
+  ['restricted_access','Restricted Access is limited to the teams and objects it is granted. Inactive viewer profile.'],
+  ['read_only_limited_user','Limited Stakeholder sees only internal status pages and its own profile. Inactive viewer profile.'],
+])
 type Difference = {kind:string;id:string;field:string;reason:string}
 type Source = {kind:string;id:string;data:Record<string,any>}
 // Read original envelope fields so this check also protects plans saved by
@@ -103,7 +109,7 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
       role:role??'viewer',active:!!role && eligible && confirmed && permitted})
     if(state.members.filter(m=>m.name===member.name).length>1) fail('Conflicting workspace name for '+r.id,409)
     if(!available) note(r,'name','Duplicate display name. Appended the stable source ID.')
-    if(!role) note(r,'role','Role scope has no safe equivalent. Inactive viewer profile.')
+    if(!role) note(r,'role',scopedRoles.get(u.role)??'Role scope has no safe equivalent. Inactive viewer profile.')
     if(!confirmed) note(r,'invitation_sent','Outstanding or unknown invitation status. Profile remains inactive.')
     createdUsers++
     members.set(r.id,member);carry(r,['id','name','role','invitation_sent','teams','contact_methods','notification_rules'])
