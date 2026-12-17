@@ -284,7 +284,7 @@
       "executable": false
     },
     "docs/paging.md": {
-      "sha256": "5f188d970d6171fd26a1dd392a0ad90e78ca2fa28e8b9e360b617e774c057c56",
+      "sha256": "ba1b6ac3400d2391d17b443d4eebe8f195fba50779361a364d7ecaf9c2c72187",
       "executable": false
     },
     "docs/readiness.md": {
@@ -1816,7 +1816,7 @@
       "executable": false
     },
     "scripts/verify-shards.json": {
-      "sha256": "d44c2b935a3e8492844be7ce04df24ff9786ef12cfc24b648f4caa168bc515ec",
+      "sha256": "e6845637c497a83b7a3bab26232f304caa9600db02a315490a5fdf307e1d740e",
       "executable": false
     },
     "scripts/write-agent-surface.mjs": {
@@ -2032,7 +2032,7 @@
       "executable": false
     },
     "src/alerts/AlertNotificationRun.tsx": {
-      "sha256": "653fefa0eb842b0613f6251d7068914ece6b3acd3a9685ee01d054073ba929ef",
+      "sha256": "d102d1361aea64cd3b196358d179229bb4d6fb98629e203a4cc2356db0a086bf",
       "executable": false
     },
     "src/alerts/AlertPage.tsx": {
@@ -2708,7 +2708,7 @@
       "executable": false
     },
     "src/family/response-operations/domain.ts": {
-      "sha256": "1345af77f3b9f9123e5ef96bd50d4a8432bce45d952b747e9b6aa236e1a954b8",
+      "sha256": "43afc959748eb87634202695741aec51cf72c1ad181cd7e3d3e567025085ca00",
       "executable": false
     },
     "src/family/response-operations/escalation.ts": {
@@ -2740,15 +2740,19 @@
       "executable": false
     },
     "src/family/response-operations/on-call-notifications/direct.ts": {
-      "sha256": "a902761ad43ea668296c55f9c2d8119f94a777aaffe56faf54b545d5637d2b7f",
+      "sha256": "687bb8022ab054fa7c7aea6629eaa6c8b509fc532e2b6ecf559dd7d5102db39e",
       "executable": false
     },
     "src/family/response-operations/on-call-notifications/eligibility.ts": {
-      "sha256": "3611047ee0596bf7f97e26edbd9340b74aa02d3bace3b71af53edd0e1ff70efa",
+      "sha256": "b6c435c7760074e9cad7dbbb2df505cabcd16cf13f6c759a869e2f2a2e2fcd92",
       "executable": false
     },
     "src/family/response-operations/on-call-notifications/email.ts": {
       "sha256": "ec7a9aefb7c93972b03e9b6c121de4ac7799770becafc77ad598f7e5efaec72a",
+      "executable": false
+    },
+    "src/family/response-operations/on-call-notifications/epoch.ts": {
+      "sha256": "7706bf49df9eecde9b4051898d321207d073203e4e50af67cb6472e8a13f484a",
       "executable": false
     },
     "src/family/response-operations/on-call-notifications/handoff.ts": {
@@ -2756,11 +2760,11 @@
       "executable": false
     },
     "src/family/response-operations/on-call-notifications/model.ts": {
-      "sha256": "65784f2427bbef3b4294e208a9ebe34d41a53de3bb315e9e8579c62eb9198b36",
+      "sha256": "0db764e02f31ea80e9230676d47c5aed9cd9e25c936340173ed9c95636adb71c",
       "executable": false
     },
     "src/family/response-operations/on-call-notifications/read.ts": {
-      "sha256": "48e3f3a8ebd86b8cf66cd0690e9c43be0bd5cb9bdecfadb9ff46dd4e58d08fe5",
+      "sha256": "ea5686d3a44be2d5628f3c4ddf68463972ec33701b9e525514014ff7e90a5827",
       "executable": false
     },
     "src/family/response-operations/on-call-notifications/revoke.ts": {
@@ -2777,6 +2781,10 @@
     },
     "src/family/response-operations/on-call-notifications/text.ts": {
       "sha256": "e7c0b756aedf5265c7e32243d7d27941e54dbb9a4249ec2b62cda0d981a92ddd",
+      "executable": false
+    },
+    "src/family/response-operations/on-call-notifications/validate.ts": {
+      "sha256": "7e40a572de7465e8a5ddbfaadf5c77ae2a80e3b78867a97bab7d9eb4c60a1928",
       "executable": false
     },
     "src/family/response-operations/paging-archive.ts": {
@@ -6588,7 +6596,7 @@
       "executable": false
     },
     "src/response-policy/model.ts": {
-      "sha256": "71d1f65f31214fa7f5db3bddef9baea8e3aa7fdf013e7afb2885604b7d2f5fd5",
+      "sha256": "d6719abccf7ad297f6229e60128922183a6a1fe63aba5a2eece88cd434e04e6f",
       "executable": false
     },
     "src/response-policy/receipts.ts": {
@@ -7713,6 +7721,10 @@
     },
     "tests/paging-sender.mjs": {
       "sha256": "ce01934c1a1c67fa5539218c0255cb559e44fad44a8490bb939c9467418a577d",
+      "executable": false
+    },
+    "tests/paging-urgency-raise.mjs": {
+      "sha256": "2fe25e9c7fb85bd3d0a41b00d28e49427c128382a3596122e244ebbaf0e09910",
       "executable": false
     },
     "tests/paused-policy-target.mjs": {

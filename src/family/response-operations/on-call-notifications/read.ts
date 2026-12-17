@@ -1,4 +1,5 @@
 import {boundary,totalSteps} from './direct.ts'
+import {currentRecord,epochOf} from './epoch.ts';
 import {fail,type State} from '../domain.ts';
 
 // Stored run outcomes end with the claim "no sender, paging OFF", written before Oncall had a sender and kept as
@@ -19,18 +20,20 @@ export function onCallNotifications(state:State,query:{incident?:string;alert?:s
     .map(a=>{
       const run = a.onCall!, incident = state.incidents.find(i=>i.id===run.incident) ?? state.incidents.find(i=>i.alerts.includes(a.id));
       const answered=run.state==='stopped'&&['Stopped: incident acknowledged','Stopped: alert acknowledged'].includes(run.outcome);
-      const records=[...run.records].sort((x,y)=>x.step-y.step||x.dueAt.localeCompare(y.dueAt));
+      // Records from before an urgency raise come first and are read against their own epoch.
+      const records=[...run.records].sort((x,y)=>Number(currentRecord(run,x))-Number(currentRecord(run,y))||x.step-y.step||x.dueAt.localeCompare(y.dueAt));
       return {alert:a.id,service:a.service,incident:incident?.id??null,assignedTo:person(a.coordination?.assignee??incident?.assignee??a.owner??run.assignee),assignedOnCall:person(run.assignee),
         status:answered?'answered' as const:run.state==='running'?'running' as const:'closed' as const,
         state:run.state,step:run.step,policy:run.policy,urgency:run.urgency,startedAt:run.startedAt,secondStepAt:run.secondStepAt,endsAt:run.endsAt,
         endedAt:run.endedAt,outcome:outcome(run.outcome),
+        raise:run.raise?{event:run.raise.event,prior:run.raise.prior&&{...run.raise.prior,outcome:outcome(run.raise.prior.outcome)}}:null,
         records:records.map((r,index)=>{
-          const direct=run.policy.secondStep==='direct'?run.policy:null;
-          const stepEndsAt=direct?new Date(boundary(run.startedAt,direct,r.step)).toISOString():r.step===1?run.secondStepAt:run.endsAt;
-          const next=records.slice(index+1).find(next=>next.step===r.step&&next.dueAt<stepEndsAt);
+          const epoch=epochOf(run,r),direct=epoch.policy.secondStep==='direct'?epoch.policy:null;
+          const stepEndsAt=direct?new Date(boundary(epoch.startedAt,direct,r.step)).toISOString():r.step===1?epoch.secondStepAt:epoch.endsAt;
+          const next=records.slice(index+1).find(next=>next.step===r.step&&currentRecord(run,next)===currentRecord(run,r)&&next.dueAt<stepEndsAt);
           return {id:r.id,step:r.step,person:person(r.member),contact:r.contact,rule:r.rule,dueAt:r.dueAt,recordedAt:r.recordedAt,
-            status:answered?'answered' as const:run.state!=='running'||r.state==='stopped'?'closed' as const:r.state==='pending'&&Date.parse(r.dueAt)>at?'waiting' as const:'due' as const,
-            next:next?'rule' as const:(direct?r.step<totalSteps(direct):r.step===1&&run.policy.secondStep!=='none')?'step' as const:'end' as const,
+            status:answered?'answered' as const:epoch.state!=='running'||r.state==='stopped'?'closed' as const:r.state==='pending'&&Date.parse(r.dueAt)>at?'waiting' as const:'due' as const,
+            next:next?'rule' as const:(direct?r.step<totalSteps(direct):r.step===1&&epoch.policy.secondStep!=='none')?'step' as const:'end' as const,
             waitSeconds:Math.max(0,(Date.parse(next?.dueAt??stepEndsAt)-Date.parse(r.dueAt))/1000),
             state:r.state,outcome:outcome(r.outcome)};
         })};

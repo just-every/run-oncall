@@ -8,6 +8,7 @@ import { authority, fail, type Alert, type Entry, type Event, type Incident, typ
 import { decideResponse, historicalResponsePolicy, publishedResponsePolicy, responseFields, responsePolicyAuditText, validateResponsePolicy } from './rules.ts';
 import { latestRecovery, receiptForEvent, responseReceipt } from './receipts.ts';
 import type { ResponsePolicy } from './types.ts';
+import type { AlertUrgencyEntry } from '../urgency/types.ts';
 
 export { decideResponse, publishedResponsePolicy, responsePolicyAuditText } from './rules.ts';
 export const cancellationText = 'No attempt handed to a provider; nothing to cancel';
@@ -30,15 +31,19 @@ export function publishResponsePolicy(state: State, actor: Member, serviceId: st
   return policy;
 }
 
+// The alert's urgency entries written by this event's own admission: its trigger, an email rule or incomplete custody.
+const admittedBy = (state: State, entry: AlertUrgencyEntry, event: Event) => entry.id === `urgency:${event.id}` || entry.id === `email:${event.eventId}` ||
+  entry.id.startsWith('incomplete:') && !!state.intakeReceipts?.some(r => r.id === entry.id.slice(11) && r.event === event.id);
+
 /** Reproduce final first-admission urgency, including email and incomplete-custody overrides. */
 export function responseAdmissionUrgency(state: State, alert: Alert, first: Event): 'high' | 'low' {
   let urgency = first.urgency?.urgency ?? (first.severity === 'critical' ? 'high' : 'low');
-  for (const entry of alert.urgencyHistory ?? []) {
-    if (entry.id === `urgency:${first.id}` || entry.id === `email:${first.eventId}` ||
-      entry.id.startsWith('incomplete:') && state.intakeReceipts?.some(r => r.id === entry.id.slice(11) && r.event === first.id)) urgency = entry.to;
-  }
+  for (const entry of alert.urgencyHistory ?? []) if (admittedBy(state, entry, first)) urgency = entry.to;
   return urgency;
 }
+/** A later trigger in this generation raised the alert to high urgency at its own admission. */
+const raisedHigh = (state: State, alert: Alert, event: Event) => alert.events[0] !== event.id &&
+  !!alert.urgencyHistory?.some(entry => entry.to === 'high' && admittedBy(state, entry, event));
 
 export const automaticDeclarationText = (event: Event, policyVersion: number, rule: string | null) =>
   `Automatically declared from alert: ${event.title}. Response policy ${policyVersion}; rule ${rule ?? 'default'}. No human acknowledgment has been recorded.`;
@@ -53,7 +58,7 @@ export function finishResponseAdmission(state: State, alert: Alert, event: Event
     obligation.policy = decideResponse(policy, first ? responseAdmissionUrgency(state, alert, first) : 'high', first?.decision.transformation?.severity ?? first?.severity ?? 'critical', first?.decision.policy ?? null);
   }
   if (!event) return;
-  if (event.intent === 'trigger' && alert.events[0] === event.id && !alert.suppressed && automatic) markOnCallStart(state,alert);
+  if (event.intent === 'trigger' && (alert.events[0] === event.id || raisedHigh(state, alert, event)) && !alert.suppressed && automatic) markOnCallStart(state,alert,event);
   if (alert.state === 'recovered') {
     const recovered = state.events.find(e => alert.events.includes(e.id) && e.intent === 'recover');
     if (recovered && !obligation.stoppedAt) {

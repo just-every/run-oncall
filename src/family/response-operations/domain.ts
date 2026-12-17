@@ -1,4 +1,4 @@
-import {validateOnCall,validOnCallEntry} from "./on-call-notifications/model.ts";
+import {validateOnCall,validOnCallEntry} from "./on-call-notifications/validate.ts";
 import {validateTeams,type Team} from '../../teams/model.ts';
 import {approveWorkflow,workflowShape,type ApprovedWorkflow} from '../../orchestration/workflows.ts';
 import {transform,validateTransformation,validateTransformationEvents,type Transformation,type TransformationDecision} from '../../orchestration/transformation.ts';

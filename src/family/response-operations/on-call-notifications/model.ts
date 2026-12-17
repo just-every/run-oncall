@@ -1,9 +1,10 @@
-import {directPolicies} from '../../../schedule-coordination/direct.ts'
-import {boundary,currentDirect,enterLevel,totalSteps,validateTiming,type DirectTiming} from './direct.ts'
+import {directPolicies,type DirectPolicy} from '../../../schedule-coordination/direct.ts'
+import {boundary,currentDirect,enterLevel,totalSteps,type DirectTiming} from './direct.ts'
+import {epochKeys,raisedText,recordBase,type OnCallEpoch,type OnCallRaise} from './epoch.ts';
 import {coverage,scheduleServices,type Schedule} from '../schedules.ts';
-import {servicePolicy,validatePolicy,type EscalationPolicy} from '../escalation.ts';
-import {fail,updateAdmissionDecision,type Alert,type Entry,type Event,type Incident,type State} from '../domain.ts';
-import {memberNotificationRules,validateNotificationRules,type Contact,type NotificationRule} from './rules.ts';
+import {servicePolicy,type EscalationPolicy} from '../escalation.ts';
+import {fail,updateAdmissionDecision,type Alert,type Event,type State} from '../domain.ts';
+import {memberNotificationRules,type Contact,type NotificationRule} from './rules.ts';
 
 /** The alert retains the recipients, rules and times held for each step of its notification run. */
 export const onCallActor = 'system:on-call';
@@ -16,15 +17,18 @@ export type OnCallRun = {
   policy:DirectTiming|{retrySeconds:number;maxAttempts:number;service:string;revision:number;scheduleId:string;secondStep:'backup'|'primary'|'none';primaryWaitSeconds:number;backupWaitSeconds:number};
   urgency:'high'|'low'; incident:string|null; assignee:string|null;
   startedAt:string; secondStepAt:string; endsAt:string; step:number; endedAt:string|null; outcome:string; records:OnCallRecord[];
+  /** Present when a later trigger in the generation raised the alert to high urgency and the run restarted at that event. */
+  raise?:OnCallRaise;
 };
 const iso = (ms:number) => new Date(ms).toISOString();
 
 // Admission is synchronous and workspace-only; the intake write that commits it reads the paging archive.
-const pendingStarts = new WeakMap<State,Set<string>>();
-export function markOnCallStart(state:State,alert:Alert) {
+// Each alert keeps the earliest admitting event of the request: an opening start already reads the raised urgency.
+const pendingStarts = new WeakMap<State,Map<string,string>>();
+export function markOnCallStart(state:State,alert:Alert,event:Event) {
   let ids = pendingStarts.get(state);
-  if(!ids)pendingStarts.set(state,ids=new Set());
-  ids.add(alert.id);
+  if(!ids)pendingStarts.set(state,ids=new Map());
+  if(!ids.has(alert.id))ids.set(alert.id,event.id);
 }
 /** Called by intake writers before their workspace write; a no-op unless this request opened a generation. */
 export async function beginOnCall(db:D1Database,state:State,channels:()=>EnabledChannels) {
@@ -38,22 +42,22 @@ export async function beginOnCall(db:D1Database,state:State,channels:()=>Enabled
 }
 
 function stepRecords(state:State,run:OnCallRun,step:number,member:string|null,from:number,at:number):OnCallRecord[] {
-  const base = {step,member,contact:null,rule:null,dueAt:iso(from),recordedAt:iso(at),state:'recorded' as const,sender:'none' as const};
-  if(member===null)return [{id:`${run.id}:${step}:no-one-on-call`,...base,outcome:`No one on call at step ${step}; operator action required`}];
+  const base = {step,member,contact:null,rule:null,dueAt:iso(from),recordedAt:iso(at),state:'recorded' as const,sender:'none' as const},id = recordBase(run);
+  if(member===null)return [{id:`${id}:${step}:no-one-on-call`,...base,outcome:`No one on call at step ${step}; operator action required`}];
   const {contacts,rules} = memberNotificationRules(state,member);
   const matching = rules.filter(rule=>rule.urgency===run.urgency&&(run.policy.revision!==0||contacts.some(contact=>contact.id===rule.contact&&pageChannel(contact))));
-  if(!matching.length)return [{id:`${run.id}:${step}:${member}:no-rule`,...base,outcome:`No ${run.urgency}-urgency notification rule for this person`}];
+  if(!matching.length)return [{id:`${id}:${step}:${member}:no-rule`,...base,outcome:`No ${run.urgency}-urgency notification rule for this person`}];
   return matching.map(rule=>{
     const contact=structuredClone(contacts.find(c=>c.id===rule.contact)!);
     // A saved SMS number has no sending role and need not follow each alert.
     if(contact.type==='sms'){contact.address='';contact.countryCode=null;}
-    return {id:`${run.id}:${step}:${rule.id}`,step,member,contact,rule:structuredClone(rule),
+    return {id:`${id}:${step}:${rule.id}`,step,member,contact,rule:structuredClone(rule),
       dueAt:iso(from+rule.delayMinutes*60000),recordedAt:null,state:'pending',sender:'none',outcome:'Awaiting due time'};
   });
 }
 export type DuePage = {alert: Alert; run: OnCallRun; record: OnCallRecord};
 type EnabledChannels = {email:boolean;text:boolean};
-function pageChannel(contact: Contact | null) {
+export function pageChannel(contact: Contact | null) {
   return contact?.type==='email' ? 'email' : contact?.type==='sms' ? 'text' : null;
 }
 function recordDue(alert:Alert,run:OnCallRun,at:number,limit:number,options:{due:DuePage[]}|{defer:EnabledChannels}) {
@@ -74,7 +78,7 @@ function end(run:OnCallRun,state:'stopped'|'completed',at:number,outcome:string)
   run.state=state;run.endedAt=iso(at);run.outcome=outcome;
 }
 const linkedIncidents = (state:State,alert:Alert) => state.incidents.filter(i=>i.alerts.includes(alert.id));
-const assignedText = (run:OnCallRun,name:string|null,legacy=false) => name
+export const assignedText = (run:OnCallRun,name:string|null,legacy=false) => name
   ? `Assigned the selected responder for escalation policy ${run.policy.service} revision ${run.policy.revision} (rota ${run.policy.scheduleId}) at ${run.startedAt}; notifications recorded${legacy?' only; no sender, paging OFF':''}.`
   : `No one on call for escalation policy ${run.policy.service} revision ${run.policy.revision} (rota ${run.policy.scheduleId}) at ${run.startedAt}; left unassigned, operator action required${legacy?'; paging OFF':''}.`;
 
@@ -117,49 +121,91 @@ function rulePolicy(state:State,service:string,member:string|null,urgency:OnCall
   return {service,scheduleId:'',revision:0,secondStep:'none',primaryWaitSeconds:(Math.max(...delays)+1)*60,backupWaitSeconds:1,retrySeconds:1,maxAttempts:1};
 }
 
+type Escalation = {direct:DirectPolicy} | {direct?:undefined;policy:Exclude<OnCallRun['policy'],DirectTiming>;target:string|null};
+// The saved configuration now. Only an opening admission may assign the rota primary.
+function chooseEscalation(state:State,alert:Alert,policies:EscalationPolicy[],schedules:Schedule[],t0:number,urgency:OnCallRun['urgency'],channels:EnabledChannels,first:Event|null):Escalation|undefined {
+  const saved = servicePolicy(policies,alert.service!);
+  const direct=directPolicies(state).find(p=>p.active&&p.data.services.includes(alert.service!));
+  if(direct&&!saved&&!alert.coordination?.assignee&&!alert.owner)return {direct};
+  if(!saved&&first)assignRotaPrimary(state,alert,first,schedules);
+  const schedule = saved ? schedules.find(s=>s.id===saved.scheduleId) : undefined;
+  const target = alert.coordination?.assignee ?? alert.owner ?? (schedule ? coverage(schedule,state.members,t0).primary : null);
+  const policy = saved ? {...saved,secondStep:saved.secondStep??'backup'} : rulePolicy(state,alert.service!,target,urgency,channels);
+  return policy&&{policy,target};
+}
+// A raise keeps the run's saved or direct policy; configuration changes cannot rewrite it.
+function keptEscalation(state:State,alert:Alert,policy:OnCallRun['policy'],schedules:Schedule[],t0:number):Escalation|undefined {
+  if(policy.secondStep==='direct'){const direct=currentDirect(state,policy);return direct&&{direct};}
+  const schedule = schedules.find(s=>s.id===policy.scheduleId);
+  return {policy,target:alert.coordination?.assignee ?? alert.owner ?? (schedule ? coverage(schedule,state.members,t0).primary : null)};
+}
+function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,now:number,urgency:OnCallRun['urgency'],channels:EnabledChannels,raise?:OnCallRaise) {
+  const {direct} = escalation;
+  if(direct){
+    const {levels,repeatCount}=direct.data;
+    const deadline=iso(t0+levels[0].delayMinutes*60000);
+    const run:OnCallRun={id:'on-call:'+alert.id,paging:'off',automatic:false,label:'no sender',state:'running',
+      policy:{id:direct.id,revision:direct.revision,service:alert.service!,scheduleId:'',secondStep:'direct',waits:levels.map(l=>l.delayMinutes),repeatCount},
+      urgency,incident:linkedIncidents(state,alert).find(i=>!i.mergedInto)?.id??null,assignee:null,
+      startedAt:iso(t0),secondStepAt:deadline,endsAt:deadline,step:1,endedAt:null,outcome:'',records:[],...(raise?{raise}:{})};
+    enterLevel(state,alert,run,direct,t0,now,stepRecords);
+    recordDue(alert,run,now,Date.parse(deadline)-1,{defer:channels});
+    return alert.onCall=run;
+  }
+  const {policy,target} = escalation;
+  const {revision,scheduleId,secondStep,primaryWaitSeconds,backupWaitSeconds,retrySeconds,maxAttempts} = policy;
+  const incident = linkedIncidents(state,alert).find(i=>!i.mergedInto) ?? null;
+  const run:OnCallRun = {id:'on-call:'+alert.id,paging:'off',automatic:false,label:'no sender',state:'running',
+    policy:{service:alert.service!,revision,scheduleId,secondStep,primaryWaitSeconds,backupWaitSeconds,retrySeconds,maxAttempts},
+    urgency,incident:incident?.id??null,assignee:target,startedAt:iso(t0),
+    secondStepAt:iso(t0+primaryWaitSeconds*1000),endsAt:iso(t0+(primaryWaitSeconds+(secondStep==='none'?0:backupWaitSeconds))*1000),
+    step:1,endedAt:null,outcome:'Step 1 recorded',records:[],...(raise?{raise}:{})};
+  run.records = stepRecords(state,run,1,target,t0,now);
+  recordDue(alert,run,now,Date.parse(run.secondStepAt)-1,{defer:channels});
+  alert.onCall = run;
+  if(target){alert.owner??=target;if(alert.obligation)alert.obligation.target={kind:'user',id:target};}
+  const assigned = 'on-call-assigned:'+run.id;
+  if(incident&&incident.state==='declared'&&!incident.assignee&&!incident.commander&&!incident.timeline.some(e=>e.id===assigned)) {
+    if(target){incident.assignee=target;run.assignee=target;}
+    incident.revision++;
+    incident.timeline.push({id:assigned,at:iso(now),actor:onCallActor,kind:'on-call-assigned',text:assignedText(run,target&&(state.members.find(m=>m.id===target)?.name??target))});
+  }
+  return run;
+}
+
+/** A later trigger raised the alert to high urgency. An unanswered run restarts its high-urgency rules at that event. */
+function raiseOnCall(state:State,alert:Alert,eventId:string,policies:EscalationPolicy[],schedules:Schedule[],now:number,channels:EnabledChannels) {
+  const event = state.events.find(e=>e.id===eventId), prior = alert.onCall;
+  // Stopped work and answered alerts stay as they are. A high run never repeats.
+  if(!event||alert.urgency!=='high'||prior&&(prior.urgency==='high'||prior.state==='stopped')||stopReason(state,alert))return;
+  const t0 = Date.parse(event.acceptedAt);
+  const escalation = prior&&prior.policy.revision!==0 ? keptEscalation(state,alert,prior.policy,schedules,t0)
+    : chooseEscalation(state,alert,policies,schedules,t0,'high',channels,null);
+  if(!escalation)return;
+  let epoch:OnCallEpoch|null = null;
+  if(prior) {
+    // Earlier records, deliveries and outcomes stay; pending low-urgency records will not be due.
+    for(const r of prior.records)if(r.state==='pending'){r.state='stopped';r.outcome=raisedText;}
+    if(prior.state==='running'){prior.state='stopped';prior.endedAt=iso(now);prior.outcome=raisedText;}
+    epoch = Object.fromEntries(epochKeys.map(key=>[key,prior[key]])) as OnCallEpoch;
+  }
+  const run = openRun(state,alert,escalation,t0,now,'high',channels,{event:event.id,prior:epoch});
+  if(prior)run.records.unshift(...prior.records);
+}
+
 export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Schedule[],now:number,channels:EnabledChannels) {
   const ids = pendingStarts.get(state);
   pendingStarts.delete(state);
-  for(const id of ids??[]) {
+  for(const [id,eventId] of ids??[]) {
     const alert = state.alerts.find(a=>a.id===id);
-    if(!alert||alert.onCall||alert.state!=='active'||alert.suppressed||alert.service===null)continue;
-    const saved = servicePolicy(policies,alert.service), first = state.events.find(e=>e.id===alert.events[0]);
+    if(!alert||alert.state!=='active'||alert.suppressed||alert.service===null)continue;
+    const first = state.events.find(e=>e.id===alert.events[0]);
     if(!first)continue;
+    if(eventId!==first.id){raiseOnCall(state,alert,eventId,policies,schedules,now,channels);continue;}
+    if(alert.onCall)continue;
     const t0 = Date.parse(first.acceptedAt), urgency = alert.urgency??'high';
-    const direct=directPolicies(state).find(p=>p.active&&p.data.services.includes(alert.service!));
-    if(direct&&!saved&&!alert.coordination?.assignee&&!alert.owner){
-      const {levels,repeatCount}=direct.data;
-      const deadline=iso(t0+levels[0].delayMinutes*60000);
-      const run:OnCallRun={id:'on-call:'+alert.id,paging:'off',automatic:false,label:'no sender',state:'running',
-        policy:{id:direct.id,revision:direct.revision,service:alert.service,scheduleId:'',secondStep:'direct',waits:levels.map(l=>l.delayMinutes),repeatCount},
-        urgency,incident:linkedIncidents(state,alert).find(i=>!i.mergedInto)?.id??null,assignee:null,
-        startedAt:iso(t0),secondStepAt:deadline,endsAt:deadline,step:1,endedAt:null,outcome:'',records:[]};
-      enterLevel(state,alert,run,direct,t0,now,stepRecords);
-      recordDue(alert,run,now,Date.parse(deadline)-1,{defer:channels});
-      alert.onCall=run;
-      continue;
-    }
-    if(!saved)assignRotaPrimary(state,alert,first,schedules);
-    const schedule = saved ? schedules.find(s=>s.id===saved.scheduleId) : undefined;
-    const target = alert.coordination?.assignee ?? alert.owner ?? (schedule ? coverage(schedule,state.members,t0).primary : null);
-    const policy = saved ? {...saved,secondStep:saved.secondStep??'backup'} : rulePolicy(state,alert.service,target,urgency,channels);
-    if(!policy)continue;
-    const {revision,scheduleId,secondStep,primaryWaitSeconds,backupWaitSeconds,retrySeconds,maxAttempts} = policy;
-    const incident = linkedIncidents(state,alert).find(i=>!i.mergedInto) ?? null;
-    const run:OnCallRun = {id:'on-call:'+alert.id,paging:'off',automatic:false,label:'no sender',state:'running',
-      policy:{service:alert.service,revision,scheduleId,secondStep,primaryWaitSeconds,backupWaitSeconds,retrySeconds,maxAttempts},
-      urgency,incident:incident?.id??null,assignee:target,startedAt:iso(t0),
-      secondStepAt:iso(t0+primaryWaitSeconds*1000),endsAt:iso(t0+(primaryWaitSeconds+(secondStep==='none'?0:backupWaitSeconds))*1000),
-      step:1,endedAt:null,outcome:'Step 1 recorded',records:[]};
-    run.records = stepRecords(state,run,1,target,t0,now);
-    recordDue(alert,run,now,Date.parse(run.secondStepAt)-1,{defer:channels});
-    alert.onCall = run;
-    if(target){alert.owner??=target;if(alert.obligation)alert.obligation.target={kind:'user',id:target};}
-    if(incident&&incident.state==='declared'&&!incident.assignee&&!incident.commander) {
-      if(target){incident.assignee=target;run.assignee=target;}
-      incident.revision++;
-      incident.timeline.push({id:'on-call-assigned:'+run.id,at:iso(now),actor:onCallActor,kind:'on-call-assigned',text:assignedText(run,target&&(state.members.find(m=>m.id===target)?.name??target))});
-    }
+    const escalation = chooseEscalation(state,alert,policies,schedules,t0,urgency,channels,first);
+    if(escalation)openRun(state,alert,escalation,t0,now,urgency,channels);
   }
 }
 export function stopReason(state:State,alert:Alert):string|null {
@@ -220,48 +266,4 @@ export function holdOnCall(state:State) {
 }
 export function eraseOnCallMember(alert:Alert,id:string) {
   for(const r of alert.onCall?.records??[])if(r.member===id){r.contact=null;r.rule=null;if(r.state==='pending'){r.state='stopped';r.outcome='Recipient erased';}}
-}
-export function validOnCallEntry(state:State,incident:Incident,entry:Entry) {
-  if(entry.actor!==onCallActor||entry.kind!=='on-call-assigned'||!entry.id.startsWith('on-call-assigned:'))return false;
-  const run = state.alerts.find(a=>a.onCall?.id===entry.id.slice(17))?.onCall;
-  return !!run&&run.incident===incident.id&&(entry.text===assignedText(run,null)||run.assignee!==null&&entry.text===assignedText(run,run.assignee)||entry.text===assignedText(run,null,true)||run.assignee!==null&&entry.text===assignedText(run,run.assignee,true));
-}
-
-const date = (v:any) => typeof v==='string'&&Number.isFinite(Date.parse(v));
-const shape = (v:any,keys:string[]) => !!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
-export function validateOnCall(state:State,alert:Alert) {
-  const run:any = alert.onCall;if(run===undefined)return;
-  const direct:DirectTiming|undefined=run?.policy?.secondStep==='direct'?run.policy:undefined;
-  if(direct)validateTiming(run,direct);
-  const member = (id:any) => id===null||state.members.some(m=>m.id===id);
-  if(!shape(run,['id','paging','automatic','label','state','policy','urgency','incident','assignee','startedAt','secondStepAt','endsAt','step','endedAt','outcome','records'])||run.id!=='on-call:'+alert.id||
-    run.paging!=='off'||run.automatic!==false||run.label!=='no sender'||!['running','stopped','completed'].includes(run.state)||
-    !run.policy||run.policy.service!==alert.service||!direct&&(!shape(run.policy,['service','revision','scheduleId','secondStep','primaryWaitSeconds','backupWaitSeconds','retrySeconds','maxAttempts'])||typeof run.policy.scheduleId!=='string'||
-    !['backup','primary','none'].includes(run.policy.secondStep)||[run.policy.primaryWaitSeconds,run.policy.backupWaitSeconds,run.policy.retrySeconds,run.policy.maxAttempts].some(n=>!Number.isSafeInteger(n)||n<1))||
-    !['high','low'].includes(run.urgency)||run.incident!==null&&!state.incidents.some(i=>i.id===run.incident)||!member(run.assignee)||
-    ![run.startedAt,run.secondStepAt,run.endsAt].every(date)||!direct&&(Date.parse(run.secondStepAt)!==Date.parse(run.startedAt)+run.policy.primaryWaitSeconds*1000||
-    Date.parse(run.endsAt)!==Date.parse(run.secondStepAt)+(run.policy.secondStep==='none'?0:run.policy.backupWaitSeconds)*1000||![1,2].includes(run.step))||
-    (run.state==='running'?run.endedAt!==null:!date(run.endedAt))||typeof run.outcome!=='string'||run.outcome.length>1000||
-    !Array.isArray(run.records)||run.records.length>(direct?totalSteps(direct)*20*40:200)||new Set(run.records.map((r:any)=>r?.id)).size!==run.records.length)fail('Invalid on-call notification run');
-  if(run.policy.revision===0) {
-    if(run.policy.secondStep!=='none'||run.policy.primaryWaitSeconds>86_460||run.policy.scheduleId!==''||
-      run.policy.backupWaitSeconds!==1||run.policy.retrySeconds!==1||run.policy.maxAttempts!==1||
-      run.records.some((record:any)=>!pageChannel(record?.contact??null)&&!state.members.some(m=>m.id===record?.member&&m.erased)))
-      fail('Invalid notification run without an escalation policy');
-  } else if(!direct)validatePolicy(run.policy);
-  const first=state.events.find(e=>e.id===alert.events[0]);
-  if(!first||run.startedAt!==first.acceptedAt||run.incident!==null&&!state.incidents.some(i=>i.id===run.incident&&i.service===alert.service)||run.state==='completed'&&(run.step!==(direct?totalSteps(direct):run.policy.secondStep==='none'?1:2)||Date.parse(run.endedAt)<Date.parse(run.endsAt)))fail('Invalid on-call run provenance');
-  for(const r of run.records) {
-    if(run.policy.secondStep==='none'&&r.step===2)fail('Single-step policy cannot record a second step');
-    if(!shape(r,['id','step','member','contact','rule','dueAt','recordedAt','state','sender','outcome'])||typeof r.id!=='string'||!r.id.startsWith(run.id+':')||r.id.length>400||
-      !Number.isSafeInteger(r.step)||r.step<1||r.step>run.step||!member(r.member)||r.sender!=='none'||!date(r.dueAt)||typeof r.outcome!=='string'||r.outcome.length>1000||
-      !['pending','recorded','stopped'].includes(r.state)||(r.state==='recorded')!==date(r.recordedAt)||r.state!=='recorded'&&r.recordedAt!==null||r.state==='pending'&&run.state!=='running'||
-      r.member===null&&(r.contact!==null||r.rule!==null)||r.rule!==null&&r.contact!==null&&r.rule.contact!==r.contact.id)fail('Invalid on-call notification record');
-    if((r.contact===null)!==(r.rule===null))fail('Incomplete notification contact/rule snapshot');
-    const from=direct?boundary(run.startedAt,direct,r.step-1):Date.parse(r.step===1?run.startedAt:run.secondStepAt);
-    const until=direct?boundary(run.startedAt,direct,r.step):Date.parse(r.step===1?run.secondStepAt:run.endsAt);
-    if(r.rule!==null&&(r.rule.urgency!==run.urgency||r.dueAt!==iso(from+r.rule.delayMinutes*60000)))fail('Invalid notification rule due time');
-    if(r.recordedAt!==null&&(Date.parse(r.recordedAt)<Date.parse(r.dueAt)||Date.parse(r.dueAt)>=until))fail('Invalid notification recording time');
-    if(r.contact!==null)validateNotificationRules({contacts:[r.contact],rules:[r.rule]});
-  }
 }

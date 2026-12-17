@@ -3,6 +3,7 @@ import {ownerAddress} from '../../../mail.server.mjs';
 import type {PageChannel} from './budget';
 import {boundary} from './direct';
 import type {DuePage} from './model';
+import {currentRecord} from './epoch';
 
 export type Claim = {id: string; page: DuePage; attempt: 1 | 2};
 
@@ -15,7 +16,8 @@ export function inWindow({page, attempt}: Claim, now: number) {
   const from = direct ? boundary(run.startedAt, policy, record.step - 1)
     : Date.parse(record.step === 1 ? run.startedAt : run.secondStepAt);
   const due = Date.parse(record.dueAt), recorded = Date.parse(record.recordedAt ?? ''), end = stepEnd(page);
-  if (!(from <= due && due <= recorded && recorded < end && recorded <= now)) return false;
+  // A record from before an urgency raise belongs to a closed epoch and is never claimed again.
+  if (!currentRecord(run, record) || !(from <= due && due <= recorded && recorded < end && recorded <= now)) return false;
   // A late rota sweep collects previously due *first* pages before it advances.
   if (!direct && attempt === 1) return true;
   return run.state === 'running' && run.step === record.step && now < end

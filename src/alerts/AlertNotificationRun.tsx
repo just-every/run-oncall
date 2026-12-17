@@ -34,6 +34,7 @@ export function AlertNotificationRun({alert,state,onCall,unmatched}:{alert:Alert
       <PageLog alert={alert.id} revision={alert.revision} names={Object.fromEntries(state.members.map(member=>[member.id,member.name]))}/>
       {run.status==='answered'&&<p className="alert-run-outcome">Answered · The alert was acknowledged; later steps have stopped.</p>}
       {run.status==='closed'&&<p className="alert-run-outcome">Closed · {run.outcome}</p>}
+      {run.raise&&<p className="alert-run-outcome">Raised to high urgency at <time dateTime={run.startedAt}>{shortTime(run.startedAt)}</time> · High-urgency rules started then{run.raise.prior&&'. Earlier low-urgency records are listed first'}.</p>}
       <ol className="alert-notification-rules" aria-label="Recorded notification steps">
         {run.records.map(record=><li key={record.id}>
           <div className="alert-notification-title"><strong>{record.person?.name??'Nobody on call'}{record.contact&&' · '+{email:'Email',phone:'Phone call',sms:'Text message'}[record.contact.type]}</strong><span className={'alert-notification-state is-'+record.status}>{statuses[record.status]}</span></div>
