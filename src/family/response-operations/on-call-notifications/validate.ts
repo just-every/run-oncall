@@ -10,12 +10,12 @@ const date = (v:any) => typeof v==='string'&&Number.isFinite(Date.parse(v));
 const shape = (v:any,keys:readonly string[]) => !!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const runKeys = ['id','paging','automatic','label','state','policy','urgency','incident','assignee','startedAt','secondStepAt','endsAt','step','endedAt','outcome','records'];
 
-/** The entry names its run as it stood when written, before or after an urgency raise. */
+/** The entry names its run as it stood when written, before or after an urgency raise, in that epoch's own incident. */
 export function validOnCallEntry(state:State,incident:Incident,entry:Entry) {
   if(entry.actor!==onCallActor||entry.kind!=='on-call-assigned'||!entry.id.startsWith('on-call-assigned:'))return false;
   const run = state.alerts.find(a=>a.onCall?.id===entry.id.slice(17))?.onCall;
-  if(!run||run.incident!==incident.id)return false;
-  return [run,...run.raise?.prior?[{...run,...run.raise.prior}]:[]].some(h=>entry.text===assignedText(h,null)||h.assignee!==null&&entry.text===assignedText(h,h.assignee)||entry.text===assignedText(h,null,true)||h.assignee!==null&&entry.text===assignedText(h,h.assignee,true));
+  if(!run)return false;
+  return [run,...run.raise?.prior?[{...run,...run.raise.prior}]:[]].some(h=>h.incident===incident.id&&(entry.text===assignedText(h,null)||h.assignee!==null&&entry.text===assignedText(h,h.assignee)||entry.text===assignedText(h,null,true)||h.assignee!==null&&entry.text===assignedText(h,h.assignee,true)));
 }
 
 /** A run is one epoch from its first admission, or a high epoch from the raising trigger with the closed earlier epoch kept beside it. */

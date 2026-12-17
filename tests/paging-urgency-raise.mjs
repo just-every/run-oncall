@@ -160,7 +160,7 @@ try {
   await enqueue('prior-low', 'critical');
   run = await runOf(priorLow);
   assert.deepEqual([run.urgency, run.state, run.startedAt, dueNow(run)], ['high', 'running', iso(at), ['high']]);
-  assert.deepEqual(run.raise.prior, {state: 'completed', policy: lowRun.policy, urgency: 'low', assignee: lowRun.assignedOnCall.id, startedAt: lowRun.startedAt,
+  assert.deepEqual(run.raise.prior, {state: 'completed', policy: lowRun.policy, urgency: 'low', incident: lowRun.incident, assignee: lowRun.assignedOnCall.id, startedAt: lowRun.startedAt,
     secondStepAt: lowRun.secondStepAt, endsAt: lowRun.endsAt, step: lowRun.step, endedAt: lowRun.endedAt, outcome: lowRun.outcome});
   assert.deepEqual(run.records[0], {...lowRun.records[0], status: 'closed'}, 'the low record keeps its due and recorded times');
   await cron();
@@ -253,6 +253,52 @@ try {
   await cron();
   assert.equal((await mails()).length, 1);
 
+  // An unanswered merge or split before the raise: one high page follows, and every on-call assignment stays in its own incident.
+  const incidentsOf = async alert => (await read('/api/state')).incidents.filter(item => item.alerts.includes(alert.id));
+  const assignedIn = async alert => (await read('/api/state')).incidents
+    .filter(item => item.timeline.some(entry => entry.id === 'on-call-assigned:on-call:' + alert.id)).map(item => item.id);
+  const urgencies = async alert => (await mails()).filter(text => text.includes('/alerts/' + alert.id)).map(text => /Urgency: (\w+)/.exec(text)[1]);
+  await rules(rule('low-now', 'low'), rule('high-now', 'high'));
+  await resetMail();
+  await clock(at + 600_000);
+  await ingest(signal('merged', 'merged-1', 'warning'));
+  await ingest(signal('merge-target', 'merge-target-1', 'warning'));
+  const merged = await alertFor('merged');
+  await cron();
+  const [mergedSource] = await incidentsOf(merged), [mergeTarget] = await incidentsOf(await alertFor('merge-target'));
+  await read('/api/command', {type: 'merge-incidents', incident: mergeTarget.id, revision: mergeTarget.revision,
+    sources: [{id: mergedSource.id, revision: mergedSource.revision}], reason: 'Same checkout fault'});
+  assert.deepEqual((await incidentsOf(merged)).map(item => item.id).sort(), [mergedSource.id, mergeTarget.id].sort());
+  await clock(at + 60_000);
+  await ingest(signal('merged', 'merged-2', 'critical'));
+  run = await runOf(merged);
+  assert.deepEqual([run.urgency, run.raise.prior.urgency, run.raise.prior.incident, run.incident, dueNow(run)], ['high', 'low', mergedSource.id, mergedSource.id, ['high']],
+    'the raise keeps the merged source incident that still holds the alert');
+  assert.deepEqual(await assignedIn(merged), [mergedSource.id]);
+  await cron();
+  assert.deepEqual(await urgencies(merged), ['low', 'high']);
+
+  await resetMail();
+  await clock(at + 60_000);
+  await ingest(signal('split', 'split-1', 'warning'));
+  const split = await alertFor('split');
+  await cron();
+  const [splitSource] = await incidentsOf(split);
+  await read('/api/command', {type: 'split-incident', incident: splitSource.id, revision: splitSource.revision, alerts: [split.id],
+    title: 'Checkout child', summary: 'Separate cause', reason: 'Independent cause'});
+  const [splitChild] = await incidentsOf(split);
+  assert.deepEqual([splitChild.splitFrom.incident, (await read('/api/state')).incidents.find(item => item.id === splitSource.id).alerts], [splitSource.id, []]);
+  await clock(at + 60_000);
+  await ingest(signal('split', 'split-2', 'critical'));
+  run = await runOf(split);
+  assert.deepEqual([run.urgency, run.raise.prior.incident, run.incident, dueNow(run)], ['high', splitSource.id, splitChild.id, ['high']],
+    'the raise follows the alert into its split incident, never the one it left');
+  assert.deepEqual(await assignedIn(split), [splitSource.id], 'the earlier assignment stays where it was written');
+  await cron();
+  assert.deepEqual(await urgencies(split), ['low', 'high']);
+  await tick(at + 600_000);
+  assert.deepEqual([await urgencies(split), (await mails()).length], [['low', 'high'], 2], 'no page repeats');
+
   // Strict archives keep a raised run and refuse a forged raise.
   const archive = await read('/api/archive');
   const raised = archive.alerts.find(a => a.id === priorLow.id);
@@ -269,8 +315,14 @@ try {
   const kept = held.alerts.find(a => a.id === priorLow.id).onCall;
   assert.deepEqual([kept.raise, kept.records.length], [raised.onCall.raise, raised.onCall.records.length]);
   assert.ok(held.alerts.filter(a => a.onCall).every(a => a.onCall.state !== 'running'));
+  // Erasure validates the whole workspace: a source and then the incident a split left behind.
+  const as = [restore.cookie, cookie].filter(Boolean).join('; ');
+  await read('/api/erasure/intake/raise-pager', {workspaceRevision: held.revision, confirmation: 'erase raise-pager'}, 200, as);
+  await read('/api/erasure/incident/' + splitSource.id, {workspaceRevision: (await read('/api/state', undefined, 200, as)).revision, confirmation: 'erase ' + splitSource.id}, 200, as);
+  const erased = (await read('/api/state', undefined, 200, as)).alerts.find(a => a.id === split.id).onCall;
+  assert.deepEqual([erased.incident, erased.raise.prior.incident], [splitChild.id, null]);
   assert.deepEqual(await w.outboundRequests(), []);
 } finally {
   await w.close();
 }
-console.log('PASS Oncall urgency raise: a later critical in an open generation pages high-urgency rules once from the raise, with no earlier run or after a low run, across restart, duplicates, repeats, acknowledgment, recovery and a new generation; low pages are never repeated');
+console.log('PASS Oncall urgency raise: a later critical in an open generation pages high-urgency rules once from the raise, with no earlier run or after a low run, across restart, duplicates, repeats, acknowledgment, recovery, a new generation and an earlier merge or split; low pages are never repeated and restore and erasure stay usable');

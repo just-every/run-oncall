@@ -1,9 +1,9 @@
 import type {OnCallRecord,OnCallRun} from './model.ts';
 
-/** The notification run as it stood when a later trigger raised its alert to high urgency. */
-export type OnCallEpoch = Pick<OnCallRun,'state'|'policy'|'urgency'|'assignee'|'startedAt'|'secondStepAt'|'endsAt'|'step'|'endedAt'|'outcome'>;
+/** The notification run as it stood when a later trigger raised its alert to high urgency, including the incident its assignment was written in. */
+export type OnCallEpoch = Pick<OnCallRun,'state'|'policy'|'urgency'|'incident'|'assignee'|'startedAt'|'secondStepAt'|'endsAt'|'step'|'endedAt'|'outcome'>;
 export type OnCallRaise = {event:string; prior:OnCallEpoch|null};
-export const epochKeys = ['state','policy','urgency','assignee','startedAt','secondStepAt','endsAt','step','endedAt','outcome'] as const;
+export const epochKeys = ['state','policy','urgency','incident','assignee','startedAt','secondStepAt','endsAt','step','endedAt','outcome'] as const;
 export const raisedText = 'Urgency raised to high; high-urgency rules restarted';
 
 // Records made after a raise take their own prefix, so a rule or delivery from

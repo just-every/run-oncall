@@ -148,7 +148,8 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
    const entries=new Set(incident.timeline.map(e=>e.id))
    const relationKey=(e:{kind:string;actor:string;at:string;text:string})=>JSON.stringify([e.kind==='merge-incidents'?'merge':e.kind==='split-incident'?'split':e.kind,e.actor,e.at,e.text.split('\nImpact: ')[0]])
    const relations=new Set(incident.timeline.filter(e=>['merge','split'].includes(e.kind)).map(relationKey))
-   for(const alert of state.alerts)if(alert.onCall?.incident===id){alert.onCall.incident=null;remember('oc_alerts')}
+   // A raised run also keeps the incident its earlier epoch was assigned in.
+   for(const run of state.alerts.map(a=>a.onCall))for(const epoch of [run,run?.raise?.prior])if(epoch?.incident===id){epoch.incident=null;remember('oc_alerts')}
    remove('incidents','oc_incidents',i=>i.id===id)
    remove('apiOperations','oc_api_operations',o=>o.entity===id)
    // Relations retain the other incident, but sever the erased source and any

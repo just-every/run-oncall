@@ -78,6 +78,12 @@ function end(run:OnCallRun,state:'stopped'|'completed',at:number,outcome:string)
   run.state=state;run.endedAt=iso(at);run.outcome=outcome;
 }
 const linkedIncidents = (state:State,alert:Alert) => state.incidents.filter(i=>i.alerts.includes(alert.id));
+// A run opens in the alert's first unmerged incident. A raise keeps the earlier epoch's incident while the alert is still
+// linked to it, as after a merge; when a split has moved the alert away it opens in the alert's current incident instead.
+const runIncident = (state:State,alert:Alert,raise?:OnCallRaise) => {
+  const linked = linkedIncidents(state,alert);
+  return linked.find(i=>i.id===raise?.prior?.incident) ?? linked.find(i=>!i.mergedInto) ?? null;
+};
 export const assignedText = (run:OnCallRun,name:string|null,legacy=false) => name
   ? `Assigned the selected responder for escalation policy ${run.policy.service} revision ${run.policy.revision} (rota ${run.policy.scheduleId}) at ${run.startedAt}; notifications recorded${legacy?' only; no sender, paging OFF':''}.`
   : `No one on call for escalation policy ${run.policy.service} revision ${run.policy.revision} (rota ${run.policy.scheduleId}) at ${run.startedAt}; left unassigned, operator action required${legacy?'; paging OFF':''}.`;
@@ -146,7 +152,7 @@ function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,now:num
     const deadline=iso(t0+levels[0].delayMinutes*60000);
     const run:OnCallRun={id:'on-call:'+alert.id,paging:'off',automatic:false,label:'no sender',state:'running',
       policy:{id:direct.id,revision:direct.revision,service:alert.service!,scheduleId:'',secondStep:'direct',waits:levels.map(l=>l.delayMinutes),repeatCount},
-      urgency,incident:linkedIncidents(state,alert).find(i=>!i.mergedInto)?.id??null,assignee:null,
+      urgency,incident:runIncident(state,alert,raise)?.id??null,assignee:null,
       startedAt:iso(t0),secondStepAt:deadline,endsAt:deadline,step:1,endedAt:null,outcome:'',records:[],...(raise?{raise}:{})};
     enterLevel(state,alert,run,direct,t0,now,stepRecords);
     recordDue(alert,run,now,Date.parse(deadline)-1,{defer:channels});
@@ -154,7 +160,7 @@ function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,now:num
   }
   const {policy,target} = escalation;
   const {revision,scheduleId,secondStep,primaryWaitSeconds,backupWaitSeconds,retrySeconds,maxAttempts} = policy;
-  const incident = linkedIncidents(state,alert).find(i=>!i.mergedInto) ?? null;
+  const incident = runIncident(state,alert,raise);
   const run:OnCallRun = {id:'on-call:'+alert.id,paging:'off',automatic:false,label:'no sender',state:'running',
     policy:{service:alert.service!,revision,scheduleId,secondStep,primaryWaitSeconds,backupWaitSeconds,retrySeconds,maxAttempts},
     urgency,incident:incident?.id??null,assignee:target,startedAt:iso(t0),
