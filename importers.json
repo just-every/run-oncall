@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 2,
+  "format": "docs/move-in.md",
+  "importers": [
+    {
+      "incumbent": "PagerDuty",
+      "product": "Oncall",
+      "moveIn": "/settings/move-in",
+      "accepts": [
+        "file",
+        "key"
+      ],
+      "export": "In Settings → Move in, choose PagerDuty. Connect this installation's PagerDuty app when it has one, or paste a read-only REST API key for one read, or upload saved PagerDuty REST JSON (users, detailed schedules with layers, overrides and escalation policies) made with the downloadable oncall-export.mjs tool or saved by hand as the Move in guide describes. Review and Import paused write no live schedule, routing or paging; unsupported schedules are refused by name."
+    },
+    {
+      "incumbent": "Opsgenie",
+      "product": "Oncall",
+      "moveIn": "/settings/move-in",
+      "accepts": [
+        "file",
+        "key"
+      ],
+      "export": "In Settings → Move in, choose Opsgenie. Paste a read-only API key with configuration access and pick its region for one read, or upload saved Opsgenie JSON (users, schedules with rotations, overrides, escalations and timelines) made with the downloadable oncall-export.mjs tool: choose Other: from a file, then Opsgenie. Review and Import paused write no live schedule, routing or paging; unsupported schedules are refused by name."
+    }
+  ]
+}
