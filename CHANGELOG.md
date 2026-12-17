@@ -1,3 +1,46 @@
+# 0.5.75 · 2026-12-17
+
+- A later critical trigger that raises an open alert from low to high urgency now starts the high-urgency notification rules from that trigger, under the alert's escalation policy. Earlier low-urgency pages stay in the log and are not repeated.
+- After an incident merge, the raised notification run stays in the incident where it was first assigned. After a split, it follows the alert into its new incident. Earlier assignments stay where they were written.
+
+### Upgrade from 0.5.74
+
+Upgrade from v0.5.74 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session. Stop if the view is unavailable or incomplete. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the serving installation database directly. Require two zero counts in one fresh read immediately before the change. Stop on missing or conflicting evidence.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
+
+Keep the project pin at rer 0.2.233. Use an installed rer launcher at 0.2.238 or later. This update adds no migration. When upgrading from earlier releases, apply migrations/core/0188_receiver_results.sql separately after 0186_page_starts.sql and 0187_notification_additions.sql.
+
+Return to v0.5.74 only before this update has raised a run. In the same fresh read as the unfiltered notifications view and both counts above, require every run's `raise` to be null and a third zero count. v0.5.74 refuses the archive of any raised run, which blocks restore, subject erasure, recovery import and PagerDuty account adoption.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.raise') IS NOT NULL;
+```
+
+Do not run 0.5.74 again after this update has raised a run; repair forward.
+
+After a checked schedule-only catch-up, use the original account receipt. An administrator can recover door.planId and door.fingerprint from the matching completed account job at GET /api/move-in/jobs?vendor=pagerduty. With both imports:read and imports:write, the importing administrator's signed oncall.imports.read also returns door for checked PagerDuty jobs. Supply the original door.planId as planId and door.fingerprint as reviewedFingerprint. If never adopted, request a fresh account-preview on that plan. Verify the retained head and file digest, proposed users, peopleLinks, access, policies, subscriptions and differences. Only after explicit approval use account-adopt with that same tuple, reviewed peopleLinks and the new workspaceFingerprint in the same authorization context. The newer schedules stay separate. For an already adopted account, skip adoption. Use the original tuple, integration ID, adopted service ID and reviewed provider for receivers. Stop on uncertain or changed evidence. Do not reimport. Review again and obtain fresh approval after a head change.
+
+To prepare a route, use `bind_receiver` with `activate: false` and no credential. Confirm the intended route, revision, `staged: true` and `active: false` with `review_receiver`. Activation requires a separate explicit decision, the current revision and a credential. After a lost stage, activation or revocation reply, use `review_receiver` with the original target, key and action in the same authorization context before any repeat. Compare the recorded outcome with the current state. Never replay an uncertain write or resend its credential.
+
+After cancelling an unused preparation, review the same integration again in the original authorization context. Require `canRestage: true`, `active: false` and `staged: false`. Use the current revision, a fresh idempotency key and `activate: false` without a credential. Confirm the same receiver and route at the next revision. If the evidence is missing, expired or uncertain, stop. Never reset the revision, edit records or reuse an earlier approval.
+
+After portable restore, verify inactive routes separately. The transfer omits preparations, receiver results and verifiers. All seven generic call keys travelled in the split-import transfer test. Treat exports as sensitive. A recovered notification approval may lack Undo. Only the member can turn their own restored rules back on.
+
+### Recovery
+
+Prefer a forward repair. Reconcile actual store history even if deployment receipts match. Preserve 0186, 0187, 0188 and all later work, including grants, receipts, spend and uncertain deliveries. Never run older code on migrated data. The only return is the idle-only return to v0.5.74 above. Inspect older code only with its matching frozen stores in isolation with delivery off. Isolate old v0.5.69 and returned v0.5.71 verifiers, which may still admit traffic. Reconcile later changes and provider outcomes before resuming. Do not replay uncertain sends.
+
+
 # 0.5.74 · 2026-12-16
 
 - If a checked schedule import followed an unadopted PagerDuty account, the importing administrator can [review and adopt the original account](docs/pagerduty-workspace.md#review-a-retained-account) against the current journal. The schedule keeps its place and state.
