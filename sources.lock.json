@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "3715b4a786a39b0a33cce3b702c6672cdbdfd56d023092faa0f81d04ab317f2f",
+      "sha256": "cae7ea94c49d6ee4e81d5bcdfe1138bf17c29f83645524337d6846db03d91779",
       "executable": false
     },
     "CLAUDE.md": {
@@ -452,7 +452,7 @@
       "executable": false
     },
     "importers.json": {
-      "sha256": "2681c0a1dca1bd94b94e287e49ebd11e89ce5b90188c6e53c08228061005b320",
+      "sha256": "e1534e38d6e68eaeac2389b37e4a3f6ae5a9d306aceac60369b87b5b78dc2972",
       "executable": false
     },
     "LICENSE": {
@@ -952,7 +952,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "ccc20cc715fda0db2cb12ee1a5306745e65bff75e123c0e63488c89f1d3d7618",
+      "sha256": "edf2646d917fe02574592fe1bf436fbdbb7a0d36b77381a48a9514ee870b80e0",
       "executable": false
     },
     "RELEASE.md": {

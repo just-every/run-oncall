@@ -1,4 +1,5 @@
 {
+  "$schema": "./schema/importers.schema.json",
   "schemaVersion": 2,
   "format": "docs/move-in.md",
   "importers": [
