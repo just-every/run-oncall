@@ -1,0 +1,91 @@
+import type {Bindings} from '../auth.server'
+import {directPolicies} from '../schedule-coordination/direct'
+import {fail} from '../family/response-operations/domain'
+import {policyServices,validatePolicy,type EscalationPolicy} from '../family/response-operations/escalation'
+import {reach} from '../family/response-operations/on-call-notifications/reach'
+import {ToolRefusal,type ToolContext,type ToolDefinition} from '../modules/agent-door/index'
+import {pagingSnapshot,putPolicy,type PagingSnapshot} from '../paging-store'
+import {requireTeamCoverage} from '../teams/model'
+import {nativeAccess,nativeActor,nativeAudit,nativeCall,persistNative} from './native'
+import {policyExecutionAccess} from './policy-access'
+import {input,peopleFacts,standard,string} from './read-tools'
+
+type Args=Record<string,unknown>
+const secs=(max:number)=>({type:'integer',minimum:1,maximum:max} as const)
+const fields={service:string,scheduleId:string,revision:{type:'integer',minimum:0},secondStep:{const:'backup'},primaryWaitSeconds:secs(86400),backupWaitSeconds:secs(86400),
+  retrySeconds:secs(3600),maxAttempts:{type:'integer',minimum:1,maximum:10},acceptUnreachable:{type:'array',items:string,maxItems:40,uniqueItems:true}} as const
+
+async function load(env:Bindings,ctx:ToolContext,scope:string,run=false) {
+  const access=run?await policyExecutionAccess(env,ctx,scope):await nativeAccess(env,ctx,scope,undefined,true)
+  const snapshot=await pagingSnapshot(env.DB)
+  if(snapshot.workspace.revision!==access.state.revision)throw new ToolRefusal('revision_conflict')
+  access.state=snapshot.workspace
+  return {access,snapshot}
+}
+/** The same checks as POST /api/paging/policies, then who each level would reach. */
+async function propose(env:Bindings,ctx:ToolContext,args:Args,run=false) {
+  const {access,snapshot}=await load(env,ctx,'policies:write',run),{state}=access,s:PagingSnapshot=snapshot
+  const service=String(args.service)
+  if(!state.services.some(x=>x.id===service))throw new ToolRefusal('not_found')
+  requireTeamCoverage(state,access.member,service)
+  const old=s.archive.policies.find(x=>policyServices(x).includes(service))
+  if(args.revision!==(old?.revision??0))throw new ToolRefusal('revision_conflict')
+  const schedule=s.archive.schedules.find(x=>x.id===args.scheduleId)
+  if(!schedule)throw new ToolRefusal('not_found')
+  const {acceptUnreachable:_a,...rest}=args as any
+  const policy=validatePolicy({service:rest.service,scheduleId:rest.scheduleId,primaryWaitSeconds:rest.primaryWaitSeconds,backupWaitSeconds:rest.backupWaitSeconds,retrySeconds:rest.retrySeconds,maxAttempts:rest.maxAttempts,
+    ...(old?.id?{id:old.id}:{}),...(old?.services?{service:old.service,services:old.services}:{}),secondStep:'backup',revision:(old?.revision??0)+1},schedule)
+  if(policyServices(policy).length>1&&access.member.role!=='admin')fail('Only an administrator can change shared coverage',403)
+  if(directPolicies(state).some(p=>p.active&&p.data.services.some(id=>policyServices(policy).includes(id))))throw new ToolRefusal('native_request_invalid','Pause direct escalation before attaching a rota policy')
+  if(s.archive.policies.some(p=>p!==old&&policyServices(p).some(id=>policyServices(policy).includes(id))))throw new ToolRefusal('native_request_invalid','A service already references another policy')
+  const levels=await levelsOf(env,state,schedule),accepted=(args.acceptUnreachable as string[]|undefined)??[]
+  // Refuse before any approval is asked: a policy nobody can be paged by is not saved silently.
+  const blocked=levels.flatMap(l=>l.people.filter(p=>!p.ok&&!accepted.includes(p.member)))
+  if(blocked.length)throw new ToolRefusal('responder_unreachable','Someone on this policy could not be paged: '+blocked.map(b=>b.member+' ('+b.reason+')').join('; ')+'. Name them in acceptUnreachable to save anyway.',{unreachable:blocked})
+  return {access,snapshot:s,policy,old,levels,accepted:levels.flatMap(l=>l.people).filter(p=>!p.ok).map(p=>p.member)}
+}
+async function levelsOf(env:Bindings,state:any,schedule:any) {
+  const out=[] as {level:number;role:string;people:Awaited<ReturnType<typeof reach>>[]}[]
+  for(const [i,role] of (['primary','backup'] as const).entries())
+    out.push({level:i+1,role,people:await Promise.all([...new Set<string>(schedule[role].members)].map(id=>reach(env.DB,env,state,id)))})
+  return out
+}
+const name=(state:any,id:string)=>state.members.find((m:any)=>m.id===id)?.name??id
+
+export function rotaPolicyTools(env:Bindings):ToolDefinition[] {
+  const base={clauses:['OC-027','OC-038'],untrusted:true,outputSchema:{type:'object' as const}}
+  return [{
+    ...base,name:'oncall.policies.save_rota',title:'Save a two-level rota escalation that pages',scope:'policies:write',readOnly:false,classes:['standard','sensitive','live'],
+    description:'Attach primary-then-backup escalation to a service: the primary on call is paged, and the backup after the primary wait. Needs an existing rota (schedules.create) for that service. Refused when a person on either level could not be reached by the installation’s mail sender; list their IDs in acceptUnreachable to save anyway. Returns who each level reaches.',
+    inputSchema:input(fields,['service','scheduleId','revision','secondStep','primaryWaitSeconds','backupWaitSeconds','retrySeconds','maxAttempts']),
+    revisionType:'integer',revision:(args,ctx)=>nativeCall(async()=>(await propose(env,ctx,args)).old?.revision??0),
+    target:args=>({kind:'service',id:String(args.service)}),
+    classify:(args,ctx,completed)=>nativeCall(async()=>{if(completed)return [...completed];await propose(env,ctx,args);return [...standard,...peopleFacts,{class:'live',facts:{measure:1,service:String(args.service)}}]}),
+    summary:(args,ctx)=>nativeCall(async()=>{const p=await propose(env,ctx,args),st=p.access.state
+      return {target:{id:String(args.service)},items:['Page the primary on call, then the backup after '+args.primaryWaitSeconds+' s; retry every '+args.retrySeconds+' s, up to '+args.maxAttempts+' attempts',
+        ...p.levels.flatMap(l=>l.people.map(x=>'Level '+l.level+' '+l.role+': '+name(st,x.member)+' — '+(x.ok?'reachable ('+x.reason+')':'NOT reachable: '+x.reason))),
+        ...(p.accepted.length?['Saved although the sponsor accepts these cannot be paged today: '+p.accepted.map(id=>name(st,id)).join(', ')]:[])]}}),
+    run:(args,ctx)=>nativeCall(async()=>{
+      const p=await propose(env,ctx,args,true)
+      const {access,snapshot,policy}=p,at=new Date(ctx.now()).toISOString(),actor=nativeActor(access,ctx)
+      access.state.audit.push({id:crypto.randomUUID(),at,actor:actor.id,kind:'paging-policy',text:'Saved escalation for '+policy.service+' revision '+policy.revision+' on rota '+policy.scheduleId+'. Cannot be paged today but accepted by the sponsor: '+(p.accepted.join(', ')||'none'),metadata:{agent:actor.agent}})
+      access.guard={sql:access.guard.sql+' AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)',values:[...access.guard.values,snapshot.revision]}
+      nativeAudit(env,ctx,'agent-policy-save',policy.service)
+      await persistNative(env,access,token=>[env.DB.prepare('UPDATE paging_control SET revision=revision+1,write_token=? WHERE id=1 AND revision=? AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?)').bind(token,snapshot.revision,token),putPolicy(env.DB,policy,token)])
+      const uri='oncall://services/'+encodeURIComponent(policy.service);ctx.emit('policy.changed',uri,{service:policy.service,revision:policy.revision})
+      return {result:{policy,levels:p.levels,accepted:p.accepted},resources:[{uri,name:'Escalation for '+policy.service}]}
+    }),
+  },{
+    ...base,name:'oncall.policies.read_rota',title:'Read a service’s rota escalation and who it reaches',scope:'policies:read',readOnly:true,classes:['standard','sensitive'],
+    description:'Read the saved primary-then-backup escalation for a service, each level’s people from the rota, and whether the installation can reach each one now.',
+    inputSchema:input({service:string},['service']),
+    classify:async(args,ctx)=>{await nativeAccess(env,ctx,'policies:read',undefined,true);return [...standard,...peopleFacts]},
+    run:(args,ctx)=>nativeCall(async()=>{
+      const {access,snapshot}=await load(env,ctx,'policies:read',true)
+      const policy=snapshot.archive.policies.find(x=>policyServices(x).includes(String(args.service)))
+      if(!policy)throw new ToolRefusal('not_found')
+      const schedule=snapshot.archive.schedules.find(x=>x.id===policy.scheduleId)!
+      return {result:{policy,levels:(await levelsOf(env,access.state,schedule)).map(l=>({...l,people:l.people.map(x=>({...x,name:name(access.state,x.member)}))}))}}
+    }),
+  }]
+}

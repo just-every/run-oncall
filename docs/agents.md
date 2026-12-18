@@ -111,6 +111,17 @@ Business supplies signed owner and teammate person IDs. The company can include 
 
 Service-account clients remain bound to the active administrator who created them, by native ID. Demoting or removing that administrator suspends the client. Rotating credentials invalidates saved client authority. A client cannot manage members, sessions, archives or exports.
 
+## Adding a person to be paged, a service and a two-level escalation
+
+A Business agent with a current administrator sponsor can set up paging for a new person without the sponsor opening the screens. Four tools, all on `/mcp`, use scopes that already exist:
+
+* `oncall.responders.create` (`access:write`) creates a **Responder with no password and no sign-in**, one email address and one immediate high-urgency page rule. It never creates an administrator, a credential, a text or phone contact or a link. The call must carry `agreement: {confirmed: true, evidence}`: the sponsor's statement that this person agreed to be paged, and where they said so. This is an attestation, not a verification. It is kept in the workspace audit line (agent, sponsor, address, evidence) and shown in the approval. Arguments the tool does not declare, such as `role`, `password` or `sms`, are ignored and listed in the agent audit row; the result states `role: "responder"` and `signIn: false`. A name that matches another person after case, spacing and Unicode normalisation, or an address already saved for another person, is refused.
+* `oncall.services.create` (`services:write`) creates a native service with an unused ID. It pages nothing until an escalation is saved.
+* `oncall.policies.save_rota` (`policies:write`, standard, sensitive and live) saves a primary-then-backup escalation for a service from an existing rota (`oncall.schedules.create`), with explicit waits. `oncall.policies.read_rota` reads it back with who each level reaches.
+
+Each person gets a **reach verdict** from the installation's mail sender: with the stock Business sender, mail goes to the installation owner only, text is owner-only and a phone number is recorded, never called. Creating the person only warns. **Saving the escalation is refused with `responder_unreachable`** and the list of people and reasons, unless each of them is named in `acceptUnreachable`; the approval shows who each level reaches. An acknowledged person is still shown their alerts on screen but is not mailed. Revoke a person with `oncall.access.update` (`active: false`).
+
+
 [native-tool-inventory-start]: #
 ## Current tool inventory
 
@@ -240,8 +251,10 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 | `oncall.policies.read_direct` | `policies:read` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`direct-read`); `sensitive`: `tests/agent-door.mjs` (`direct-read`) |
 | `oncall.policies.read_notifications` | `policies:read` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`read-rules`); `sensitive`: `tests/agent-door.mjs` (`read-rules`) |
 | `oncall.policies.read_paused` | `policies:read` | `standard` | `standard`: `tests/agent-door.mjs` (`paused-policy-read`, `paused-policy-read-after-replace`) |
+| `oncall.policies.read_rota` | `policies:read` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`rota-read`); `sensitive`: `tests/agent-door.mjs` (`rota-read`) |
 | `oncall.policies.remove_paused` | `policies:write` | `destructive` | `destructive`: `tests/agent-door.mjs` (`paused-policy-put-back`) |
 | `oncall.policies.replace_paused_target` | `policies:write` | `standard` | `standard`: `tests/agent-door.mjs` (`paused-policy-replace`) |
+| `oncall.policies.save_rota` | `policies:write` | `standard`, `sensitive`, `live` | `standard`: `tests/agent-door.mjs` (`rota-save`); `sensitive`: `tests/agent-door.mjs` (`rota-save`); `live`: `tests/agent-door.mjs` (`rota-save`) |
 | `oncall.policies.set_direct` | `policies:write` | `standard`, `sensitive`, `live` | `standard`: `tests/agent-door.mjs` (`direct-enable`, `direct-pause`); `sensitive`: `tests/agent-door.mjs` (`direct-enable`, `direct-pause`); `live`: `tests/agent-door.mjs` (`direct-enable`, `direct-pause`) |
 | `oncall.policies.undo_notifications` | `policies:write` | `standard`, `sensitive`, `live` | `standard`: `tests/agent-door.mjs` (`undo-notification-addition`); `sensitive`: `tests/agent-door.mjs` (`undo-notification-addition`); `live`: `tests/agent-door.mjs` (`undo-notification-addition`) |
 
@@ -255,6 +268,7 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 
 | Tool | Scope | Possible risk classes | Computed class checks |
 | --- | --- | --- | --- |
+| `oncall.responders.create` | `access:write` | `access`, `sensitive` | `access`: `tests/agent-door.mjs` (`responder-create`); `sensitive`: `tests/agent-door.mjs` (`responder-create`) |
 | `oncall.responders.list` | `responders:read` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`responders-list`); `sensitive`: `tests/agent-door.mjs` (`responders-list`) |
 
 ### Reviews
@@ -268,7 +282,7 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 | Tool | Scope | Possible risk classes | Computed class checks |
 | --- | --- | --- | --- |
 | `oncall.schedules.coverage` | `schedules:read` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`coverage`); `sensitive`: `tests/agent-door.mjs` (`coverage`) |
-| `oncall.schedules.create` | `schedules:write` | `standard`, `sensitive`, `live` | `standard`: `tests/agent-door.mjs` (`schedule-create`); `sensitive`: `tests/agent-door.mjs` (`schedule-create`); `live`: `tests/agent-door.mjs` (`schedule-create`) |
+| `oncall.schedules.create` | `schedules:write` | `standard`, `sensitive`, `live` | `standard`: `tests/agent-door.mjs` (`schedule-create`, `rota-schedule`); `sensitive`: `tests/agent-door.mjs` (`schedule-create`, `rota-schedule`); `live`: `tests/agent-door.mjs` (`schedule-create`, `rota-schedule`) |
 | `oncall.schedules.override` | `schedules:write` | `standard`, `sensitive`, `live` | `standard`: `tests/agent-door.mjs` (`schedule-override`); `sensitive`: `tests/agent-door.mjs` (`schedule-override`); `live`: `tests/agent-door.mjs` (`schedule-override`) |
 | `oncall.schedules.read` | `schedules:read` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`schedule-read`); `sensitive`: `tests/agent-door.mjs` (`schedule-read`) |
 | `oncall.schedules.receipt` | `schedules:write` | `standard` | `standard`: `tests/agent-door.mjs` (`schedules-receipt`) |
@@ -279,6 +293,7 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 
 | Tool | Scope | Possible risk classes | Computed class checks |
 | --- | --- | --- | --- |
+| `oncall.services.create` | `services:write` | `standard` | `standard`: `tests/agent-door.mjs` (`service-create`) |
 | `oncall.services.list` | `services:read` | `standard` | `standard`: `tests/agent-door.mjs` (`service-list`) |
 | `oncall.services.read` | `services:read` | `standard` | `standard`: `tests/agent-door.mjs` (`service-read`) |
 | `oncall.services.receipt` | `services:write` | `standard` | `standard`: `tests/agent-door.mjs` (`services-receipt`) |

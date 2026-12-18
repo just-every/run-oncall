@@ -999,6 +999,7 @@ await resourceJourney();
 await resourceParity();
 await (await import('./oncall-agent-alerts.mjs')).alertReads();
 await (await import('./oncall-agent-drills.mjs')).drillJourney();
+await (await import('./oncall-agent-people.mjs')).peopleJourney();
 await (await import('./oncall-agent-adoption.mjs')).adoptionConsent();
 await (await import('./oncall-agent-effects.mjs')).oncallEffectJourney();
 await (await import('./oncall-agent-analytics.mjs')).analyticsReads();

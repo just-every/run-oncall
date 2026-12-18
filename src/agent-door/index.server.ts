@@ -18,11 +18,14 @@ import { receiverTools } from './receiver-tools'
 import { notificationTools } from './notification-tools'
 import { directPolicyTools } from './direct-policy-tools'
 import { pausedPolicyTools } from './paused-policy-tools'
+import { responderCreateTool } from './responder-create-tool'
+import { serviceCreateTool } from './service-create-tool'
+import { rotaPolicyTools } from './rota-policy-tool'
 import { presentCoordinationSummary } from './coordination-summary'
 import { subjectErasureIdentity } from '../subject-erasure-identity.ts'
 
 export function oncallTools(env: Bindings) {
-  return [...readTools(env), ...drillTools(env), ...importTools(env), ...serviceTools(env), ...pausedPolicyTools(env), ...directPolicyTools(env), ...receiverTools(env), ...notificationTools(env), ...coordinationTools(env), ...scheduleTools(env), ...managementTools(env), ...automationTools(env)].map((tool):ToolDefinition=>{
+  return [...readTools(env), ...drillTools(env), ...importTools(env), ...serviceTools(env), ...pausedPolicyTools(env), ...directPolicyTools(env), ...receiverTools(env), ...notificationTools(env), ...coordinationTools(env), ...scheduleTools(env), ...managementTools(env), ...automationTools(env), responderCreateTool(env), serviceCreateTool(env), ...rotaPolicyTools(env)].map((tool):ToolDefinition=>{
     if(tool.readOnly||tool.widens===false)return tool
     return {...tool,inputSchema:{...tool.inputSchema,properties:{...tool.inputSchema.properties,
       native_operation:{type:'string',minLength:1,maxLength:100,description:'Opaque retained native API operation, when prepared by the native REST door.'},

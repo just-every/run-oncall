@@ -649,6 +649,19 @@
       ]
     },
     {
+      "name": "oncall.policies.read_rota",
+      "scope": "policies:read",
+      "readOnly": true,
+      "classes": [
+        "standard",
+        "sensitive"
+      ],
+      "clauses": [
+        "OC-027",
+        "OC-038"
+      ]
+    },
+    {
       "name": "oncall.policies.remove_paused",
       "scope": "policies:write",
       "readOnly": false,
@@ -666,6 +679,20 @@
       "readOnly": false,
       "classes": [
         "standard"
+      ],
+      "clauses": [
+        "OC-027",
+        "OC-038"
+      ]
+    },
+    {
+      "name": "oncall.policies.save_rota",
+      "scope": "policies:write",
+      "readOnly": false,
+      "classes": [
+        "standard",
+        "sensitive",
+        "live"
       ],
       "clauses": [
         "OC-027",
@@ -712,6 +739,21 @@
       ],
       "clauses": [
         "OC-040"
+      ],
+      "sponsorEscalation": false
+    },
+    {
+      "name": "oncall.responders.create",
+      "scope": "access:write",
+      "readOnly": false,
+      "classes": [
+        "access",
+        "sensitive"
+      ],
+      "clauses": [
+        "OC-003",
+        "OC-041",
+        "OC-053"
       ],
       "sponsorEscalation": false
     },
@@ -842,6 +884,18 @@
         "OC-011",
         "OC-024",
         "OC-077"
+      ]
+    },
+    {
+      "name": "oncall.services.create",
+      "scope": "services:write",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "OC-023",
+        "OC-061"
       ]
     },
     {
@@ -3916,6 +3970,239 @@
         },
         {
           "class": "live"
+        }
+      ]
+    },
+    {
+      "id": "responder-create",
+      "tool": "oncall.responders.create",
+      "args": {
+        "id": {
+          "$fixture": "person",
+          "pointer": "/id"
+        },
+        "name": {
+          "$fixture": "person",
+          "pointer": "/name"
+        },
+        "email": {
+          "$fixture": "person",
+          "pointer": "/email"
+        },
+        "agreement": {
+          "confirmed": true,
+          "evidence": "The responder agreed in the on-call thread"
+        },
+        "revision": 0
+      },
+      "expect": [
+        {
+          "class": "access",
+          "facts": {
+            "direction": "widens"
+          }
+        },
+        {
+          "class": "sensitive"
+        }
+      ],
+      "target": {
+        "kind": "member",
+        "id": {
+          "$fixture": "person",
+          "pointer": "/id"
+        }
+      },
+      "resource": {
+        "uriTemplate": "oncall://members/{id}",
+        "state": {
+          "people": [
+            {
+              "id": {
+                "$from": "responder-create",
+                "pointer": "/id"
+              },
+              "role": {
+                "$from": "responder-create",
+                "pointer": "/role"
+              },
+              "active": {
+                "$from": "responder-create",
+                "pointer": "/active"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "service-create",
+      "tool": "oncall.services.create",
+      "args": {
+        "id": {
+          "$fixture": "person",
+          "pointer": "/service"
+        },
+        "name": {
+          "$fixture": "person",
+          "pointer": "/service"
+        },
+        "environment": "production",
+        "owner": {
+          "$sponsor": "id"
+        },
+        "runbook": [
+          "Check the new service"
+        ],
+        "pager": "",
+        "revision": 0
+      },
+      "expect": [
+        {
+          "class": "standard"
+        }
+      ],
+      "target": {
+        "kind": "service",
+        "id": {
+          "$fixture": "person",
+          "pointer": "/service"
+        }
+      },
+      "resource": {
+        "uriTemplate": "oncall://services/{id}",
+        "state": {
+          "id": {
+            "$from": "service-create",
+            "pointer": "/id"
+          },
+          "name": {
+            "$from": "service-create",
+            "pointer": "/name"
+          },
+          "runbook": {
+            "$from": "service-create",
+            "pointer": "/runbook"
+          }
+        }
+      }
+    },
+    {
+      "id": "rota-schedule",
+      "tool": "oncall.schedules.create",
+      "args": {
+        "schedule": {
+          "id": {
+            "$fixture": "person",
+            "pointer": "/service"
+          },
+          "name": "People rota",
+          "service": {
+            "$fixture": "person",
+            "pointer": "/service"
+          },
+          "revision": 0,
+          "timezone": "UTC",
+          "validFrom": "2026-01-01T00:00:00.000Z",
+          "validUntil": null,
+          "primary": {
+            "anchorLocal": "2026-01-01T00:00",
+            "periodDays": 1,
+            "members": [
+              {
+                "$sponsor": "id"
+              }
+            ],
+            "ambiguity": "earlier"
+          },
+          "backup": {
+            "anchorLocal": "2026-01-01T00:00",
+            "periodDays": 1,
+            "members": [
+              {
+                "$from": "responder-create",
+                "pointer": "/id"
+              }
+            ],
+            "ambiguity": "earlier"
+          },
+          "overrides": []
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
+        },
+        {
+          "class": "sensitive"
+        },
+        {
+          "class": "live"
+        }
+      ]
+    },
+    {
+      "id": "rota-save",
+      "tool": "oncall.policies.save_rota",
+      "args": {
+        "service": {
+          "$fixture": "person",
+          "pointer": "/service"
+        },
+        "scheduleId": {
+          "$from": "rota-schedule",
+          "pointer": "/schedule/id"
+        },
+        "revision": 0,
+        "secondStep": "backup",
+        "primaryWaitSeconds": 300,
+        "backupWaitSeconds": 300,
+        "retrySeconds": 300,
+        "maxAttempts": 3,
+        "acceptUnreachable": [
+          {
+            "$sponsor": "id"
+          },
+          {
+            "$from": "responder-create",
+            "pointer": "/id"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "class": "standard"
+        },
+        {
+          "class": "sensitive"
+        },
+        {
+          "class": "live"
+        }
+      ],
+      "target": {
+        "kind": "service",
+        "id": {
+          "$fixture": "person",
+          "pointer": "/service"
+        }
+      }
+    },
+    {
+      "id": "rota-read",
+      "tool": "oncall.policies.read_rota",
+      "args": {
+        "service": {
+          "$fixture": "person",
+          "pointer": "/service"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
+        },
+        {
+          "class": "sensitive"
         }
       ]
     }
