@@ -1411,6 +1411,10 @@
             "pointer": "/template"
           }
         }
+      },
+      "eventWitness": {
+        "type": "template.published",
+        "resourceScope": "templates:read"
       }
     },
     {
