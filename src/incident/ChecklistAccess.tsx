@@ -12,14 +12,12 @@ type Props = {
   submit: (input: any) => Promise<any>;
 };
 
-export function ChecklistAccess({state, service, actor, incident, busy, submit}: Props) {
-  const current = incident && checklistDecision(state, incident);
-  const standing = standingDecision(state, service, actor.id);
-  const canChoose = incident ? actor.id === incident.commander && ['responder', 'admin'].includes(actor.role) : actor.role === 'admin';
-  const canApply = !incident || acceptsStanding(state, incident);
+export function SponsoredAgents({state, service, actor, permission, id}: Pick<Props,'state'|'service'|'actor'> & {
+  permission: 'templates:write' | 'incidents:write'; id: string;
+}) {
   const agents = new Map<string, string>();
   for (const client of state.apiClients ?? []) {
-    if (client.owner === actor.id && client.active && client.permissions.includes('incidents:write') && client.services.includes(service.id))
+    if (client.owner === actor.id && client.active && client.permissions.includes(permission) && client.services.includes(service.id))
       agents.set('oncall-client:' + client.id, client.name);
   }
   for (const entry of state.audit) {
@@ -27,6 +25,14 @@ export function ChecklistAccess({state, service, actor, incident, busy, submit}:
     if (agent && !agent.client && agent.sponsor === actor.id && !agent.agent.id.startsWith('erased-'))
       agents.set(agent.agent.id, agent.agent.name);
   }
+  return <datalist id={id}>{Array.from(agents, ([value, name]) => <option key={value} value={value}>{name}</option>)}</datalist>;
+}
+
+export function ChecklistAccess({state, service, actor, incident, busy, submit}: Props) {
+  const current = incident && checklistDecision(state, incident);
+  const standing = standingDecision(state, service, actor.id);
+  const canChoose = incident ? actor.id === incident.commander && ['responder', 'admin'].includes(actor.role) : actor.role === 'admin';
+  const canApply = !incident || acceptsStanding(state, incident);
   const continuing = (agent: string | null) => submit({type:'checklist-standing', service:service.id, workspaceRevision:state.revision, agent});
   const local = (agent: string | null) => submit({type:'checklist-delegate', agent});
   return <div className="checklist-access">
@@ -50,7 +56,7 @@ export function ChecklistAccess({state, service, actor, incident, busy, submit}:
           <option value="standing">Continue when I lead {service.name}</option>
         </select></label>}
         <label className="field">Agent ID<input name="agent" list="checklist-agents" required maxLength={200} autoComplete="off" /></label>
-        <datalist id="checklist-agents">{Array.from(agents, ([id, name]) => <option key={id} value={id}>{name}</option>)}</datalist>
+        <SponsoredAgents id="checklist-agents" state={state} service={service} actor={actor} permission="incidents:write"/>
       </Form>
     </details>}
   </div>;

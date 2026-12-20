@@ -4,7 +4,7 @@ import { command, fail, type Incident } from '../family/response-operations/doma
 import { defineTool, ToolRefusal, type JsonSchema, type ToolContext, type ToolDefinition } from '../modules/agent-door/index.ts'
 import { nativeAccess, nativeActor, nativeAudit, nativeCall, persistNative } from './native'
 import { eventReceivers } from '../automation/model'
-import { receiverSponsor } from './receiver-sponsor'
+import { guardCoordinationPolicy } from './receiver-sponsor'
 import { type EffectFence, sponsorFence } from './effect-authority'
 import { protectedRecords } from './resources'
 import { pagingSnapshot } from '../paging-store'
@@ -34,9 +34,9 @@ type Operation = {
   input(args: Args): Record<string, unknown>
 }
 const operations: Operation[] = [
-  { name: 'incidents.declare', title: 'Declare an incident', description: 'Declare native coordination with a copied runbook. Paging remains off. Revision is the current workspace revision.', scope: 'incidents:write', clauses: ['OC-004', 'OC-050', 'OC-056'],
-    properties: { service: string(100), revision, title: string(300), summary: string(), severity: { enum: ['critical', 'warning', 'info'] }, alerts: { type: 'array', items: string(100), maxItems: 200, uniqueItems: true } }, required: ['service', 'title', 'summary', 'severity'],
-    input: a => ({ type: 'declare', service: a.service, title: a.title, summary: a.summary, severity: a.severity, alerts: a.alerts ?? [] }) },
+  { name: 'incidents.declare', title: 'Declare an incident', description: 'Declare native coordination with a copied runbook and the current frozen template. Optionally choose incidentType from oncall.templates.read. Inspect template.version on the result. Paging remains off. Revision is the current workspace revision.', scope: 'incidents:write', clauses: ['OC-004', 'OC-050', 'OC-056'],
+    properties: { service: string(100), revision, incidentType: string(100), title: string(300), summary: string(), severity: { enum: ['critical', 'warning', 'info'] }, alerts: { type: 'array', items: string(100), maxItems: 200, uniqueItems: true } }, required: ['service', 'title', 'summary', 'severity'],
+    input: a => ({ type: 'declare', service: a.service, incidentType: a.incidentType, title: a.title, summary: a.summary, severity: a.severity, alerts: a.alerts ?? [] }) },
   { name: 'incidents.update', title: 'Update an incident', description: 'Complete or reopen a frozen response checklist item (template-check, item ID and boolean done) only with your sponsoring commander’s incident or continuing service designation. Record progress only. Reassign responsibility, change a coordination role, record mitigation or recovery, record a manual page, snooze, cancel pending deadlines, or explicitly expire a due deadline at the current revision. Paging remains OFF.', scope: 'incidents:write', clauses: ['OC-004', 'OC-027', 'OC-050', 'OC-058'],
     properties: { incident: string(100), revision, item: string(100), done: { type: 'boolean' }, change: { enum: ['template-check', 'reassign', 'assign-role', 'transition', 'manual-page', 'snooze', 'cancel-deadline', 'expire-deadline'] }, service: string(100),title:string(300),severity:{enum:['critical','warning','info']},urgency:{enum:['high','low']},priority:{enum:['P1','P2','P3','P4','P5']},policy:string(100),users:{type:'array',items:string(100),maxItems:100},description:string(3000),incidentType:string(100),operationId:string(100),deadline:string(100),minutes:{type:'integer',minimum:1},state: { enum: ['mitigating', 'recovered'] }, summary: string(), evidence: string(2000), member, role: { enum: ['commander', 'scribe', 'communications', 'assignee'] }, reason: string() }, required: ['change'],
     input: a => ({...Object.fromEntries((updateFields[String(a.change)]??[]).filter(key=>a[key]!==undefined).map(key=>[key,a[key]])),type:a.change}) },
@@ -124,15 +124,7 @@ export function coordinationTools(env: Bindings): ToolDefinition[] {
           current.guard.sql+=' AND ('+fence.sql+')'
           current.guard.values.push(...fence.values)
         } else if (ctx.consent && ctx.decidedPolicy?.source === 'business') {
-          // Recheck the sponsoring link and Stop in the same transaction, including
-          // when a signed-in approver resumes a previously held Business call.
-          await receiverSponsor(env, current)
-          current.guard.sql += ` AND EXISTS(SELECT 1 FROM bs_settings WHERE singleton=1 AND stopped=0 AND owner_id IS NOT NULL)
-            AND EXISTS(SELECT 1 FROM agent_door_state WHERE id=1 AND json_extract(envelope,'$.revision')=?
-              AND json_extract(envelope,'$.paused')=0 AND json_extract(envelope,'$.exp')>?
-              AND NOT EXISTS(SELECT 1 FROM json_each(envelope,'$.revoked.agents') WHERE value=?)
-              AND NOT EXISTS(SELECT 1 FROM json_each(envelope,'$.revoked.consents') WHERE value=?))`
-          current.guard.values.push(ctx.decidedPolicy.revision,ctx.now()/1000,ctx.agent.id,ctx.consent)
+          await guardCoordinationPolicy(env, current, ctx)
         }
         const currentRevision = incident?.revision ?? current.state.revision
         if ((incident||args.revision!==undefined)&&args.revision !== currentRevision) throw new ToolRefusal('revision_conflict', 'Native revision changed; reload before applying', { current_revision: currentRevision })

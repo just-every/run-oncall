@@ -130,6 +130,14 @@ A service’s versioned response policy defaults to alert-only and silent recove
 
 Incident workflows retain the target ID when related incidents merge; source IDs become aliases, and their original roles, runbooks, checklists and timelines remain visible with who merged, when and why. Open follow-ups keep their original source custody and remain editable from the target’s retained-source panel, without duplicating a remediation obligation. Splitting selected alert groups creates a separate incident in the same response state and records both sides of the decision. Each declaration keeps its service template version, severity wording, impact prompt, incident type and response checklist. Publishing a new version leaves existing incidents unchanged. All versions and item changes are retained within the workspace storage limit.
 
+### Delegate template publication
+
+As a current administrator, open **Settings → Services → select the service → Incident template → Delegate template publication**. Enter the ID of an admitted agent you sponsor, or select your active service account with **Incident templates → Read and change** for this service. Never enter a credential. Choose **Authorize publisher**. This designates one publisher for this service. It works even before the first template exists. [The agent guide](agents.md#publish-a-template-for-future-incidents) explains reading the current version and publishing under company policy.
+
+Use **Change template publisher** to replace the agent or **Withdraw template access** to stop future edits. Administrators can still publish manually. Template history keeps earlier versions, authors and sponsors. To undo a definition while keeping the store, publish the desired earlier contents as a new version with a reason. Existing incidents keep the version they captured. Native, checkpoint and portable restores retain history and clear the designation. Authorize again only after reviewing the restored service and policy.
+
+Publication and checklist progress have separate grants. Leading an incident or recording progress grants no access to future templates. Publication runs no instructions and sends no pages.
+
 ### Delegate response checklist updates
 
 The current **Lead** (incident commander) controls the response checklist. Open **Runbook → Delegate checklist updates** and choose an agent you sponsor. Use the ID of an agent already admitted here or an active service account with incident write access for this service. Never enter a credential.

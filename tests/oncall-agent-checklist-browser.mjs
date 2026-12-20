@@ -72,9 +72,31 @@ export async function checklistBrowser() {
     assert.equal(inactive.checklistDelegation,undefined);
     assert.equal((await update(inactive)).result._meta['com.runeditrun/error'].code,'native_authority_required');
     assert.equal((await json('/api/state')).incidents.find(i=>i.id===second.id).template.checklist[0].done,true);
+    await page.getByText('Incident template',{exact:true}).click();
+    await page.getByText('Delegate template publication',{exact:true}).click();
+    await page.getByLabel('Publisher agent ID').fill(runtime.context.agentId);
+    await checkLayout();
+    const publisher = await save('Authorize publisher');
+    await button('Withdraw template access').waitFor();
+    const {baseVersion,delegation,template} = (await runtime.tool('oncall.templates.read',{service:record.service})).result.structuredContent;
+    assert.equal(delegation,publisher.id);
+    const publish = version => runtime.tool('oncall.templates.publish',{service:record.service,baseVersion:version,delegation,
+      severityWording:template.severityWording,impactPrompt:template.impactPrompt,incidentTypes:[],
+      checklist:[{id:'regions',text:'Review synthetic regions'}],reason:'Revise future declarations',idempotency_key:randomUUID()});
+    const revised = (await publish(baseVersion)).result.structuredContent;
+    assert.equal(revised.baseVersion,2);
+    await page.reload();
+    await page.getByText('Incident template',{exact:true}).click();
+    await page.getByText('Template history (2)',{exact:true}).click();
+    await page.getByText(/Revise future declarations .* for Alex Chen/).waitFor();
+    await checkLayout();
+    await save('Withdraw template access');
+    await button('Withdraw template access').waitFor({state:'hidden'});
+    assert.equal((await publish(2)).result._meta['com.runeditrun/error'].code,'native_authority_required');
+    assert.deepEqual((await current()).template,inactive.template);
     assert.deepEqual(errors,[]);
     assert.deepEqual(await runtime.outboundRequests(),[]);
-    console.log('PASS native scope selection, two MCP edits, sponsor readback, incident exception and service withdrawal at 1440 and 390');
+    console.log('PASS native scope selection, two MCP edits, sponsor readback, incident exception, separate template publication and service withdrawal at 1440 and 390');
   } finally {
     await browser?.close();
     await runtime.close();

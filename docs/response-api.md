@@ -12,7 +12,9 @@ Storage holds only the key's SHA-256 digest. No read, archive, audit or log retu
 
 Use `Authorization: Bearer <private-key>` on `/api/v1/…`. Cookie-only requests are refused. Session-protected management remains under `/api/automation`; it requires same-origin requests and a current administrator. Tokens do not enter those doors.
 
-Each permission is explicit: `services:read`, `services:write`, `schedules:read`, `schedules:write`, `incidents:read`, `incidents:write`, `actions:read`, `actions:write`, `analytics:read`, `integrations:read`, `responders:read`. Service grants name existing service IDs. A client can update granted services; an administrator creates services and expands grants by provisioning a new client. Direct IDs, filters, pagination, linked alerts and dependencies cannot widen a grant. Client and endpoint metadata is administrator-only.
+Each permission is explicit: `services:read`, `services:write`, `templates:read`, `templates:write`, `schedules:read`, `schedules:write`, `incidents:read`, `incidents:write`, `actions:read`, `actions:write`, `analytics:read`, `integrations:read`, `responders:read`. Service grants name existing service IDs. A client can update granted services; an administrator creates services and expands grants by provisioning a new client. Direct IDs, filters, pagination, linked alerts and dependencies cannot widen a grant. Client and endpoint metadata is administrator-only.
+
+The template permissions apply to [MCP template tools](agents.md#publish-a-template-for-future-incidents). Publication also needs an administrator’s separate service designation. The existing HTTP service and incident mutations cannot publish templates.
 
 ### Agent policy prerequisite
 

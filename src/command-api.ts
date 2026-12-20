@@ -30,7 +30,7 @@ export function installCommand(api: ReturnType<typeof createApi>) {
       const result=command(state,actor,input,new Date(Date.now()).toISOString(),snapshot?responseContext(snapshot,Date.now()):undefined);
       if(['declare','manual-page'].includes(input.type)&&result&&typeof result==='object'&&'id' in result)setAuditSubject(c.env.DB,'entity',String(result.id));
       const guard=sessionGuard(c);
-      if ((input.type === 'checklist-delegate' || input.type === 'checklist-standing') && input.agent !== null) {
+      if ((input.type === 'checklist-delegate' || input.type === 'checklist-standing' || input.type === 'template-delegate') && input.agent !== null) {
         // Business identity is bound on admission. A local account can also
         // be selected before first use, subject to its native service grant.
         const local = input.agent.startsWith('oncall-client:');

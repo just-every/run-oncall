@@ -38,3 +38,22 @@ async function currentLink(env:Bindings, member:string) {
     .bind(member).all<{id:string}>()).results
   return team.length===1 ? team[0].id : null
 }
+
+export async function guardCoordinationPolicy(env: Bindings, current: NativeAccess, ctx: ToolContext) {
+  if (ctx.decidedPolicy?.source === 'local') {
+    current.guard.sql += ' AND EXISTS(SELECT 1 FROM agent_door_state WHERE id=1 AND local_revision=?)'
+    current.guard.values.push(ctx.decidedPolicy.revision)
+    return
+  }
+  if (!ctx.decidedPolicy) throw new ToolRefusal('policy_unset')
+  // Recheck the sponsoring link and Stop in the same transaction, including
+  // when a signed-in approver resumes a previously held Business call.
+  if (ctx.consent) await receiverSponsor(env, current)
+  current.guard.sql += ` AND NOT EXISTS(SELECT 1 FROM bs_settings WHERE singleton=1 AND stopped=1)
+    AND EXISTS(SELECT 1 FROM agent_door_state WHERE id=1 AND json_extract(envelope,'$.revision')=?
+      AND json_extract(envelope,'$.paused')=0 AND json_extract(envelope,'$.exp')>?
+      AND NOT EXISTS(SELECT 1 FROM json_each(envelope,'$.revoked.agents') WHERE value=?)
+      AND NOT EXISTS(SELECT 1 FROM json_each(envelope,'$.revoked.consents') WHERE value=?))`
+  current.guard.values.push(ctx.decidedPolicy.revision,ctx.now()/1000,ctx.agent.id,ctx.consent ?? null)
+  if (ctx.consent) current.guard.sql += ' AND EXISTS(SELECT 1 FROM bs_settings WHERE singleton=1 AND stopped=0 AND owner_id IS NOT NULL)'
+}

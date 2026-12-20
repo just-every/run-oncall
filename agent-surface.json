@@ -976,6 +976,28 @@
       "sponsorEscalation": false
     },
     {
+      "name": "oncall.templates.publish",
+      "scope": "templates:write",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "OC-050"
+      ]
+    },
+    {
+      "name": "oncall.templates.read",
+      "scope": "templates:read",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "OC-050"
+      ]
+    },
+    {
       "name": "oncall.triage.list",
       "scope": "incidents:read",
       "readOnly": true,
@@ -1044,7 +1066,8 @@
     "oncall://schedules/{id}/coverage",
     "oncall://services/{id}",
     "oncall://services/{id}/changes",
-    "oncall://teams/{id}"
+    "oncall://teams/{id}",
+    "oncall://templates/{id}"
   ],
   "witness": {
     "tool": "oncall.coordination.read",
@@ -1308,6 +1331,84 @@
           "runbook": {
             "$from": "service-update",
             "pointer": "/runbook"
+          }
+        }
+      }
+    },
+    {
+      "id": "template-read",
+      "tool": "oncall.templates.read",
+      "client": "publisher",
+      "args": {
+        "service": "agent-foreign-service"
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ],
+      "target": {
+        "kind": "service",
+        "id": "agent-foreign-service"
+      }
+    },
+    {
+      "id": "template-publish",
+      "tool": "oncall.templates.publish",
+      "client": "publisher",
+      "args": {
+        "service": "agent-foreign-service",
+        "baseVersion": {
+          "$from": "template-read",
+          "pointer": "/baseVersion"
+        },
+        "delegation": {
+          "$from": "template-read",
+          "pointer": "/delegation"
+        },
+        "severityWording": {
+          "critical": "Down",
+          "warning": "Slow",
+          "info": "Watching"
+        },
+        "impactPrompt": "What changed?",
+        "incidentTypes": [
+          "Dependency"
+        ],
+        "checklist": [
+          {
+            "id": "impact",
+            "text": "Record impact"
+          }
+        ],
+        "reason": "Review future incident coordination"
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ],
+      "target": {
+        "kind": "service",
+        "id": "agent-foreign-service"
+      },
+      "resource": {
+        "uriTemplate": "oncall://templates/{id}",
+        "state": {
+          "service": "agent-foreign-service",
+          "baseVersion": {
+            "$from": "template-publish",
+            "pointer": "/baseVersion"
+          },
+          "template": {
+            "$from": "template-publish",
+            "pointer": "/template"
           }
         }
       }

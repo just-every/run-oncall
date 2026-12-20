@@ -6,8 +6,9 @@ import {correlate,validateCorrelation,validateCorrelationDecision,validateCorrel
 import {validateAlertCoordination,type AlertCoordination} from '../../triage-alerts.ts';
 import {validateScheduleRecords,type ScheduleRecord} from '../../schedule-coordination/model.ts';
 import {identityLimit} from '../../intake/identity-bounds.ts';
+import { removeTemplateAccess } from '../../incident-workflows/template-access.ts';
 import { applyStandingOnFirstCommand, removeStanding } from '../../incident-workflows/checklist-standing.ts';
-import { standingChecklistCommand, publishIncidentTemplate, instantiateIncidentTemplate, checklistCommand, validateIncidentTemplateArchive } from '../../incident-workflows/template.ts';
+import { templateDelegationCommand, standingChecklistCommand, publishIncidentTemplate, instantiateIncidentTemplate, checklistCommand, validateIncidentTemplateArchive } from '../../incident-workflows/template.ts';
 import type { IncidentTemplate, TemplateSnapshot } from '../../incident-workflows/types-template.ts';
 import { relationCommand, validateIncidentRelations, incidentAlertLinkAllowed } from '../../incident-workflows/relations.ts';
 import type { IncidentRelations } from '../../incident-workflows/relations.ts';
@@ -53,6 +54,7 @@ export type Service = {
   responsePolicies?: ResponsePolicy[];
   incidentTemplates?: IncidentTemplate[];
   checklistStanding?: string[];
+  templateDelegation?: string;
   userAssignments?: AssignmentRule[];
   ackTimeouts?: AckTimeout[];
 };
@@ -442,16 +444,16 @@ export function command(state:State,actor:Member,input:any,at=new Date().toISOSt
   if(actor.machine) {
     machineAuthority(state,actor);
     if(actor.agent){
-      const service=['declare','manual-page','service'].includes(input.type)?input.service??input.id:state.incidents.find(i=>i.id===input.incident)?.service;
+      const service=['declare','manual-page','service','service-template'].includes(input.type)?input.service??input.id:state.incidents.find(i=>i.id===input.incident)?.service;
       const client=actor.agent.client?state.apiClients?.find(c=>c.id===actor.agent!.client):undefined;
       if(client){
         if(!client.services.includes(service))fail('Record not found in this client scope',404);
-        const permission=input.type==='service'?'services:write':['action','complete'].includes(input.type)?'actions:write':'incidents:write';
+        const permission=input.type==='service-template'?'templates:write':input.type==='service'?'services:write':['action','complete'].includes(input.type)?'actions:write':'incidents:write';
         if(!client.permissions.includes(permission))fail('Token lacks the required permission',403);
       }
       actor={...actor,id:actor.agent.client??actor.agent.agent.id};
     }
-    if(!['service','declare','manual-page','snooze','cancel-deadline','transition','reassign','assign-role','action','complete',...(actor.agent?['note','review','template-check',...(!actor.agent.client&&state.members.some(m=>m.id===actor.agent!.sponsor&&m.active&&m.role==='admin')?['member']:[])]:[])].includes(input.type))fail('Machine action is not authorized',403);
+    if(!['service','declare','manual-page','snooze','cancel-deadline','transition','reassign','assign-role','action','complete',...(actor.agent?['note','review','template-check','service-template',...(!actor.agent.client&&state.members.some(m=>m.id===actor.agent!.sponsor&&m.active&&m.role==='admin')?['member']:[])]:[])].includes(input.type))fail('Machine action is not authorized',403);
     if(input.type==='complete') {
       const action=state.incidents.find(i=>i.id===input.incident)?.actions.find(a=>a.id===input.action);
       if(!actor.agent&&action?.completionPolicy!=='evidence')fail('Human review requires a current human session',403);
@@ -492,8 +494,9 @@ function applyCommand(
   input: any,
   at = new Date().toISOString(),
 ) {
-  authority(state, actor, ["service", "service-dependencies", "policy", "member"].includes(input.type));
+  authority(state, actor, ["service", "service-dependencies", "service-template", "template-delegate", "policy", "member"].includes(input.type));
   if (input.type === 'checklist-standing') return standingChecklistCommand(state,actor,input,at);
+  if (input.type === 'template-delegate') return templateDelegationCommand(state,actor,input,at);
   if (input.type === 'service-template') return publishIncidentTemplate(state,actor,input,at);
   if (input.type === 'template-check' || input.type === 'checklist-delegate') return checklistCommand(state,actor,input,at);
   const related=relationCommand(state,actor,input,at);if(related)return related;
@@ -647,6 +650,9 @@ function applyCommand(
     if(!['admin','responder'].includes(input.role))for(const team of state.teams??[])if(team.managers.includes(member.id)){team.managers=team.managers.filter(id=>id!==member.id);team.revision++;}
     member.role = input.role;
     member.active = Boolean(input.active);
+    if (!member.active || member.role !== 'admin') {
+      for (const entry of state.audit) if (entry.actor === member.id) removeTemplateAccess(state, entry);
+    }
     if (!member.active || !['admin','responder'].includes(member.role)) {
       for (const entry of state.audit) if (entry.kind === 'checklist-standing' && entry.actor === member.id) removeStanding(state, entry);
     }
@@ -787,8 +793,8 @@ export function validateArchive(value: any): State {
     if (e.commander !== undefined && (e.kind !== 'assign-role' || e.commander !== null && !hasMember(e.commander)))
       fail('Invalid assigned commander');
     if (e.checklistCommands !== undefined && e.kind !== 'checklist-standing') fail('Unexpected checklist command history');
-    if ((e.kind === "checklist-standing") !== (e.checklistService !== undefined) ||
-        (e.kind === "checklist-delegate" || e.kind === "checklist-standing") !== (e.checklistAgent !== undefined)) fail("Unexpected checklist designation");
+    if ((e.kind === "checklist-standing" || e.kind === "template-delegate" || e.kind === "service-template" && !!e.metadata?.agent) !== (e.checklistService !== undefined) ||
+        (e.kind === "checklist-delegate" || e.kind === "checklist-standing" || e.kind === "template-delegate") !== (e.checklistAgent !== undefined)) fail("Unexpected checklist designation");
     validateLifecycleEntry(e);
     if(e.actionId!==undefined){
       if(e.kind!=='complete')fail('Unexpected follow-up reference');
@@ -907,7 +913,7 @@ export function validateArchive(value: any): State {
   )
     fail("Duplicate member names");
   for (const s of value.services) {
-    object(s, ["id", "name", "environment", "owner", "runbook", "pager"], ["team", "ownership", "dependencies", "dependencyImport", "urgencyRules", "responsePolicies", "incidentTemplates", "checklistStanding", "userAssignments", "ackTimeouts"]);
+    object(s, ["id", "name", "environment", "owner", "runbook", "pager"], ["team", "ownership", "dependencies", "dependencyImport", "urgencyRules", "responsePolicies", "incidentTemplates", "templateDelegation", "checklistStanding", "userAssignments", "ackTimeouts"]);
     text(s.name, "service", 200);
     text(s.environment, "environment", 100);
     if (s.owner !== "" && !hasMember(s.owner)) fail("Invalid service references");

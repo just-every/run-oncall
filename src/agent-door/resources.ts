@@ -2,6 +2,7 @@ import type { Bindings } from '../auth.server'
 import type { Incident, State } from '../family/response-operations/domain'
 import { Fault } from '../family/response-operations/domain'
 import { coverage } from '../family/response-operations/schedules'
+import { templateView } from '../incident-workflows/template-access'
 import { incidentWithinServices } from '../incident-workflows/scope'
 import { resolveIncidentAlias } from '../incident-workflows/relations'
 import { recentChanges } from '../changes/model'
@@ -66,6 +67,7 @@ export function scopedState(access: NativeAccess): State {
 
 function resource(env: Bindings, path: string, name: string, permission: string, read: Reader, admin = false): ResourceDefinition {
   const effectSurface = ({
+    'templates/{id}': 'oncall.resources.read.template',
     'incidents/{id}': 'oncall.resources.read.incident',
     'incidents/{id}/review-material': 'oncall.resources.read.review',
     'actions/{id}': 'oncall.resources.read.action',
@@ -152,6 +154,10 @@ export function oncallResources(env: Bindings): ResourceDefinition[] {
     resource(env,'automation/clients/{id}','Native client authority','integrations:read',(access,id)=>{const client=access.state.apiClients?.find(row=>row.id===id);return client?{json:client}:null},true),
     resource(env,'automation/endpoints/{id}','Approved endpoint authority','integrations:read',(access,id)=>{const endpoint=access.state.apiEndpoints?.find(row=>row.id===id);return endpoint?{json:endpoint}:null},true),
     resource(env,'erasures/{id}','Native erasure fence','privacy:write',(access,id)=>{const fence=access.state.erasureFences?.find(row=>row.id===id);return fence?{json:{state:'complete',fence:fence.id,externalDeletion:'not-requested'},untrusted:false}:null},true),
+    resource(env, 'templates/{id}', 'Current service incident template', 'templates:read', (access, id) => {
+      const service = access.state.services.find(row => row.id === id && access.services.includes(row.id))
+      return service ? {service: id, json: templateView(access.state, service, access.member, access.principal.agent.id)} : null
+    }),
     resource(env, 'services/{id}', 'Service', 'services:read', (access, id) => {
       const service = access.state.services.find(row => row.id === id && access.services.includes(row.id))
       return service ? { service: id, json: { ...service, dependencies: service.dependencies?.filter(value => access.services.includes(value)) } } : null

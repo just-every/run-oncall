@@ -24,6 +24,13 @@ export default async function prepare({ phase, request, origin, cookie }) {
   const clients = { receipts: { token, clientId: client.id,
     agent: { id: `oncall-client:${client.id}`, name: client.name, specialist: 'oncall-responder' },
   } };
+  const publisherKey = randomBytes(32).toString('hex');
+  const publisher = (await http('/api/automation/clients', {name: 'Template publisher ' + phase,
+    key: publisherKey, services: ['agent-foreign-service'], permissions: ['templates:read','templates:write']}, {status: 201})).body;
+  clients.publisher = {token: publisherKey, clientId: publisher.id,
+    agent: {id: 'oncall-client:' + publisher.id, name: publisher.name, specialist: 'oncall-responder'}};
+  await http('/api/command', {type: 'template-delegate', service: 'agent-foreign-service',
+    agent: clients.publisher.agent.id, workspaceRevision: (await http('/api/state')).body.revision});
   // A populated evidence-free recovery gives the generic class journey a
   // standard read, independently of the evidence-bearing monitor fixture.
   const source = 'synthetic-oncall-alert-class-' + phase;
@@ -160,7 +167,7 @@ export async function prepareResourceRecords(runtime) {
   const emailed=await state(),emailAlert=emailed.alerts.find(row=>row.source.includes('synthetic-oncall-resource-email'));
   assert.ok(emailAlert,'The emitted email door admitted a real alert');
   const readKey='synthetic-oncall-resource-read-key';
-  const client=await json('/api/automation/clients',{name:'Synthetic scoped resource reader',key:readKey,services:['agent-service'],permissions:['services:read','schedules:read','incidents:read','actions:read','actions:write','analytics:read','integrations:read']},201);
+  const client=await json('/api/automation/clients',{name:'Synthetic scoped resource reader',key:readKey,services:['agent-service'],permissions:['templates:read','services:read','schedules:read','incidents:read','actions:read','actions:write','analytics:read','integrations:read']},201);
   const viewer=records.members.find(row=>row.role==='viewer');
   const businessId=randomUUID(),email=['synthetic-oncall-resource-viewer','example.invalid'].join('@');
   await runtime.settings([{id:businessId,email,name:viewer.name,role:'member',invite:1}],2);

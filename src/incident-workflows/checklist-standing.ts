@@ -1,3 +1,4 @@
+import { removeTemplateAccess } from './template-access.ts';
 import { coversCommand, currentCommand } from './checklist-command.ts';
 import type { Entry, Incident, Service, State } from '../family/response-operations/domain.ts';
 import { incidentWithinServices } from './scope.ts';
@@ -55,6 +56,8 @@ export function removeStanding(state: State, decision: Entry, replacement?: stri
 
 export function revokeClientStanding(state: State, client: string) {
   for (const entry of state.audit) {
-    if (entry.kind === 'checklist-standing' && entry.checklistAgent === 'oncall-client:' + client) removeStanding(state, entry);
+    if (entry.checklistAgent !== 'oncall-client:' + client) continue;
+    if (entry.kind === 'checklist-standing') removeStanding(state, entry);
+    removeTemplateAccess(state, entry);
   }
 }

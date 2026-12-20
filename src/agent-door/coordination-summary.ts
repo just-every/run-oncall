@@ -11,6 +11,7 @@ export function coordinationSummary(operation: string, args: Record<string, unkn
   else if (operation === 'incidents.acknowledge') lines.push(`Acknowledge for ${person(args.member)}.`);
   else if (operation === 'incidents.declare' || args.change === 'manual-page') {
     lines.push(`Declare “${args.title}” with ${severityLabel(String(args.severity)).toLowerCase()} severity.`);
+    if (args.incidentType) lines.push(`Incident type: ${args.incidentType}.`);
     if (args.urgency) lines.push(`${urgencyLabel(String(args.urgency))} urgency.`);
     if (args.priority) lines.push(`Priority ${args.priority}.`);
     if (Array.isArray(args.users)) lines.push(`Responders: ${args.users.map(person).join(', ')}.`);
@@ -51,7 +52,7 @@ export async function presentCoordinationSummary(db: D1Database, tool: string, s
   const operation = tool.replace(/^oncall\./, '');
   if (!['incidents.declare', 'incidents.update', 'incidents.acknowledge', 'incidents.resolve', 'notes.add', 'reviews.update', 'actions.create', 'actions.submit'].includes(operation) || !('items' in summary)) return;
   const args: Record<string, unknown> = {};
-  const keys = new Set(['item','done','state','summary','text','reason','description','evidence','service','title','severity','urgency','priority','users','policy','member','role','minutes','owner','due','completionPolicy','action','rootCause','impact','accept','materialRevision','materialWorkspaceRevision']);
+  const keys = new Set(['item','done','state','summary','text','reason','description','evidence','service','incidentType','title','severity','urgency','priority','users','policy','member','role','minutes','owner','due','completionPolicy','action','rootCause','impact','accept','materialRevision','materialWorkspaceRevision']);
   for (const item of summary.items ?? []) {
     const at = item.indexOf(': '), key = item.slice(0, at), value = item.slice(at + 2);
     if (at < 0 || !keys.has(key)) continue;

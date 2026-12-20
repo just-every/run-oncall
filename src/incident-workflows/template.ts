@@ -1,3 +1,4 @@
+import { designatePublisher, publicationHistory, requirePublisher } from './template-access.ts';
 import { assignsCommand, commandHistory, coversCommand, currentCommand, type CommandPeriod } from './checklist-command.ts';
 import { acceptsStanding, checklistDecision, standingDecision, removeStanding } from './checklist-standing.ts';
 import { sameValue } from './relations.ts';
@@ -8,6 +9,11 @@ import type { IncidentTemplate, TemplateCheck, TemplateSnapshot } from './types-
 export type { IncidentTemplate, TemplateSnapshot, TemplateCheck } from './types-template.ts';
 
 const definitionFields = ['version', 'by', 'at', 'reason', 'severityWording', 'impactPrompt', 'incidentTypes', 'checklist'];
+
+function templateFields(value: unknown) {
+  return value && typeof value === 'object' && 'delegation' in value
+    ? [...definitionFields, 'delegation', 'sponsor'] : definitionFields;
+}
 
 function fields(value: unknown, keys: string[]): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -42,7 +48,7 @@ function human(state: State, actor: Member, admin = false): Member {
 
 /** Strict structural validation also serves standalone handoff snapshots. */
 export function validateIncidentTemplate(value: unknown): IncidentTemplate {
-  const v = fields(value, definitionFields);
+  const v = fields(value, templateFields(value));
   const wording = fields(v.severityWording, ['critical', 'warning', 'info']);
   const incidentTypes = list(v.incidentTypes, 20).map(type => bounded(type, 'Incident type', 100));
   if (new Set(incidentTypes).size !== incidentTypes.length) fail('Duplicate incident types');
@@ -52,7 +58,9 @@ export function validateIncidentTemplate(value: unknown): IncidentTemplate {
   });
   if (new Set(checklist.map(item => item.id)).size !== checklist.length) fail('Duplicate checklist item IDs');
   return {
-    version: integer(v.version, 1), by: bounded(v.by, 'Template author', 100), at: date(v.at),
+    version: integer(v.version, 1), by: bounded(v.by, 'Template author', v.delegation === undefined ? 100 : 200), at: date(v.at),
+    ...(v.delegation === undefined ? {} : {delegation: bounded(v.delegation, 'Template delegation', 100),
+      sponsor: bounded(v.sponsor, 'Template sponsor', 100)}),
     reason: bounded(v.reason, 'Template reason', 3000),
     severityWording: {
       critical: bounded(wording.critical, 'Critical severity wording', 300),
@@ -66,22 +74,42 @@ export function validateIncidentTemplate(value: unknown): IncidentTemplate {
 export const incidentTemplateAuditText = (service: Service, template: IncidentTemplate) =>
   `Service ${service.id} incident template v${template.version}: ${template.reason}`;
 
-export function publishIncidentTemplate(state: State, actor: Member, command: unknown, at: string): IncidentTemplate {
-  human(state, actor, true);
-  const v = fields(command, ['type', 'service', 'baseVersion', 'severityWording', 'impactPrompt', 'incidentTypes', 'checklist', 'reason']);
+export function templateDelegationCommand(state: State, actor: Member, command: unknown, at: string) {
+  const admin = human(state, actor, true);
+  const v = fields(command, ['type', 'service', 'workspaceRevision', 'agent']);
+  if (v.type !== 'template-delegate') fail('Unknown template delegation command');
+  if (integer(v.workspaceRevision, 0) !== state.revision) fail('Reload before changing template access', 409);
+  const service = state.services.find(row => row.id === v.service);
+  if (!service) fail('Unknown service', 404);
+  return designatePublisher(state, admin, service, v.agent === null ? null : bounded(v.agent, 'Agent ID', 200), date(at));
+}
+
+export function prepareIncidentTemplate(state: State, actor: Member, command: unknown, at: string) {
+  if (!actor.machine) human(state, actor, true);
+  const v = fields(command, ['type', 'service', 'baseVersion', 'severityWording', 'impactPrompt', 'incidentTypes', 'checklist', 'reason',
+    ...(actor.machine ? ['delegation'] : [])]);
   if (v.type !== 'service-template') fail('Unknown template command');
   const service = state.services.find(row => row.id === v.service);
   if (!service) fail('Unknown service', 404);
+  const decision = actor.machine ? requirePublisher(state, service, actor, v.delegation) : undefined;
+  if (decision && Date.parse(at) < Date.parse(decision.at)) fail('Template publication predates delegation');
   integer(v.baseVersion, 0);
   const history = service.incidentTemplates;
   const previous = history?.at(-1);
   if (v.baseVersion !== (previous?.version ?? 0)) fail('Incident template changed; reload before publishing', 409);
   const template = validateIncidentTemplate({version: (previous?.version ?? 0) + 1, by: actor.id, at,
+    ...(decision ? {delegation: decision.id, sponsor: decision.actor} : {}),
     reason: v.reason, severityWording: v.severityWording, impactPrompt: v.impactPrompt,
     incidentTypes: v.incidentTypes, checklist: v.checklist});
   if (previous && Date.parse(at) < Date.parse(previous.at)) fail('Template publication precedes its previous version');
+  return {service, template};
+}
+
+export function publishIncidentTemplate(state: State, actor: Member, command: unknown, at: string): IncidentTemplate {
+  const {service, template} = prepareIncidentTemplate(state, actor, command, at);
   (service.incidentTemplates ??= []).push(template);
-  state.audit.push({id: crypto.randomUUID(), at, actor: actor.id, kind: 'service-template', text: incidentTemplateAuditText(service, template)});
+  state.audit.push({id: crypto.randomUUID(), at, actor: actor.id, kind: 'service-template',
+    ...(actor.machine ? {checklistService: service.id} : {}), text: incidentTemplateAuditText(service, template)});
   return template;
 }
 
@@ -226,9 +254,12 @@ export function checklistCommand(state: State, actor: Member, command: unknown, 
   return recordChange(state, incident, {id, at, actor: actor.id, kind: 'template-check', text: templateCheckText(snapshot, item, done)});
 }
 
-// The timeline preserves every choice. Only a fresh human choice can enable edits after restore.
+// Restore keeps the audit but requires fresh human choices for publication and progress.
 export function holdChecklistDelegations(state: State) {
-  for (const service of state.services) delete service.checklistStanding;
+  for (const service of state.services) {
+    delete service.checklistStanding;
+    delete service.templateDelegation;
+  }
   for (const incident of state.incidents) delete incident.checklistDelegation;
 }
 
@@ -241,7 +272,7 @@ export function validateIncidentTemplateHistory(service: Service, members?: Memb
   history.forEach((row, index) => {
     const template = validateIncidentTemplate(row);
     if (template.version !== index + 1 || Date.parse(template.at) < previousAt ||
-      members && !members.some(member => member.id === template.by)) fail('Invalid incident template version attribution');
+      members && !members.some(member => member.id === (template.sponsor ?? template.by))) fail('Invalid incident template version attribution');
     previousAt = Date.parse(template.at);
   });
 }
@@ -251,7 +282,8 @@ function sameDefinition(left: IncidentTemplate, right: IncidentTemplate): boolea
 }
 
 function frozenDefinition(snapshot: TemplateSnapshot): IncidentTemplate {
-  return {version: snapshot.version, by: snapshot.by, at: snapshot.at, reason: snapshot.reason,
+  return {version: snapshot.version, by: snapshot.by,
+    ...(snapshot.delegation ? {delegation: snapshot.delegation, sponsor: snapshot.sponsor} : {}), at: snapshot.at, reason: snapshot.reason,
     severityWording: snapshot.severityWording, impactPrompt: snapshot.impactPrompt, incidentTypes: snapshot.incidentTypes,
     checklist: snapshot.checklist.map(({id, text}) => ({id, text}))};
 }
@@ -291,9 +323,10 @@ export function validateIncidentTemplateSnapshot(incident: Incident, services: S
     if (incident.timeline.some(entry => entry.kind === 'template-check')) fail('Checklist history requires a frozen template');
     return;
   }
-  const v = fields(snapshot, [...definitionFields, 'service', 'incidentType']);
+  const keys = templateFields(snapshot);
+  const v = fields(snapshot, [...keys, 'service', 'incidentType']);
   const checklist = list(v.checklist, 30);
-  const definition = validateIncidentTemplate({...Object.fromEntries(definitionFields.map(key => [key, v[key]])),
+  const definition = validateIncidentTemplate({...Object.fromEntries(keys.map(key => [key, v[key]])),
     checklist: checklist.map(item => {
       const row = fields(item, ['id', 'text', 'done', 'history']);
       return {id: row.id, text: row.text};
@@ -389,15 +422,19 @@ export function validateIncidentTemplateArchive(state: State): void {
   const historicalStanding = validateStandingHistory(state);
   const audit = new Map(state.audit.filter(entry => entry.kind === 'checklist-delegate' || entry.kind === 'template-check')
     .map(entry => [entry.id, entry]));
-  const publications = new Set(state.audit.filter(entry => entry.kind === 'service-template' && !entry.metadata)
-    .map(entry => JSON.stringify([entry.actor, entry.at, entry.text])));
+  const {publications, key} = publicationHistory(state);
   for (const service of state.services) {
     validateIncidentTemplateHistory(service, state.members);
     for (const template of service.incidentTemplates ?? []) {
-      if (!publications.has(JSON.stringify([template.by, template.at, incidentTemplateAuditText(service, template)])))
+      const identity = key(template.by, template.at, incidentTemplateAuditText(service, template));
+      const publication = publications.get(identity);
+      if (!publication || publication.decision && publication.decision.checklistService !== service.id)
         fail('Missing permanent incident template publication audit');
+      validateChecklistActor(state, publication.entry, template, publication.decision);
+      publications.delete(identity);
     }
   }
+  if (publications.size) fail('Unlinked template publication audit');
   const commands = new Map<string, {service: string; period: CommandPeriod}>();
   for (const incident of state.incidents) validateIncidentTemplateSnapshot(incident, state.services, state.members);
   for (const incident of state.incidents) {
@@ -417,7 +454,7 @@ export function validateIncidentTemplateArchive(state: State): void {
     let explicit = false;
     const advance = commandHistory(incident);
     for (const entry of incident.timeline) {
-      if (entry.kind === 'checklist-standing') fail('Service decision cannot be an incident entry');
+      if (['checklist-standing', 'template-delegate', 'service-template'].includes(entry.kind)) fail('Service decision cannot be an incident entry');
       const lead = advance(entry);
       if (lead?.entry === entry && incident.template?.checklist.length) {
         if (commands.has(entry.id)) fail('Duplicate checklist command identity');
@@ -468,7 +505,7 @@ export function validateIncidentTemplateArchive(state: State): void {
   }
 }
 
-function validateChecklistActor(state: State, entry: Entry, check: TemplateCheck, decision?: Entry) {
+function validateChecklistActor(state: State, entry: Entry, check: TemplateCheck | IncidentTemplate, decision?: Entry) {
   if (!check.delegation) {
     if (entry.metadata) fail('Unexpected agent on human checklist change');
     return;

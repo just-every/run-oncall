@@ -35,7 +35,7 @@ export function ServicePage({service, state, actor, admin, busy, command, run, r
     <ServiceHeadEditor service={service} state={state} admin={admin} refresh={refresh} focusName={focusName}/>
     <div className="service-policies" ref={policies}>
       <ResponsePolicy service={service} state={state} admin={admin} busy={busy} run={run} refresh={refresh}/>
-      <details><summary>Incident template</summary><ServiceTemplateSettings state={state} service={service} member={actor} send={command} refresh={refresh}/></details>
+      <details><summary>Incident template</summary><ServiceTemplateSettings state={state} service={service} member={actor} busy={busy} send={command} refresh={refresh}/></details>
       {(admin || actor.role === 'responder' && standingDecision(state, service, actor.id)) && <details>
         <summary>Continuing checklist delegation</summary>
         <ChecklistAccess state={state} service={service} actor={actor} busy={busy} submit={command}/>

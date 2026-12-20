@@ -40,7 +40,9 @@ The chooser shows archived names and IDs so you can distinguish duplicate names.
 
 Agent policy and audit, call, review and event history travel as retained records. Before publishing the restored installation, import sets the local agent Pause, clears admission leases and marks pending or in-flight approvals expired. The pause and expiry publish atomically with the restored records, without an active interval. Their saved proposals and attribution remain readable, but cannot be approved or executed. Local credentials must be provisioned again, and only the signed-in installation owner can resume agents. Resuming does not revive an expired approval or replay a historical action; acting on an old proposal requires a fresh request and current authorization. Private agent relay custody and installation-bound replay receipts do not travel.
 
-All restore paths retain [checklist delegation](incidents.md#delegate-response-checklist-updates) decisions and attributed edits as history. They clear both incident and continuing access. Resuming agents alone cannot authorize checklist updates.
+All restore paths retain [checklist delegation](incidents.md#delegate-response-checklist-updates) decisions and attributed edits as history. They also retain [template publication](incidents.md#delegate-template-publication) decisions, versions and the copies frozen on incidents. They clear incident, continuing and template publication access. Resuming agents alone cannot authorize either kind of edit.
+
+To remove agent publication while keeping the store, withdraw template access on each affected service. Pause agents and other writers, confirm paging is idle and verify a consistent backup. Keep the stores, bindings, migrations and history. Use a compatible forward patch that disables new publication grants and agent writes while retaining the readers and restore validation for agent-authored versions. Check an isolated restore and restart before resuming. Older readers can reject the new attribution. Never delete history or rewind the store to remove the capability.
 
 ## The archive screen
 

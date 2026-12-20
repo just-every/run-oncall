@@ -7,7 +7,7 @@ import {createPortability,readArchive} from '../src/modules/portability/index.mj
 import policy from '../scripts/installer/archive-policy.mjs';
 
 const source = await agentRuntime();
-let archive, saved, rule;
+let archive, saved, rule, publisher, published, declared;
 try {
   const {command, current, record, json} = await setup(source);
   assert.equal((await source.adopt()).status,200);
@@ -18,6 +18,16 @@ try {
     workspaceRevision:(await json('/api/state')).revision});
   saved = (await update(await current())).result.structuredContent;
   assert.equal(saved.checklistDelegation,rule.id);
+  // A service with publication authority alone must also be held on import.
+  const service = 'agent-service';
+  publisher = await command({type:'template-delegate',service,agent:source.context.agentId,
+    workspaceRevision:(await json('/api/state')).revision});
+  const {baseVersion,delegation} = (await source.tool('oncall.templates.read',{service})).result.structuredContent;
+  published = (await source.tool('oncall.templates.publish',{service,baseVersion,delegation,idempotency_key:randomUUID(),
+    severityWording:saved.template.severityWording,impactPrompt:'Record synthetic impact',incidentTypes:[],
+    checklist:[{id:'region',text:'Identify the region'}],reason:'Prepare future incidents'})).result.structuredContent.template;
+  declared = await command({type:'declare',service,title:'Portable declaration',summary:'Synthetic',severity:'info'});
+  assert.equal(declared.template.delegation,publisher.id);
   const {exports} = await createPortability({db:source.db,policy});
   const id = await exports.create();
   let status = await exports.status(id);
@@ -41,6 +51,11 @@ try {
   assert.equal(checklistDelegation,rule.id);
   assert.deepEqual(await row('oc_incidents',saved.id),inactive);
   assert.equal((await row('oc_services',saved.service)).checklistStanding,undefined);
+  assert.deepEqual(await row('oc_audit',publisher.id),publisher);
+  const service = await row('oc_services',declared.service);
+  assert.equal(service.templateDelegation,undefined);
+  assert.deepEqual(service.incidentTemplates,[published]);
+  assert.deepEqual(await row('oc_incidents',declared.id),declared);
   assert.deepEqual(await destination.outboundRequests(),[]);
-  console.log('PASS portable export to empty installation, audit and edits retained, both delegation references inactive after restart');
+  console.log('PASS portable export to empty installation, audit and edits retained, checklist and publication grants inactive after restart');
 } finally { await destination.close(); }

@@ -3,6 +3,8 @@ export type TemplateCheck = { id: string; by: string; at: string; done: boolean;
 export type IncidentTemplate = {
   version: number;
   by: string;
+  sponsor?: string;
+  delegation?: string;
   at: string;
   reason: string;
   severityWording: { critical: string; warning: string; info: string };

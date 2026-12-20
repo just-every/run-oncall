@@ -20,6 +20,7 @@ export async function resourceJourney() {
   assert.ok(ownChange&&foreignChange&&ownAlert&&foreignAlert&&outbox&&endpoint&&client,'Resource probes need populated native records');
   const cases=[
    ['alerts/{id}',ownAlert.id,foreignAlert.id,true],
+   ['templates/{id}','agent-service','agent-foreign-service',true],
    ['services/{id}','agent-service','agent-foreign-service',true],
    ['incidents/{id}',f.own.id,f.foreign.id,true],
    ['incidents/{id}/review-material',f.own.id,f.foreign.id,true],
@@ -111,7 +112,7 @@ export async function resourceJourney() {
    assert.deepEqual(read.value,call.result.structuredContent);
    assert.equal(read.value.timeline.at(-1).text,'Synthetic customer note '+mode);
    assert.deepEqual(await native(),snapshot);
-   console.log(`PROBE BASE-AGENT-003 1,4,6 ${mode}: 17 scoped templates, policy-appropriate reads, customer and imported text marked, native-only fence unmarked; native records and paging unchanged; zero outbound requests`);
+   console.log(`PROBE BASE-AGENT-003 1,4,6 ${mode}: ${cases.length} scoped templates, policy-appropriate reads, customer and imported text marked, native-only fence unmarked; native records and paging unchanged; zero outbound requests`);
   }
   assert.equal((await adopt()).status,200);
   await completeResource('oncall://services/agent-service',{bearer:f.readKey});
@@ -137,3 +138,5 @@ export async function resourceJourney() {
   console.log('PROBE BASE-AGENT-003 authority: revoked scoped bearer -> 401; erased incident and handoff links -> Resource unavailable; captured note -> not_found; native and paging unchanged; zero outbound requests');
  } finally {await runtime.close()}
 }
+
+if (import.meta.main) await resourceJourney();
