@@ -1,7 +1,7 @@
 # 0.5.80 · 2026-12-20
 
 - The incident lead can choose one sponsored agent in Runbook to complete or reopen response checklist items. The lead can still edit items or withdraw access. Existing service permissions, Stop, revocation and company policy apply.
-- Checklist edits record progress only. They run no response steps and send no notifications or pages. P1 evidence rules and separate human acceptance of human-review follow-ups remain in force.
+- Checklist edits record progress only. They run no response steps and send no responder notifications or pages. Authorized record subscriptions still reflect changes. P1 evidence rules and separate human acceptance of human-review follow-ups remain in force.
 - Oncall retains template versions and item changes beyond 100 entries within workspace storage limits. Restore keeps history, including human decisions, the agent, sponsor and approvers. A lead must delegate again after restore.
 
 ### Upgrade from 0.5.79
