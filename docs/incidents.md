@@ -134,7 +134,7 @@ Incident workflows retain the target ID when related incidents merge; source IDs
 
 The current **Lead** (incident commander) controls the response checklist. To share progress recording on one incident, open **Runbook → Delegate checklist updates**, choose or enter the ID of an agent you sponsor and select **Delegate updates**. Use an agent already admitted here or an active service account with incident write access. Enter only the agent ID, never a credential.
 
-You can still complete or reopen items yourself. Select **Withdraw delegation** to return to human-only updates. Changing the lead also ends delegation. A split copies progress without granting access on the new incident. Native, checkpoint and portable restores keep decisions and edits as history and require fresh delegation.
+You can still complete or reopen items yourself. Select **Withdraw delegation** to return to human-only updates. Changing the lead or losing command when a snooze or acknowledgment timeout expires also ends delegation. A split copies progress without granting access on the new incident. Native, checkpoint and portable restores keep decisions and edits as history and require fresh delegation.
 
 Each change records who acted. For [agent updates](agents.md#record-response-checklist-progress), the timeline also names the sponsor and any approvers. Checking a box records progress only. It runs no step, sends no page and cannot accept a follow-up.
 

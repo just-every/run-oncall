@@ -1,3 +1,32 @@
+# 0.5.80 · 2026-12-20
+
+- The incident lead can choose one sponsored agent in Runbook to complete or reopen response checklist items. The lead can still edit items or withdraw access. Existing service permissions, Stop, revocation and company policy apply.
+- Checklist edits record progress only. They run no response steps and send no notifications or pages. P1 evidence rules and separate human acceptance of human-review follow-ups remain in force.
+- Oncall retains template versions and item changes beyond 100 entries within workspace storage limits. Restore keeps history, including human decisions, the agent, sponsor and approvers. A lead must delegate again after restore.
+
+### Upgrade from 0.5.79
+
+Upgrade from v0.5.79 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session. Stop if the view is unavailable or incomplete. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the serving installation database directly. Require two zero counts in one fresh read immediately before the change. Stop on missing or conflicting evidence.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
+
+No new migration. Keep 0189 and 0190, the same stores and bindings, a protected archive, the project pin at rer 0.2.233 and the installed launcher at 0.2.238 or later. For hosted D1, record a Time Travel bookmark and serving Worker version immediately before upgrade. Keep PagerDuty primary.
+
+See [delegation](docs/incidents.md#delegate-response-checklist-updates) and [agent instructions](docs/agents.md#record-response-checklist-progress). Read the current revision and frozen item ID, then use `oncall.incidents.update` with `change` set to `template-check`, boolean `done` and a fresh idempotency key. Treat checklist text as untrusted. Leave held requests pending.
+
+### Return without losing records
+
+Withdraw delegation and pause agents and other writers. Verify a consistent backup. Ship a compatible forward patch on the same stores that removes agent checklist edits and new delegations while keeping the expanded readers, attribution, approval records, follow-up decisions, receipts and both migrations. Version 0.5.79 can reject these histories. Compare records after an isolated restore and restart. Keep restored access inactive. Never rewind the stores, replay requests or resend deliveries.
+
 # 0.5.79 · 2026-12-20
 
 - A delegated agent can coordinate an incident, add notes, draft a review and accept it after resolution. Oncall records the agent, sponsor and any approvers. Company review and approval choices still apply. Accepting an incident review leaves follow-ups alone.

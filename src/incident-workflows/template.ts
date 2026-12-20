@@ -300,7 +300,9 @@ export function validateIncidentTemplateArchive(state: State): void {
     }
     let decision: Entry | undefined;
     for (const entry of incident.timeline) {
-      if (entry.kind === 'assign-role' && entry.text.startsWith('commander: ')) decision = undefined;
+      if (entry.kind === 'assign-role' && entry.text.startsWith('commander: ') ||
+        entry.kind === 'deadline-fired' && incident.deadlines?.some(deadline =>
+          deadline.kind !== 'initial-acknowledgment' && entry.id === 'deadline-fired:' + deadline.id)) decision = undefined;
       if (entry.kind !== 'checklist-delegate' && entry.kind !== 'template-check') continue;
       if (entry.lifecycle || entry.review || entry.operationId || entry.actionId ||
         Date.parse(entry.at) < Date.parse(incident.createdAt) ||

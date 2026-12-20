@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "9da8f86ddb910276f9bb23bc046841f703f8fc3e0bc945a4ba6250af57fe5cc8",
+      "sha256": "7a747a4ca33692afb2019bb5000be081a18935f34c60e01220c7e233dcb2c455",
       "executable": false
     },
     "CLAUDE.md": {
@@ -256,7 +256,7 @@
       "executable": false
     },
     "docs/incidents.md": {
-      "sha256": "19cd5f0d522028a470a8d045bf49f621a61b41760e8d1b5733c86711748cf5a5",
+      "sha256": "eec1df27308b43a56cfb89797c112e174ab27ed36505e113f7ee5437f22f924f",
       "executable": false
     },
     "docs/install.md": {
@@ -860,7 +860,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "6b8fbb8f1a70be630987d92d2d3d0c407c010d571d033120be8fc78c1e339059",
+      "sha256": "aa006fb9b69497c3d948591a454479608dd3bcd1bbf4e0f2d7c0c134bd727240",
       "executable": false
     },
     "patches/miniflare@5.20260907.0-alpha.patch": {
@@ -960,7 +960,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "f5d25ef7365e700bbb93b601ddad3c64be69ad6a8f8ff9b2c279240abbda568f",
+      "sha256": "e685e88f0362b16b304678755dd264240283795502c334e7456c2ebf1f86f0e7",
       "executable": false
     },
     "RELEASE.md": {
@@ -1840,7 +1840,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "d8c945cd7ca60b690c4e3a780a8d24746ee6b22b58804a186f3ca3a03ab404aa",
+      "sha256": "54b3896ce9209700a522df43f9b97442dd066a7d1ef30f89d62c508e2df436b7",
       "executable": false
     },
     "src/agent-door/alert-tools.ts": {
@@ -1864,7 +1864,7 @@
       "executable": false
     },
     "src/agent-door/coordination-tools.ts": {
-      "sha256": "db3665ceaad9b44cdb7f8c26e4c9e806274b66625ab0a34d4d67be051b57358e",
+      "sha256": "2e041ce226762326d8e891cd151739e3598db3da183dc88c2a9b68976f1da2b6",
       "executable": false
     },
     "src/agent-door/deadlines.ts": {
@@ -2928,7 +2928,7 @@
       "executable": false
     },
     "src/incident-deadlines/model.ts": {
-      "sha256": "0a9349d5f651a551a999d456dc77ee04423ef5f8e8f3957c385ce063f34fe4e0",
+      "sha256": "c9736d4353638dccd32985e016a1bdb49336ed022b2a58451a3f082ce87204a6",
       "executable": false
     },
     "src/incident-deadlines/Status.tsx": {
@@ -2956,7 +2956,7 @@
       "executable": false
     },
     "src/incident-workflows/template.ts": {
-      "sha256": "00425153b0b36e5a3306a985cd8790324a2f584f69e7163ed65bab61a048bb6d",
+      "sha256": "897a2d125f9a6c76c5c45606a8e5fad4aaf916966f77a4407846f1be721b923d",
       "executable": false
     },
     "src/incident-workflows/TemplateSettings.tsx": {

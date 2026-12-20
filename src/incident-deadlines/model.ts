@@ -76,6 +76,7 @@ export function fireDeadline(state:State,incident:Incident,d:IncidentDeadline,at
  }
  d.state='fired';d.endedAt=at;d.outcome=target?'Re-trigger obligation recorded; no sender':'No eligible on-call target at the recorded level; operator action required';
  if(target)d.obligation={id:'deadline-obligation:'+d.id,state:'recorded',paging:'off',automatic:false,label:'no sender',target:{kind:'user',id:target},urgency:incident.urgency??'high',creator:d.actor,at,outcome:d.kind==='acknowledgment-timeout'?'Restart at level one recorded; no sender':'Snooze expired; re-trigger recorded; no sender'};
+ delete incident.checklistDelegation;
  incident.state='declared';incident.commander=null;incident.assignee=target??null;incident.revision++;
  incident.timeline.push({id:'deadline-fired:'+d.id,actor:deadlineActor,at,kind:'deadline-fired',text:deadlineEntryText(d)});return true;
 }
