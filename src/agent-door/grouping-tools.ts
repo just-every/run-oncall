@@ -1,4 +1,3 @@
-import { stopReason } from '../family/response-operations/on-call-notifications/model'
 import type { Bindings } from '../auth.server'
 import { command, type Incident, type State } from '../family/response-operations/domain'
 import { groupingAlert, groupingConflict, groupingDecision, groupingIncident, prepareGrouping, type Grouping } from '../incident-workflows/grouping'
@@ -90,6 +89,24 @@ function outcome(state: State, ctx: ToolContext, change: Grouping, source: Incid
     moved:change.alerts.map(row => row.id), operation:ctx.operationId}
 }
 
+// A pending timer could otherwise fire on a retained alias. A running page
+// could lose its incident on the next sweep. Delivery claims change outside
+// workspace revision control, so check them again in the commit itself.
+async function protectPendingWork(env: Bindings, current: NativeAccess, source: Incident, target: Incident) {
+  const linked = new Set([...source.alerts, ...target.alerts])
+  for (const record of [source, target]) {
+    if (record.deadlines?.some(d => d.state === 'pending' || d.obligation?.state === 'recorded'))
+      throw new ToolRefusal('active_deadline', undefined, {next:'Have a responder review the incident deadline first.'})
+  }
+  const pending = "SELECT 1 FROM oc_page_deliveries WHERE status IN ('sending','retry') AND alert IN (SELECT value FROM json_each(?))"
+  const ids = JSON.stringify([...linked])
+  if (current.state.alerts.some(row => linked.has(row.id) && row.onCall?.state === 'running') ||
+      await env.DB.prepare(pending).bind(ids).first())
+    throw new ToolRefusal('active_page', undefined, {next:'Wait for paging to finish and inspect the grouping again.'})
+  current.guard.sql += ' AND NOT EXISTS (' + pending + ')'
+  current.guard.values.push(ids)
+}
+
 function writer(env: Bindings, merge: boolean): ToolDefinition {
   const event = merge ? 'incidents.merge' : 'incidents.split'
   const name = 'oncall.' + event
@@ -118,19 +135,11 @@ function writer(env: Bindings, merge: boolean): ToolDefinition {
       current.guard.values.push(...guard.values)
     } else await guardCoordinationPolicy(env, current, ctx)
     const {state} = current
+    await protectPendingWork(env, current, source, incident)
     command(state, actor, {...change, operationId:ctx.operationId}, new Date(ctx.now()).toISOString())
-    // Workspace writes normally stop recovered deadlines and acknowledged
-    // paging runs. A grouping mandate cannot change those existing obligations.
     for (const record of new Set([incident, source])) {
       if (record.timeline.length > 10000 || (record.sourceRecoveryHistory?.length ?? 0) > 10000)
         throw new ToolRefusal('rate_or_capacity_limit')
-      if (record.deadlines?.some(d => d.state === 'pending' || d.obligation?.state === 'recorded') &&
-          record.alerts.length && record.alerts.every(id => state.alerts.some(a => a.id === id && a.state === 'recovered')))
-        throw new ToolRefusal('active_deadline', undefined, {next:'Have a responder review pending deadlines first.'})
-    }
-    for (const alert of state.alerts) {
-      if (alert.onCall?.state === 'running' && change.alerts.some(row => row.id === alert.id) && stopReason(state, alert))
-        throw new ToolRefusal('active_page', undefined, {next:'Have a responder review the active page first.'})
     }
     const result = outcome(state, ctx, change, source)
     if (!result) throw new ToolRefusal('execution_failed')

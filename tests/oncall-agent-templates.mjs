@@ -265,6 +265,14 @@ export async function scopedTemplateClients() {
     assert.equal((await call(publish,args(first))).status,401);
     assert.equal(svc(await state()).templateDelegation,undefined);
     await delegate(publisher.agent,403);
+    const narrowed = await json('/api/archive');
+    const former = narrowed.apiClients.find(row=>row.id===publisher.row.id);
+    former.permissions = ['templates:read'];
+    former.services = [other];
+    await json('/api/restore',{mode:'replace',archive:narrowed});
+    assert.deepEqual(svc(await state()).incidentTemplates,svc(narrowed).incidentTemplates);
+    assert.equal(svc(await state()).templateDelegation,undefined);
+    assert.equal((await call(publish,args(first))).status,401);
     await json('/api/erasure/client/'+publisher.row.id,{confirmation:'erase '+publisher.row.id,workspaceRevision:(await state()).revision});
     const erased = await json('/api/archive');
     assert.ok(!JSON.stringify(erased).includes(publisher.row.id));

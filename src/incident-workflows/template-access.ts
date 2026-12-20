@@ -59,8 +59,7 @@ export function publicationHistory(state: State) {
           !state.members.some(member => member.id === entry.actor) ||
           (agent === null ? !latest.has(service) : text(agent, 'Template agent', 200) !== agent) ||
           entry.text !== delegationText(service, agent) || agent?.startsWith('oncall-client:') &&
-          !state.apiClients?.some(client => 'oncall-client:' + client.id === agent && client.owner === entry.actor &&
-            client.permissions.includes('templates:write') && client.services.includes(service)))
+          !state.apiClients?.some(client => 'oncall-client:' + client.id === agent && client.owner === entry.actor))
         fail('Invalid template delegation');
       if (agent) latest.set(service, entry);
       else latest.delete(service);

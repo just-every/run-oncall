@@ -129,6 +129,9 @@ async function corrections() {
     const current = await view({incident:source.id});
     assert.equal(error(stale).current_revision,current.alerts[0].revision);
     const ready = fresh({...args,alerts:current.alerts});
+    const staleLast = structuredClone(ready);
+    staleLast.alerts.at(-1).revision++;
+    assert.equal(error(await tool(merge,fresh(staleLast))).id,c);
     const baseline = await state(), paging = await json('/api/paging/state');
     await runtime.db.exec("CREATE TRIGGER refuse_grouping BEFORE INSERT ON oc_admin_audit WHEN NEW.kind='command.merge-incidents' AND NEW.workspace_after>NEW.workspace_before BEGIN SELECT RAISE(ABORT,'synthetic audit failure'); END");
     try {
@@ -310,6 +313,18 @@ async function localRaces() {
     await json('/api/automation/clients/'+client.id+'/revoke',{revision:client.revision});
     assert.equal((await call(split,winners[0].input)).status,401);
     assert.equal((await state()).services.find(row=>row.id===service).groupingDelegation,undefined);
+    // A retained client may have narrower rights than it had at the time of the decision.
+    const narrowed = await json('/api/archive');
+    const historical = narrowed.apiClients.find(row=>row.id===client.id);
+    historical.permissions = ['incidents:read'];
+    historical.services = [other];
+    await json('/api/restore',{mode:'replace',archive:narrowed});
+    await runtime.restart();
+    const inactive = await json('/api/archive');
+    assert.deepEqual(inactive.incidents,narrowed.incidents);
+    assert.deepEqual(inactive.audit,narrowed.audit);
+    assert.equal(inactive.services.find(row=>row.id===service).groupingDelegation,undefined);
+    assert.equal((await call(merge,group)).status,401);
     await json('/api/erasure/client/'+client.id,{confirmation:'erase '+client.id,workspaceRevision:(await state()).revision});
     const archive = await json('/api/archive');
     assert.ok(!JSON.stringify(archive).includes(client.id));

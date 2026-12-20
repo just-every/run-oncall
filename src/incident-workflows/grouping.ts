@@ -85,8 +85,7 @@ export function groupingHistory(state: State) {
           !state.members.some(member => member.id === row.actor) || row.text !== groupingText(service, agent) ||
           (agent === null ? !latest.has(service) : text(agent, 'Agent', 200) !== agent) ||
           agent?.startsWith('oncall-client:') && !state.apiClients?.some(client => 'oncall-client:' + client.id === agent &&
-            client.owner === row.actor && client.services.includes(service) && client.permissions.includes('incidents:read') &&
-            client.permissions.includes('grouping:write'))) fail('Invalid grouping designation');
+            client.owner === row.actor)) fail('Invalid grouping designation');
       if (agent) latest.set(service, row);
       else latest.delete(service);
     }

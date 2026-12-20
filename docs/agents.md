@@ -53,6 +53,8 @@ Use `incidents:read` to inspect links. Changes also require `grouping:write` and
 
 Both changes accept 1–200 distinct alerts. Mixed-service lineage and unassigned alerts are ineligible. Read `outcome`, `source`, `target`, `moved` and `operation` on success. Follow both incident links or read by ID. A merge retains the source as an alias. A split creates a new ID with copied roles, frozen template and progress. Follow-ups, prior coordination and delivery history stay with their original records. Neither operation runs a checklist, sends a notification, pages anyone or fires a deadline.
 
+If either incident has a pending deadline or a recorded response obligation, the tool returns `active_deadline`. If a linked alert has a running escalation or a delivery in progress or awaiting retry, it returns `active_page`. Leave those records in place. Ask a responder to review the outstanding work, then inspect both incidents again before making a fresh request.
+
 A pending approval changes nothing. After response loss retry the identical call and key. The receipt reports the original revisions even after later edits. For `revision_conflict`, inspect the indicated record and all links again, then use a new key for a reviewed change. To correct a mistake, split the moved alerts or merge the child back after a fresh review. History and aliases remain.
 
 With declaration permission, declaring alerts already together returns `already_linked` and the existing ID and revision if you can read them. A mixture of linked and unlinked alerts or different current incidents needs review. Declare only the unlinked alerts separately.

@@ -1,3 +1,34 @@
+# 0.5.84 · 2026-12-20
+
+- An administrator can delegate alert grouping to one sponsored agent per service in **Settings → Services → Alert grouping delegation**. The agent needs both `incidents:read` and `grouping:write`. Existing grants stay unchanged.
+- Use `oncall.incidents.grouping` to inspect links and revisions, then `oncall.incidents.merge` or `oncall.incidents.split` to correct them. Both timelines and the original evidence remain available. Declaring alerts already together returns their current incident to an authorized reader.
+- Agent changes wait for active paging and outstanding deadlines to clear. Restore retains grouping and template history after client access narrows or ends, and clears live delegations.
+
+### Upgrade from 0.5.83
+
+Upgrade from v0.5.83 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session. Stop if the view is unavailable or incomplete. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the serving installation database directly. Require two zero counts in one fresh read immediately before the change. Stop on missing or conflicting evidence.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
+
+No new migration. Keep 0189 and 0190, the same stores and bindings, a protected archive, the project pin at rer 0.2.233 and the installed launcher at 0.2.238 or later. For hosted D1, record a Time Travel bookmark and serving Worker version immediately before upgrade. Keep PagerDuty primary.
+
+Leave grouping unassigned unless a service needs it. Review the current delegation, both incidents and every moved alert before changing links. After a lost response, retry the identical call with the original key.
+
+### Return without losing records
+
+Pause writers and repeat the idle and backup checks above. Withdraw grouping access for each service. To correct links, review the latest records and make a compensating split or merge. Keep the alias, timelines, original audit and operation receipts.
+
+Once new permissions, decisions or receipts exist, retain the current readers. The v0.5.83 validators can reject those records. To remove the feature, ship a compatible forward patch disabling new grouping grants and agent writes. Keep both stores, bindings, approvals, consent, template versions and migrations 0189 and 0190. Compare the archive, audit, links and delivery records after restart. Check an isolated restore with access inactive before resuming. Never rewind the store, replay work or resend a delivery.
+
 # 0.5.83 · 2026-12-20
 
 - In Settings → Services → Incident template, an administrator can choose one sponsored agent per service to publish templates for future declarations. Use `oncall.templates.read` and `oncall.templates.publish` with separate read and write permissions. Incident command and checklist access confer no publication rights.
