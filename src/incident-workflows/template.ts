@@ -76,12 +76,14 @@ export const incidentTemplateAuditText = (service: Service, template: IncidentTe
 
 export function serviceDelegationCommand(state: State, actor: Member, command: unknown, at: string) {
   const admin = human(state, actor, true);
-  const v = fields(command, ['type', 'service', 'workspaceRevision', 'agent']);
+  const whole = !!command && typeof command === 'object' && 'wholeMerge' in command;
+  const v = fields(command, ['type', 'service', 'workspaceRevision', 'agent', ...(whole ? ['wholeMerge'] : [])]);
+  if (whole && (v.wholeMerge !== true || v.type !== 'grouping-delegate' || v.agent === null)) fail('Invalid whole merge designation');
   if (v.type !== 'template-delegate' && v.type !== 'grouping-delegate') fail('Unknown delegation command');
   if (integer(v.workspaceRevision, 0) !== state.revision) fail('Reload before changing service access', 409);
   const service = state.services.find(row => row.id === v.service);
   if (!service) fail('Unknown service', 404);
-  return designateServiceAgent(state, admin, service, v.type, v.agent === null ? null : bounded(v.agent, 'Agent ID', 200), date(at));
+  return designateServiceAgent(state, admin, service, v.type, v.agent === null ? null : bounded(v.agent, 'Agent ID', 200), date(at), whole);
 }
 
 export function prepareIncidentTemplate(state: State, actor: Member, command: unknown, at: string) {

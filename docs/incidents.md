@@ -132,9 +132,13 @@ Incident workflows retain the target ID when related incidents merge; source IDs
 
 ### Delegate alert grouping
 
-As an administrator, open **Settings → Services → select the service → Alert grouping delegation**. Choose **Delegate alert grouping**. Enter the ID of an admitted agent you sponsor, or choose your service account. Use an agent ID only. Select **Authorize grouping**. The agent needs both `incidents:read` and `grouping:write`. For a new local client, choose **Correct alert grouping through MCP**. Existing clients and grants receive no grouping permission automatically.
+As an administrator, open **Settings → Services → select the service → Alert grouping delegation**. Choose **Delegate alert grouping**. Enter the ID of an admitted agent you sponsor, or choose your service account. Use an agent ID only. The agent needs both `incidents:read` and `grouping:write`. For a new local client, choose **Correct alert grouping through MCP**. Existing clients and grants receive no grouping permission automatically.
+
+By default, a source must have 1–200 alerts to merge. To include manually declared incidents with no alerts and sources with more than 200 alerts, check **Allow whole incident merges**. Select **Authorize grouping**. This allows the agent to move the entire reviewed source into one open incident in the same service. Split still requires 1–200 selected alerts. Earlier designations keep their limits. To opt in or narrow access, authorize a new choice, even for the same agent.
 
 Only one designation is current per service. **Change grouping agent** replaces it. **Withdraw grouping access** ends it immediately. Withdrawing access, revoking the client, removing the administrator's authority or restoring a checkpoint requires a fresh designation for future changes. Older pending requests cannot use a replacement designation. Read both timelines before correcting a grouping. An authorized person can still merge or split manually. A [compensating change](agents.md#correct-alert-grouping) keeps the original decision and reason visible.
+
+To stop whole merges on the same store, withdraw the designation or replace it with the option cleared. Review pending work and reconcile committed receipts before resuming. For a code rollback after opt-in, keep the readers for the new designation history and disable new whole grants and writes in a compatible patch. Earlier validators can reject the new audit field. Preserve both stores, approvals, aliases and prior deliveries. Never rewind records or resend deliveries.
 
 ### Delegate template publication
 

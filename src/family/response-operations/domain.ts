@@ -135,6 +135,7 @@ export type Entry = {
   kind: string;
   text: string;
   operationId?: string;
+  wholeMerge?: true;
   grouping?: { delegation: string; sourceRevision: number; targetRevision: number };
   actionId?: string;
   checklistAgent?: string | null;
@@ -804,7 +805,8 @@ export function validateArchive(value: any): State {
       fail("Invalid archive timestamp");
   };
   const entry = (e: any) => {
-    object(e, ["id", "at", "actor", "kind", "text"], ["operationId", "grouping", "lifecycle", "review", "metadata", "actionId", "checklistAgent", "checklistService", "checklistCommands", "commander"]);
+    object(e, ["id", "at", "actor", "kind", "text"], ["operationId", "grouping", "wholeMerge", "lifecycle", "review", "metadata", "actionId", "checklistAgent", "checklistService", "checklistCommands", "commander"]);
+    if (e.wholeMerge !== undefined && (e.wholeMerge !== true || e.kind !== 'grouping-delegate' || !e.checklistAgent)) fail('Invalid whole merge designation');
     if (e.grouping !== undefined && !['merge-incidents','split-incident'].includes(e.kind)) fail('Unexpected grouping receipt');
     if (e.commander !== undefined && (e.kind !== 'assign-role' || e.commander !== null && !hasMember(e.commander)))
       fail('Invalid assigned commander');

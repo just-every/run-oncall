@@ -32,7 +32,7 @@ try {
   const isolated = 'warehouse';
   const owner = (await json('/api/workspace')).member.id;
   await command({type:'service',id:isolated,name:'Warehouse',environment:'production',owner,runbook:[],pager:''});
-  grouping = await command({type:'grouping-delegate',service:isolated,agent:source.context.agentId,
+  grouping = await command({type:'grouping-delegate',service:isolated,agent:source.context.agentId,wholeMerge:true,
     workspaceRevision:(await json('/api/state')).revision});
   const key = randomUUID();
   await json('/api/sources',{id:'scanner',key,scopes:[isolated]});

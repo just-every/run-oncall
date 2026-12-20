@@ -1,6 +1,7 @@
 import type { Bindings } from '../auth.server'
 import { command, type Incident, type State } from '../family/response-operations/domain'
-import { groupingAlert, groupingConflict, groupingDecision, groupingIncident, prepareGrouping, type Grouping } from '../incident-workflows/grouping'
+import { groupingConflict, groupingDecision, groupingIncident, groupingReferences, groupingScope, prepareGrouping, type Grouping, type Reference } from '../incident-workflows/grouping'
+import { changeHash } from '../changes/credentials'
 import { resolveIncidentAlias } from '../incident-workflows/relations'
 import { ToolRefusal, type ToolDefinition, type ToolContext } from '../modules/agent-door/index'
 import { nativeAccess, nativeActor, nativeAudit, nativeCall, persistNative, type NativeAccess } from './native'
@@ -8,7 +9,7 @@ import { coordinationReadEffect } from './incident-list'
 import { guardCoordinationPolicy } from './receiver-sponsor'
 import { sponsorFence, type EffectFence } from './effect-authority'
 import { protectedRecords } from './resources'
-import { projectAlert } from './alert-tools'
+import { projectMovedAlerts } from './alert-tools'
 import { input, standard } from './read-tools'
 
 type Args = Record<string, unknown>
@@ -36,30 +37,66 @@ export function existingDeclaration(access: NativeAccess, args: Args, replay: bo
   return first
 }
 
+const sha256 = {type:'string', pattern:'^[a-f0-9]{64}$'}
+const snapshot = input({count:{type:'integer', minimum:0}, membership:sha256, revisions:sha256},
+  ['count','membership','revisions'])
+
+// Keep the request bounded even when a full selection would exceed the MCP body limit.
+// Separate membership lets recovery verify the retained alias after later alert edits.
+async function wholeSnapshot(delegation: string, row: Incident, alerts: Reference[]) {
+  const membership = await changeHash(JSON.stringify(['grouping-v1', delegation, row.service, row.id, alerts.map(a => a.id)]))
+  const revisions = await changeHash(JSON.stringify([membership, row.revision, alerts.map(a => a.revision)]))
+  return {count:alerts.length, membership, revisions}
+}
+type Snapshot = Awaited<ReturnType<typeof wholeSnapshot>>
+
+type WholeMerge = Extract<Grouping<{source:Snapshot; target:Snapshot}>, {type:'merge-incidents'}>
+
+async function expandWhole(state: State, actor: ReturnType<typeof nativeActor>, change: WholeMerge, replay: boolean): Promise<Grouping> {
+  const {incident, source} = groupingScope(state, actor, change, true)
+  const reference = groupingReferences(state, change.service)
+  const check = async (row: Incident, expected: Snapshot) => {
+    const alerts = row.alerts.map(reference)
+    const current = await wholeSnapshot(change.delegation, row, alerts)
+    if (current.count !== expected.count || current.membership !== expected.membership ||
+        !replay && current.revisions !== expected.revisions)
+      groupingConflict('incident', row, 'Whole incident membership or revisions changed.')
+    return alerts
+  }
+  // A completed call is already bound to the exact request digest. Its target
+  // may have been edited or split again. Only the retained source supplies moved IDs.
+  return {...change, alerts:await check(source, change.alerts.source),
+    targetAlerts:replay ? [] : await check(incident, change.alerts.target)}
+}
+
 function reader(env: Bindings): ToolDefinition {
   const inspect = (args: Args, ctx: ToolContext) => nativeCall(async () => {
     const access = await nativeAccess(env, ctx, 'incidents:read', args.service)
     const {state} = access, service = String(args.service)
     if (!!args.alert === !!args.incident) throw new ToolRefusal('invalid_arguments')
-    const alert = args.alert && groupingAlert(state, service, args.alert)
+    const reference = groupingReferences(state, service)
+    const alert = args.alert && reference(String(args.alert))
     const selected = args.alert ? owner(state, String(args.alert))?.id : args.incident
     const row = selected ? groupingIncident(state, service, selected) : null
     const current = row && resolveIncidentAlias(state, row.id)
     const choice = groupingDecision(state, service)
     const delegated = access.member.role === 'admin' && choice?.actor === access.member.id &&
       choice.checklistAgent === ctx.agent.id && ctx.scopes.includes('grouping:write')
-    return {service, delegation:delegated ? choice.id : null, ...(alert ? {alert} : {}),
+    const alerts = current?.alerts.map(reference) ?? []
+    const whole = delegated && choice.wholeMerge && current && !row?.mergedInto && current.state !== 'resolved'
+      ? await wholeSnapshot(choice.id, current, alerts) : null
+    return {service, whole, delegation:delegated ? choice.id : null, ...(alert ? {alert} : {}),
       incident:current && ref(current), alias:row?.mergedInto ? ref(row) : null, state:current?.state ?? null,
-      alerts:current?.alerts.map(id => groupingAlert(state, service, id)) ?? []}
+      alerts}
   })
   const tool: ToolDefinition = {
     name:'oncall.incidents.grouping', title:'Inspect current alert grouping', scope:'incidents:read',
-    description:'Supply service and either alert or incident. Find the current incident, retained alias, alert revisions and your service delegation. Use incidents.read for each timeline. A null incident means the alert is unlinked.',
+    description:'Supply service and either alert or incident. Find the current incident, retained alias, all alert revisions and your service delegation. A non-null whole snapshot permits review for a whole merge. Inspect both current incidents by ID. Use incidents.read for each timeline. A null incident means the alert is unlinked.',
     readOnly:true, classes:['standard'], clauses:['OC-050'], inputSchema:input({service:id,alert:id,incident:id}, ['service']),
     outputSchema:{type:'object', properties:{service:id, delegation:{type:['string','null']},
       incident:{anyOf:[reference,{type:'null'}]}, alias:{anyOf:[reference,{type:'null'}]},
-      state:{type:['string','null']}, alert:reference, alerts:{type:'array',items:reference}},
-      required:['service','delegation','incident','alias','state','alerts']},
+      state:{type:['string','null']}, whole:{anyOf:[snapshot,{type:'null'}]}, alert:reference, alerts:{type:'array',items:reference}},
+      required:['service','delegation','incident','alias','state','alerts','whole']},
     classify:() => standard,
     target:async (args, ctx) => {
       const result = await inspect(args, ctx)
@@ -111,8 +148,10 @@ function writer(env: Bindings, merge: boolean): ToolDefinition {
   const event = merge ? 'incidents.merge' : 'incidents.split'
   const name = 'oncall.' + event
   const title = merge ? 'Merge into a current incident' : 'Split alerts into a new incident'
+  const selection = {type:'array', minItems:1, maxItems:200, uniqueItems:true, items:reference}
+  const whole = input({source:snapshot, target:snapshot}, ['source','target'])
   const fields = {service:id, delegation:id, incident:id, revision, reason:text(3000),
-    alerts:{type:'array', minItems:1, maxItems:200, uniqueItems:true, items:reference},
+    alerts:merge ? {oneOf:[selection, whole]} : selection,
     ...(merge ? {source:reference} : {title:text(300), summary:text(3000)})}
   const access = async (args: Args, ctx: ToolContext, replay = false) => {
     if (!ctx.scopes.includes('incidents:read')) throw new ToolRefusal('insufficient_scope')
@@ -121,8 +160,10 @@ function writer(env: Bindings, merge: boolean): ToolDefinition {
     if (ctx.approvers.length && groupingDecision(current.state, String(args.service))?.id !== args.delegation)
       throw new ToolRefusal('revision_conflict', undefined, {problem:'Grouping delegation changed.',
         next:'Request a new designation and inspect the grouping again.'})
-    const change = {...args, type:merge ? 'merge-incidents' : 'split-incident'} as Grouping
     const actor = nativeActor(current, ctx)
+    const change = merge && !Array.isArray(args.alerts)
+      ? await expandWhole(current.state, actor, {...args, type:'merge-incidents'} as WholeMerge, replay)
+      : {...args, type:merge ? 'merge-incidents' : 'split-incident'} as Grouping
     const prepared = prepareGrouping(current.state, actor, change, replay)
     return {current, change, actor, ...prepared}
   }
@@ -159,7 +200,7 @@ function writer(env: Bindings, merge: boolean): ToolDefinition {
   })
   return {
     name, title, scope:'grouping:write', readOnly:false, untrusted:true, clauses:['OC-050'], classes:['standard','sensitive'],
-    description:(merge ? 'Keep incident as target. Supply one source reference and all its alert references. Retain the source as an alias.'
+    description:(merge ? 'Keep incident as target. Supply one source reference. For a whole merge set alerts to {source, target} using both whole snapshots from incidents.grouping. Requires explicit whole merge designation, including for zero or over 200 alerts. Alternatively list all 1–200 source alert references. Retain the source as an alias.'
       : 'Supply the source incident and selected alert references. The new target inherits frozen response details, without delegated access.') +
       ' Use incidents.grouping for delegation and current revisions. Requires incidents:read and a current administrator designation within one service. No delivery or deadline execution.',
     inputSchema:input(fields, Object.keys(fields)),
@@ -177,7 +218,7 @@ function writer(env: Bindings, merge: boolean): ToolDefinition {
       // both histories, including evidence that stays on the retained alias.
       const records = new Set([source, incident])
       const moved = new Set(change.alerts.map(row => row.id))
-      const observations = current.state.alerts.filter(row => moved.has(row.id)).map(row => projectAlert(current.state, row))
+      const observations = projectMovedAlerts(current.state, moved)
       const count = protectedRecords([...records, ...observations])
       return count ? [...standard, {class:'sensitive' as const, facts:{measure:count, kind:'personal_or_incident_evidence'}}] : standard
     }),
@@ -187,6 +228,10 @@ function writer(env: Bindings, merge: boolean): ToolDefinition {
         title, 'Service ' + change.service, 'Source ' + source.id + ' revision ' + source.revision,
         ...(change.type === 'merge-incidents' ? ['Keep ' + incident.id + ' revision ' + incident.revision, 'Retain source as alias'] :
           ['New incident ' + change.title, change.summary]),
+        ...(change.type === 'merge-incidents' && change.targetAlerts ? [
+          'Whole merge · source alerts ' + change.alerts.length + ' · target alerts ' + change.targetAlerts.length,
+          ...change.targetAlerts.map(row => 'Keep alert ' + row.id + ' revision ' + row.revision),
+        ] : []),
         ...change.alerts.map(row => 'Move alert ' + row.id + ' revision ' + row.revision),
         change.reason, 'No pages, notifications or deadline execution.',
       ]}

@@ -34,7 +34,7 @@ function observation(event: Event | undefined, receipt: IntakeReceipt | undefine
 }
 
 /** An allowlist, never a spread of payload custody or a routing member snapshot. */
-export function projectAlert(state: State, alert: Alert) {
+export function projectAlert(state: Pick<State, 'events' | 'intakeReceipts'>, alert: Alert) {
   const events = state.events.filter(event => event.service === alert.service && alert.events.includes(event.id))
   const receipts = (state.intakeReceipts ?? []).filter(receipt => receipt.alert === alert.id && receipt.service === alert.service)
   const first = events.find(event => event.intent === 'trigger') ?? events[0]
@@ -47,6 +47,23 @@ export function projectAlert(state: State, alert: Alert) {
     originalSeverity: alert.originalSeverity ?? first?.severity ?? receipts[0]?.severity ?? null,
     originalPriority: alert.originalPriority !== undefined ? alert.originalPriority : first?.priority ?? receipts[0]?.priority ?? null,
     priority: alert.priority ?? null, suppressed: alert.suppressed, owner: alert.owner, observations }
+}
+
+// A whole merge can touch the entire service. Index the input once while
+// keeping the same observation allowlist and protected-record accounting.
+export function projectMovedAlerts(state: State, moved: Set<string>) {
+  const events = new Map(state.events.map(event => [event.id, event]))
+  const receipts = new Map<string, IntakeReceipt[]>()
+  for (const receipt of state.intakeReceipts ?? []) {
+    if (!receipt.alert || !moved.has(receipt.alert)) continue
+    const rows = receipts.get(receipt.alert) ?? []
+    rows.push(receipt)
+    receipts.set(receipt.alert, rows)
+  }
+  return state.alerts.filter(alert => moved.has(alert.id)).map(alert => projectAlert({
+    events:[...new Set(alert.events)].map(id => events.get(id)).filter(event => event !== undefined),
+    intakeReceipts:receipts.get(alert.id),
+  }, alert))
 }
 
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0

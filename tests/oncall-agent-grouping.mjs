@@ -34,25 +34,210 @@ async function fixture(runtime) {
   const delegate = async (agent, status) => command(await choice(agent),status);
   const source = 'grouping-monitor', key = randomBytes(32).toString('hex');
   await json('/api/sources',{id:source,key,scopes:[service,other]});
-  const signal = async (name, scope=service, intent='trigger') => {
+  const admit = async (name, scope=service, intent='trigger') => {
     const response = await runtime.request(runtime.origin+'/api/ingress/'+source,{
       method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
       body:JSON.stringify({source,eventId:randomUUID(),key:name,generation:name,service:scope,environment:'production',
         intent,severity:'warning',title:name,observedAt:new Date().toISOString(),evidence:'https://evidence.example.invalid/'+name}),
     });
     assert.equal(response.status,201);
-    const event = await response.json();
-    return (await state()).alerts.find(row=>row.events.includes(event.id)).id;
+    return (await response.json()).id;
   };
-  const hold = async (name,args) => {
+  const signal = async (...args) => {
+    const id = await admit(...args);
+    return (await state()).alerts.find(row=>row.events.includes(id)).id;
+  };
+  const hold = async (name,args,review) => {
     const answer = await runtime.tool(name,args);
     assert.equal(answer.result?.resultType,'input_required',code(answer));
     const path = '/agents/api/approvals/'+answer.result._meta['com.runeditrun/approval'].id;
     const {approval} = await json(path);
+    review?.(approval);
     return async () => (await json(path+'/approve',{revision:approval.revision,summary_sha256:approval.summary_sha256})).approval;
   };
   assert.equal((await runtime.adopt()).status,200);
-  return {json,state,command,choice,delegate,signal,hold};
+  return {json,state,command,choice,delegate,signal,admit,hold};
+}
+
+async function wholeMerges() {
+  const runtime = await agentRuntime();
+  try {
+    const {tool, context:{agentId}} = runtime;
+    const {json,state,command,choice,delegate,signal,admit,hold} = await fixture(runtime);
+    const view = async row => content(await tool(inspect,{service,incident:row.id}));
+    const plan = async (from,keep) => {
+      const source = await view(from), target = await view(keep);
+      assert.equal(source.delegation,target.delegation);
+      assert.equal(source.whole.count,source.alerts.length);
+      assert.equal(target.whole.count,target.alerts.length);
+      return fresh({service,delegation:source.delegation,incident:target.incident.id,revision:target.incident.revision,
+        source:source.incident,alerts:{source:source.whole,target:target.whole},reason:'Review entire source'});
+    };
+    const tools = (await runtime.mcp('tools/list')).result.tools;
+    const schema = name => tools.find(row=>row.name===name);
+    assert.ok(schema(inspect).outputSchema.properties.whole);
+    assert.deepEqual(schema(merge).inputSchema.properties.alerts.oneOf[1].required,['source','target']);
+    assert.equal(schema(split).inputSchema.properties.alerts.minItems,1);
+    assert.match(await (await runtime.http('/docs/agents')).text(),/Allow whole incident merges/);
+    const zero = await command(declare('Manual source',[]));
+    let combined = await command(declare('Manual target',[]));
+    const foreign = await command(declare('Private service',[],other));
+    const legacy = await delegate(agentId);
+    assert.equal((await view(zero)).whole,null);
+    await command({...await choice(agentId),wholeMerge:'true'},400);
+    await command({...await choice(null),wholeMerge:true},400);
+    const fake = {count:0,membership:'0'.repeat(64),revisions:'0'.repeat(64)};
+    const initial = fresh({service,delegation:legacy.id,incident:combined.id,revision:combined.revision,
+      source:ref(zero),alerts:{source:fake,target:fake},reason:'Manual pair'});
+    assert.equal(code(await tool(merge,initial)),'native_authority_required');
+    const grant = await command({...await choice(agentId),wholeMerge:true});
+    const empty = await plan(zero,combined);
+    assert.equal(empty.delegation,grant.id);
+    assert.equal(empty.alerts.source.count,0);
+    assert.equal(code(await tool(merge,initial)),'native_authority_required');
+    assert.equal(code(await tool(merge,fresh({...empty,source:ref(foreign)}))),'not_found');
+    assert.equal(code(await tool(merge,fresh({...empty,incident:foreign.id}))),'not_found');
+    for (const alerts of [[],true,'all',{source:empty.alerts.source},{...empty.alerts,all:true}])
+      assert.equal(code(await tool(merge,fresh({...empty,alerts}))),'invalid_arguments');
+    const separate = {service,delegation:grant.id,incident:combined.id,revision:combined.revision,
+      title:'Separate',summary:'Independent',reason:'Distinct failure'};
+    for (const alerts of [[],empty.alerts])
+      assert.equal(code(await tool(split,fresh({...separate,alerts}))),'invalid_arguments');
+    const race = await Promise.all([empty,fresh(empty)].map(async args=>({args,answer:await tool(merge,args)})));
+    const wins = race.filter(row=>row.answer.result?.structuredContent);
+    assert.equal(wins.length,1);
+    const manual = content(wins[0].answer);
+    assert.deepEqual(manual.moved,[]);
+    const loser = race.find(row=>row!==wins[0]);
+    assert.ok(['revision_conflict','decision_busy'].includes(code(loser.answer)),code(loser.answer));
+    const joined = await state();
+    assert.equal(incident(joined,zero.id).mergedInto.target,combined.id);
+    assert.equal(joined.audit.filter(row=>row.kind==='merge-incidents').length,1);
+    assert.deepEqual(incident(joined,zero.id).timeline.slice(0,-1),zero.timeline);
+    assert.equal((await view(zero)).whole,null);
+
+    await json('/api/intake/allowances',{id:'source:grouping-monitor',requests:600,events:300,revision:joined.revision});
+    const events = [];
+    for (let i=0;i<202;i++) events.push(await admit('whole-'+i));
+    const admitted = await state();
+    const ids = events.map(id=>admitted.alerts.find(row=>row.events.includes(id)).id);
+    assert.equal(new Set(ids).size,202);
+    for (const selected of [ids.slice(0,1),ids.slice(1,201)]) {
+      const source = await command(declare('Source '+selected.length,selected));
+      const args = await plan(source,combined);
+      assert.equal(args.alerts.source.count,selected.length);
+      const result = content(await tool(merge,args));
+      assert.deepEqual(result.moved,selected);
+      combined = incident(await state(),combined.id);
+      assert.deepEqual(result.target,ref(combined));
+    }
+    assert.deepEqual(combined.alerts,ids.slice(0,201));
+    let keep = await command(declare('Keep this record',[ids[201]]));
+    const all = (await view(combined)).alerts;
+    assert.deepEqual(all.map(row=>row.id),combined.alerts);
+    const large = await plan(combined,keep);
+    assert.equal(large.alerts.source.count,201);
+    assert.equal(code(await tool(split,fresh({...separate,revision:combined.revision,alerts:all}))),'invalid_arguments');
+    assert.equal(code(await tool(merge,fresh({...large,alerts:all.slice(0,200)}))),'revision_conflict');
+    for (const source of [{...large.alerts.source,count:200},{...large.alerts.source,membership:fake.membership},
+        {...large.alerts.source,revisions:fake.revisions},large.alerts.target])
+      assert.equal(code(await tool(merge,fresh({...large,alerts:{...large.alerts,source}}))),'revision_conflict');
+
+    // A held merge must see changes past the first selection and on the kept side.
+    assert.equal((await runtime.adopt(heldPolicy())).status,200);
+    const pending = await hold(merge,large,approval=>{
+      const items = approval.summary.items;
+      assert.ok(items.includes('Whole merge · source alerts 201 · target alerts 1'));
+      assert.deepEqual(items.filter(item=>item.startsWith('Move alert ')),all.map(row=>'Move alert '+row.id+' revision '+row.revision));
+      assert.ok(items.includes('Source '+combined.id+' revision '+combined.revision));
+      assert.ok(items.includes('Keep '+keep.id+' revision '+keep.revision));
+      assert.equal(approval.classes.find(row=>row.class==='sensitive').facts.measure,201);
+    });
+    await signal('whole-200');
+    assert.equal((await pending()).code,'revision_conflict');
+    const refreshed = await plan(combined,keep);
+    assert.deepEqual(refreshed.source,large.source);
+    assert.equal(refreshed.alerts.source.membership,large.alerts.source.membership);
+    assert.notEqual(refreshed.alerts.source.revisions,large.alerts.source.revisions);
+    const targetChange = await hold(merge,refreshed);
+    await signal('whole-201');
+    assert.equal((await targetChange()).code,'revision_conflict');
+    const request = await plan(combined,keep);
+    const changed = await hold(merge,request);
+    const part = await command(change(combined,'split-incident',{alerts:[ids[200]],title:'Check tail',summary:'Independent',reason:'Review'}));
+    assert.equal((await changed()).code,'revision_conflict');
+    const reduced = incident(await state(),combined.id);
+    assert.equal(reduced.alerts.length,200);
+    assert.equal(code(await tool(merge,fresh({...request,source:ref(reduced)}))),'revision_conflict');
+    combined = await command(change(reduced,'merge-incidents',{sources:[ref(part)],reason:'Confirmed common impact'}));
+    assert.deepEqual(combined.alerts,ids.slice(0,201));
+    assert.equal(code(await tool(merge,fresh({...request,source:ref(combined)}))),'revision_conflict');
+    const oldGrant = await hold(merge,await plan(combined,keep));
+    await delegate(agentId);
+    assert.equal((await oldGrant()).code,'revision_conflict');
+    assert.equal((await view(combined)).whole,null);
+    assert.equal(code(await tool(merge,wins[0].args)),'native_authority_required');
+    await command({...await choice(agentId),wholeMerge:true});
+
+    keep = await command(change(keep,'transition',{state:'acknowledged',summary:'Responding'}));
+    keep = await command(change(keep,'snooze',{minutes:60}));
+    const deadline = await hold(merge,await plan(combined,keep));
+    assert.equal((await deadline()).code,'active_deadline');
+    keep = await command(change(keep,'cancel-deadline',{}));
+    const blocked = await hold(merge,await plan(combined,keep));
+    // Synthetic persisted retry only. No destination, provider, scheduled job or send.
+    const delivery = randomUUID();
+    await runtime.db.prepare("INSERT INTO oc_page_deliveries(id,alert,status,next_attempt,created_at,updated_at) VALUES (?,?,'retry',?,?,?)")
+      .bind(delivery,ids[200],Date.now()+3600000,Date.now(),Date.now()).run();
+    assert.equal((await blocked()).code,'active_page');
+    await runtime.db.prepare("UPDATE oc_page_deliveries SET status='failed' WHERE id=?").bind(delivery).run();
+    const history = () => runtime.db.prepare('SELECT * FROM oc_page_deliveries WHERE id=?').bind(delivery).first();
+    const prior = await history(), before = await state(), paging = await json('/api/paging/state');
+    const ready = await plan(combined,keep);
+    const approve = await hold(merge,ready,approval=>{
+      assert.ok(approval.summary.items.includes('Move alert '+ids[200]+' revision '+(all.at(-1).revision+1)));
+      assert.equal(approval.classes.find(row=>row.class==='sensitive').facts.measure,202);
+    });
+    assert.deepEqual(await state(),before);
+    assert.equal((await approve()).state,'executed');
+    const saved = content(await tool(merge,ready));
+    assert.deepEqual(saved.moved,combined.alerts);
+    const after = await state(), alias = incident(after,combined.id), kept = incident(after,keep.id);
+    assert.equal(after.revision,before.revision+1);
+    assert.deepEqual(kept.alerts,[ids[201],...combined.alerts]);
+    assert.deepEqual(kept.deadlines,keep.deadlines);
+    assert.equal(alias.mergedInto.target,keep.id);
+    assert.deepEqual(ref(alias),saved.source);
+    assert.deepEqual(ref(kept),saved.target);
+    for (const entry of [alias.timeline.at(-1),kept.timeline.at(-1),after.audit.at(-1)]) {
+      assert.equal(entry.operationId,saved.operation);
+      assert.equal(entry.metadata.agent.agent.id,agentId);
+      assert.equal(entry.metadata.agent.approvers.length,1);
+    }
+    assert.deepEqual(after.alerts,before.alerts);
+    assert.deepEqual(after.events,before.events);
+    assert.deepEqual(after.apiOutbox,before.apiOutbox);
+    assert.deepEqual(await json('/api/paging/state'),{...paging,workspaceRevision:after.revision});
+    assert.deepEqual(await history(),prior);
+    assert.deepEqual(incident(after,foreign.id),foreign);
+    // Compensate on this store, then recover the original result despite new membership and observations.
+    const undo = await command(change(kept,'split-incident',{alerts:saved.moved,title:'Separate impact',
+      summary:'Review completed',reason:'Restore the original grouping'}));
+    assert.deepEqual(undo.alerts,combined.alerts);
+    await signal('whole-200');
+    await runtime.restart();
+    const corrected = await state();
+    assert.deepEqual(incident(corrected,keep.id).alerts,keep.alerts);
+    assert.deepEqual(incident(corrected,alias.id),alias);
+    assert.deepEqual(content(await tool(merge,ready)),saved);
+    assert.equal(code(await tool(merge,{...ready,alerts:large.alerts})),'idempotency_conflict');
+    assert.deepEqual(await state(),corrected);
+    assert.deepEqual(await history(),prior);
+    await delegate(null);
+    assert.equal(code(await tool(merge,ready)),'native_authority_required');
+    assert.deepEqual(await runtime.outboundRequests(),[]);
+    console.log('PASS whole merges 0/1/200/201, competing calls, held membership and both alert revisions, deadline and retry guards, compensation and restart');
+  } finally { await runtime.close(); }
 }
 
 async function corrections() {
@@ -238,10 +423,10 @@ async function corrections() {
   } finally { await runtime.close(); }
 }
 
-async function localRaces() {
+async function localRaces(whole = false) {
   const runtime = await agentRuntime();
   try {
-    const {json,state,command,delegate,signal} = await fixture(runtime);
+    const {json,state,command,choice,delegate,signal} = await fixture(runtime);
     const create = async (name, services, permissions) => {
       const key = randomBytes(32).toString('hex');
       const row = await json('/api/automation/clients',{name,services,permissions,key},201);
@@ -253,7 +438,7 @@ async function localRaces() {
     const writer = await create('Coordination',[service],['incidents:read','incidents:write']);
     await delegate(outside.agent,403);
     await delegate(writer.agent,403);
-    const grant = await delegate(client.agent);
+    const grant = whole ? await command({...await choice(client.agent),wholeMerge:true}) : await delegate(client.agent);
     const a = await signal('first'), b = await signal('second'), foreign = await signal('foreign',other);
     const target = await command(declare('Local',[a,b]));
     const unrelated = await command(declare('Outside',[foreign],other));
@@ -283,8 +468,12 @@ async function localRaces() {
     assert.deepEqual(content(await call(split,winners[0].input)),saved);
     assert.equal(code(await call(split,loser.input)),'revision_conflict');
     assert.deepEqual(await state(),once);
+    const snapshot = async row => content(await call(inspect,{service,incident:row.id})).whole;
+    const selection = whole ? {source:await snapshot(saved.target),target:await snapshot(saved.source)} : args.alerts;
     const group = fresh({service,incident:target.id,revision:saved.source.revision,delegation:grant.id,
-      source:saved.target,alerts:args.alerts,reason:'Rejoin'});
+      source:saved.target,alerts:selection,reason:'Rejoin'});
+    assert.equal(code(await outside.call(merge,group)),'not_found');
+    assert.equal(code(await writer.call(merge,group)),'insufficient_scope');
     // Interrupt the Base outcome publication after the native batch commits.
     await runtime.db.exec("CREATE TRIGGER interrupt_result BEFORE UPDATE ON agent_door_calls WHEN NEW.state='done' BEGIN SELECT RAISE(ABORT,'synthetic interrupted publication'); END");
     try {
@@ -294,12 +483,15 @@ async function localRaces() {
     const committed = await state();
     assert.equal(committed.revision,once.revision+1);
     assert.deepEqual(links(committed),links(before));
+    if (whole) await signal('first');
+    const retained = await state();
     await runtime.restart();
     const recovered = content(await call(merge,group));
     assert.equal(recovered.operation,committed.audit.at(-1).operationId);
     assert.deepEqual(recovered.target,ref(incident(committed,target.id)));
     assert.deepEqual(recovered.source,ref(incident(committed,saved.target.id)));
-    assert.deepEqual(await state(),committed);
+    assert.deepEqual(recovered.moved,[a]);
+    assert.deepEqual(await state(),whole ? retained : committed);
     // A human can still perform the broader merge. Neither the current
     // incident nor any retained alias can bypass the narrower mandate.
     const mixed = await command(change(incident(committed,target.id),'merge-incidents',
@@ -318,6 +510,11 @@ async function localRaces() {
     const historical = narrowed.apiClients.find(row=>row.id===client.id);
     historical.permissions = ['incidents:read'];
     historical.services = [other];
+    if (whole) {
+      const malformed = structuredClone(narrowed);
+      delete malformed.audit.find(row=>row.id===grant.id).wholeMerge;
+      await json('/api/restore',{mode:'replace',archive:malformed},400);
+    }
     await json('/api/restore',{mode:'replace',archive:narrowed});
     await runtime.restart();
     const inactive = await json('/api/archive');
@@ -330,7 +527,7 @@ async function localRaces() {
     assert.ok(!JSON.stringify(archive).includes(client.id));
     await json('/api/restore',{mode:'replace',archive});
     assert.deepEqual(await runtime.outboundRequests(),[]);
-    console.log('PASS scoped client, competing splits, interrupted publication recovery, human cross-service controls, private lineage and revocation');
+    console.log('PASS scoped client, competing splits, interrupted publication recovery, human cross-service controls, private lineage and revocation',whole ? '(whole)' : '(list)');
   } finally { await runtime.close(); }
 }
 
@@ -488,12 +685,23 @@ async function qualifiedGrouping() {
     assert.deepEqual(answer.decision.classes.map(item=>item.class),['own-tool-work']);
     assert.deepEqual(content(await call(merge,args)),saved);
     assert.deepEqual((await view()).incident,saved.target);
+    assert.equal(inspected.whole,null);
+    const manual = await command(declare('Manual source',[]));
+    const wholeGrant = await command({type:'grouping-delegate',service,agent:agentId,wholeMerge:true,workspaceRevision:(await state()).revision});
+    const whole = fresh({...args,delegation:wholeGrant.id,revision:saved.target.revision,source:ref(manual),alerts:{
+      source:content(await call(inspect,{service,incident:manual.id})).whole,target:(await view()).whole}});
+    const result = await call(merge,whole);
+    assert.deepEqual(content(result).moved,[]);
+    assert.deepEqual(result.decision.classes.map(item=>item.class),['own-tool-work']);
+    assert.deepEqual(content(await call(merge,whole)),content(result));
     const before = await state();
     await release.withdraw(scope);
     assert.deepEqual(await listed(claims),[]);
-    const denied = await call(merge,args);
-    assert.equal(denied.result?.structuredContent,undefined);
-    assert.ok(denied.body.error || denied.result?.isError);
+    for (const input of [args,whole]) {
+      const denied = await call(merge,input);
+      assert.equal(denied.result?.structuredContent,undefined);
+      assert.ok(denied.body.error || denied.result?.isError);
+    }
     assert.deepEqual(await state(),before);
     assert.deepEqual(await runtime.outboundRequests(),[]);
     console.log('PASS separate effect catalogue enrollment, ordinary grant isolation and withdrawn discovery and replay');
@@ -501,9 +709,11 @@ async function qualifiedGrouping() {
 }
 
 export async function groupingJourneys() {
+  await wholeMerges();
   await qualifiedGrouping();
   await registryJourney();
   await localRaces();
+  await localRaces(true);
   await sponsorChanges();
   await corrections();
 }

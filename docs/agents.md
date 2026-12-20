@@ -39,23 +39,35 @@ Start with `tools/list`. Read the service and incident with the agent’s own gr
 Use `incidents:read` to inspect links. Changes also require `grouping:write` and a [service designation](incidents.md#delegate-alert-grouping) from your current administrator sponsor. Ordinary incident write permission alone cannot move alerts. Company policy, Pause and Stop still apply. Reads are standard. Writes are standard and add sensitive when the affected incidents or moved observations contain protected evidence.
 
 1. Find IDs with `oncall.alerts.list` or `oncall.incidents.list`. Call `oncall.incidents.grouping` with `service` and either `alert` or `incident`. A null `incident` means unlinked. An `alias` identifies a retained source. The result gives the current incident reference, state, alert references and your `delegation` if authorized. Inspect both original timelines and the frozen checklist with `oncall.incidents.read`.
-2. To combine two open incidents, call `oncall.incidents.merge`. Use the target ID and revision, the full `source` reference and **every** current alert reference on that source. For example, replace these synthetic values with your inspected records.
+2. To combine two open incidents, call `oncall.incidents.grouping` by current ID for both. Review **every** alert and revision, even beyond the first 200. Check that both reads show the same service and designation. With **Allow whole incident merges**, each result includes a `whole` snapshot with a count and two SHA-256 fingerprints covering membership and revisions. Pass the two snapshots unchanged to `oncall.incidents.merge`. This works for manually declared incidents with zero alerts and for any source size within native limits. A null `whole` means this record or designation is ineligible. Never substitute an empty list, a wildcard or a page of results.
+
+```js
+// from and keep are the two reviewed grouping results.
+const args = {
+  service: keep.service, delegation: keep.delegation,
+  incident: keep.incident.id, revision: keep.incident.revision,
+  source: from.incident, alerts: {source: from.whole, target: keep.whole},
+  reason: "Same interruption", idempotency_key: "combine-100"
+}
+```
+
+The original merge form remains available for sources with 1–200 distinct alerts. Supply the full list of current source alert references.
 
 ```json
 {"service":"inventory","delegation":"decision-id","incident":"keep-id","revision":4,"source":{"id":"source-id","revision":2},"alerts":[{"id":"alert-id","revision":3}],"reason":"Same interruption","idempotency_key":"combine-101"}
 ```
 
-3. To separate a group, call `oncall.incidents.split` with the current source ID and revision and only the selected alerts. Review the current grouping again after a merge.
+3. To separate a group, call `oncall.incidents.split` with the current source ID and revision and 1–200 distinct selected alert references. Review the current grouping again after a merge.
 
 ```json
 {"service":"inventory","delegation":"decision-id","incident":"keep-id","revision":5,"alerts":[{"id":"alert-id","revision":3}],"title":"Independent timeout","summary":"Only inventory reads affected","reason":"Separate failure confirmed","idempotency_key":"separate-102"}
 ```
 
-Both changes accept 1–200 distinct alerts. Mixed-service lineage and unassigned alerts are ineligible. Read `outcome`, `source`, `target`, `moved` and `operation` on success. Follow both incident links or read by ID. A merge retains the source as an alias. A split creates a new ID with copied roles, frozen template and progress. Follow-ups, prior coordination and delivery history stay with their original records. Neither operation runs a checklist, sends a notification, pages anyone or fires a deadline.
+Mixed-service lineage and unassigned alerts are ineligible. Read `outcome`, `source`, `target`, `moved` and `operation` on success. Follow both incident links or read by ID. A merge retains the source as an alias. A split creates a new ID with copied roles, frozen template and progress. Follow-ups, prior coordination and delivery history stay with their original records. Neither operation runs a checklist, sends a notification, pages anyone or fires a deadline.
 
 If either incident has a pending deadline or a recorded response obligation, the tool returns `active_deadline`. If a linked alert has a running escalation or a delivery in progress or awaiting retry, it returns `active_page`. Leave those records in place. Ask a responder to review the outstanding work, then inspect both incidents again before making a fresh request.
 
-A pending approval changes nothing. After response loss retry the identical call and key. The receipt reports the original revisions even after later edits. For `revision_conflict`, inspect the indicated record and all links again, then use a new key for a reviewed change. To correct a mistake, split the moved alerts or merge the child back after a fresh review. History and aliases remain.
+A pending approval changes nothing. After response loss retry the identical call and key. The receipt reports the original revisions even after later edits. For `revision_conflict`, inspect the indicated record and all links again, then use a new key for a reviewed change. To correct links on the same store, review the latest grouping and split the moved alerts into a new incident or merge a child back. For over 200 alerts, a human can split the set together or a delegate can use separate reviewed splits, refreshing revisions each time. An empty merge has no links to split. Record the correction and declare a separate incident if needed. History and aliases remain.
 
 With declaration permission, declaring alerts already together returns `already_linked` and the existing ID and revision if you can read them. A mixture of linked and unlinked alerts or different current incidents needs review. Declare only the unlinked alerts separately.
 

@@ -16,10 +16,10 @@ export function removeServiceDelegation(state: State, entry: Entry) {
 const delegationText = (service: string, agent: string | null) =>
   `Service ${service}: ${agent ? 'Delegated' : 'Withdrew'} incident template publication for future declarations`;
 
-export const groupingText = (service: string, agent: string | null) =>
-  `Service ${service}: ${agent ? 'Delegated' : 'Withdrew'} alert grouping`;
+export const groupingText = (service: string, agent: string | null, whole = false) =>
+  `Service ${service}: ${agent ? 'Delegated' : 'Withdrew'} alert grouping` + (whole ? ' including whole incident merges' : '');
 
-export function designateServiceAgent(state: State, admin: Member, service: Service, kind: 'grouping-delegate' | 'template-delegate', agent: string | null, at: string) {
+export function designateServiceAgent(state: State, admin: Member, service: Service, kind: 'grouping-delegate' | 'template-delegate', agent: string | null, at: string, whole = false) {
   const grouping = kind === 'grouping-delegate';
   const field = grouping ? 'groupingDelegation' : 'templateDelegation';
   if (agent?.startsWith('oncall-client:')) {
@@ -30,7 +30,8 @@ export function designateServiceAgent(state: State, admin: Member, service: Serv
   }
   if (!agent && !service[field]) fail('No service delegation to withdraw', 409);
   const entry: Entry = {id: crypto.randomUUID(), actor: admin.id, at, kind,
-    checklistService: service.id, checklistAgent: agent, text: (grouping ? groupingText : delegationText)(service.id, agent)};
+    checklistService: service.id, checklistAgent: agent, ...(whole ? {wholeMerge:true} : {}),
+    text: grouping ? groupingText(service.id, agent, whole) : delegationText(service.id, agent)};
   state.audit.push(entry);
   if (agent) service[field] = entry.id;
   else delete service[field];
