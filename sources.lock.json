@@ -116,7 +116,7 @@
       "executable": false
     },
     ".github/workflows/rer-managed.yml": {
-      "sha256": "505e641e1ef3e8f41cb35657b4d4101cc80279bda55f78537ead0b7f5fa794c1",
+      "sha256": "c2854bae7369a88bc749ad0e40f76beff7cff28d76339945773dd2d6fd415a0e",
       "executable": false
     },
     ".github/workflows/run-demo.yml": {
@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "6e190a33584fd04a08b90b5235e566475c8ad78d2c8e6ecd86df0beec1e47da4",
+      "sha256": "7a20e8ddd17b7950fc8d532dd4605aebb79ba9da017ebc766a26c4b7dfa9a571",
       "executable": false
     },
     "CLAUDE.md": {
@@ -860,7 +860,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "3f8545b1653f2d7a3fff2857cdd5958f1fd41474380b17287766cc8122a06d26",
+      "sha256": "843472a1ca8339e3a2a6dfd244d99470a7250f4dba43640711a3e366af164b8d",
       "executable": false
     },
     "patches/miniflare@5.20260907.0-alpha.patch": {
@@ -960,7 +960,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "10e71f2744845c6c8c5470d407241db0b79cca5405061e269495b6b37b292a03",
+      "sha256": "abc77eda2a29e155a12728be3fb821d493fb018e2a76a8f610d43932a4d8bce8",
       "executable": false
     },
     "RELEASE.md": {
@@ -1072,7 +1072,7 @@
       "executable": false
     },
     "scripts/delivery/base/packaging.json": {
-      "sha256": "07eb88bd8e464ae045edeacbc74402666bbfdd6beb62acfd914f5d72e7318006",
+      "sha256": "9b7a62ffc3d57a208828d8a5daafd7c06bc81126c1814bec344bc59be91fb887",
       "executable": false
     },
     "scripts/delivery/base/paths.mjs": {
@@ -1848,7 +1848,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "3455b900d40d915220cacd90949cf093ab07b526e572acaeccd26f1a14b6e1aa",
+      "sha256": "1d882a69b066f05d91c31ae872d723f6b8bc38748504b24f66059dbe1b9e6c2e",
       "executable": false
     },
     "src/agent-door/alert-tools.ts": {

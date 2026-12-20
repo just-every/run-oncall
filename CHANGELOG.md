@@ -1,3 +1,34 @@
+# 0.5.83 · 2026-12-20
+
+- In Settings → Services → Incident template, an administrator can choose one sponsored agent per service to publish templates for future declarations. Use `oncall.templates.read` and `oncall.templates.publish` with separate read and write permissions. Incident command and checklist access confer no publication rights.
+- Existing incidents keep their frozen versions. History records the author, sponsor and authorization. Administrators can still publish directly. Restore keeps history and clears active delegation. Nothing runs or pages anyone.
+- The dispatch-only project caller now selects Delivery `34cf6c23b5cb86eff0068049bc39feeb38c8ffa9`. Check the receiving broker’s configured workflow before dispatch.
+
+### Upgrade from 0.5.82
+
+Upgrade from v0.5.82 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session. Stop if the view is unavailable or incomplete. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the serving installation database directly. Require two zero counts in one fresh read immediately before the change. Stop on missing or conflicting evidence.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
+
+No new migration. Keep 0189 and 0190, the same stores and bindings, a protected archive, the project pin at rer 0.2.233 and the installed launcher at 0.2.238 or later. For hosted D1, record a Time Travel bookmark and serving Worker version immediately before upgrade. Keep PagerDuty primary.
+
+Grant template publication separately for each service. Read the current base version and delegation before publishing. After withdrawal or replacement, obtain fresh authorization before trying again.
+
+### Return without losing records
+
+Pause writers and repeat the idle and backup checks above. Withdraw template access on each service. If needed, publish earlier contents as a new human revision. Existing incidents keep their original snapshots. Restart and check history, authors, sponsors and approvals against the backup. Check a separate isolated restore with access inactive.
+
+Once a delegation or agent publication is recorded, keep the current readers. The v0.5.82 validators cannot read the new history. For a code rollback, use a compatible forward patch removing new grants and agent publication while retaining attribution, archive and snapshot support. Preserve 0189 and 0190, bindings, consent, approvals, receipts and both stores. Never rewind data, replay work or resend deliveries.
+
 # 0.5.82 · 2026-12-20
 
 - Agents can finish setup when importing this Oncall source revision without submitting local workspace accounts or passwords. Project setup still asks for the applicable mail and owner settings.
