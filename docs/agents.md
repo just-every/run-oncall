@@ -1,6 +1,6 @@
 # Agents for incident coordination
 
-Oncall works beside your existing pager. Coordination and import leave paging off. Changing a service-bound direct escalation is a separate live operation governed by company policy.
+Keep your existing pager primary. Reading incidents and importing records do not turn on paging. Changing a service-bound direct escalation is a separate live operation governed by company policy.
 
 Open Agents (`/agents`) to inspect decisions, pending approvals, reviews and Pause. An agent acts for its current sponsoring person. Company policy chooses autonomous work, review, approval or refusal for each applicable risk class. There is no preset permission to act. Missing or expired policy, unanswered classes, Pause, revoked consent and native access restrictions stop the next agent effect.
 
@@ -94,6 +94,16 @@ Use the Business agent's own bearer at `/mcp`. The Business sponsor must be the 
 Use `oncall.alerts.list` with the existing `incidents:read` permission. Optional `service`, `state` (`active` or `recovered`) and `urgency` (`high` or `low`) filters narrow the current service grants. Each page accepts `limit` from 1 to 100, defaulting to 50. Follow `data.nextCursor` with the same filters and credential; no cursor means the final page. Alerts are ordered by ID, and their observations by acceptance time then ID. A cursor whose anchor is no longer visible is refused.
 
 Each alert includes its native identity, original severity and priority, current state and urgency, suppression, owner and retained observations. Policy and routing versions describe admission, even after the live rules change. Imported text is untrusted. Service-less unrouted alerts, foreign records, source payloads, truncated prefixes and routing member snapshots are excluded. Incomplete observations expose their flags without their retained bytes. Reads compute standard and, when retained personal or incident evidence is present, sensitive using the same rule as incident reads. Company policy may require approval before returning sensitive content. Reads retain decision audit and any policy-required approval or review; they send no outbound request and create no native coordination or paging effect.
+
+## Check pages for one incident
+
+With `incidents:read`, find the incident in `oncall.incidents.list` and call `oncall.incidents.read` with its `id`. Both report the current sender configuration. `paging` is `OFF` or `CONFIGURED`. In `pagingConfiguration`, email can be owner, team or any. Text is owner-only. A null channel is off. Configuration cannot tell you who opted in, whether the relay permits a page or what happened earlier.
+
+On the single read, check `pageEvidence.handoff` for the linked alerts. Compare `accepted` with `distinctAcceptedMembers` to spot repeated pages. A skipped page has no handoff. A failed page failed locally or at the sender. An unknown handoff lacks a conclusive result. Read again for sending or retrying pages. Reads never send or retry a page.
+
+`delivery.confirmed` is zero because Oncall receives no inbox or handset confirmations. `delivery.unknownAfterAcceptance` counts accepted pages awaiting evidence Oncall cannot supply. Check acknowledgment separately in `data[0].state`. Two responders on the incident can still mean only one accepted page.
+
+Totals include all retained local email and relay text rows for currently linked alerts. The newest 50 appear in `pages`, with the remaining count in `omittedPages`. Zero rows means no local page record. A scheduled rule may still be waiting. Archives omit this log.
 
 ## Read analytics
 

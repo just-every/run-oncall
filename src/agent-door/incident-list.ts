@@ -1,8 +1,18 @@
 import type { Bindings } from '../auth.server'
+import { pagingMailMode } from '../mail.server.mjs'
+import { textRelay } from '../paging/text-relay'
 import { incidentWithinServices } from '../incident-workflows/scope'
 import { ToolRefusal, type ToolDefinition } from '../modules/agent-door/index'
 import { requireFence, sponsorFence } from './effect-authority'
 import { nativeAccess, type NativeAccess } from './native'
+
+// Configuration alone says nothing about permission, readiness or past pages.
+// In particular, never infer text readiness from another service's last page.
+export function pagingConfiguration(env: Bindings) {
+  const email = pagingMailMode(env)
+  const text = textRelay(env) ? 'owner' : null
+  return { paging: email || text ? 'CONFIGURED' : 'OFF', pagingConfiguration: { email, text } }
+}
 
 export function visibleIncidents(access: NativeAccess, id?: unknown) {
   const rows = access.state.incidents.filter(row => incidentWithinServices(access.state, row, access.services) && (!id || row.id === id))
@@ -28,7 +38,7 @@ export function incidentListEffect(env: Bindings): NonNullable<ToolDefinition['e
       guarded.sql += ` AND (${access.guard.sql}) AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?)`
       guarded.values.push(...access.guard.values, access.state.revision)
       await requireFence(env.DB, guarded)
-      return {result:{data, paging:'OFF'}}
+      return {result:{data, ...pagingConfiguration(env)}}
     },
   }
 }

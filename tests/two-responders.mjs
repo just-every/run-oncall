@@ -3,23 +3,28 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
-import {automationRuntime, ownerDoor} from './worker.mjs'
+import {ownerDoor} from './worker.mjs'
+import {agentRuntime} from './agent-door-runtime.mjs'
+import {incidentReader} from './incident-page-reader.mjs'
 import {directAccount} from './direct-escalation.mjs'
 
 // These names only match requests intercepted by Miniflare's outboundService.
 const unrestricted = 'https://api.resend.com/emails'
 const relay = 'https://relay.example.invalid/api/managed-mail/send'
 const reach = new URL('reach', relay).href
-const permitted = new Set(['jules@example.invalid'])
+const textRelay = new URL('text', relay).href
+let texts = 0
+const permitted = new Set(['alex@example.invalid'])
 let stopped=false, uncertain=false, checks=0, choiceLink, invitations=0
-const token = randomUUID(), key = randomUUID(), intake = randomUUID()
-const addresses = ['jules@example.invalid', 'tori@example.invalid']
+const key = randomUUID(), intake = randomUUID()
+const addresses = ['alex@example.invalid', 'tori@example.invalid']
 const start = Date.now()
 const receivers = new Map(), receipts = []
 const senders = {
   any:{MAIL_PROVIDER:'resend', MAIL_RECIPIENTS:'any', MAIL_API_KEY:key},
   owner:{MAIL_PROVIDER:'rer', MAIL_RECIPIENTS:'owner', MAIL_RELAY_URL:relay, MAIL_API_KEY:key},
   off:{MAIL_PROVIDER:'none'},
+  text:{MAIL_PROVIDER:'none', TEXT_RELAY_URL:textRelay, MAIL_API_KEY:key},
 }
 let sender = senders.any, worker
 
@@ -45,6 +50,13 @@ async function listen(address) {
 }
 
 async function edge(request) {
+  if (sender === senders.text && request.url === textRelay) {
+    assert.equal(request.headers.get('authorization'), 'Bearer '+key)
+    assert.equal(request.method, 'POST')
+    assert.deepEqual(Object.keys(await request.json()), ['text'])
+    if (++texts === 1) return Response.json({code:'managed_text_limited'}, {status:429, headers:{'Retry-After':'10'}})
+    return Response.json({accepted:true, queued:true, to:'…5189', textId:'text-private'}, {status:202})
+  }
   if (sender===senders.owner && request.url===reach && request.method==='POST' && request.headers.get('authorization')==='Bearer '+key) {
     checks++
     const body=await request.json()
@@ -84,11 +96,8 @@ const ok = (response, expected = 200) => {
 }
 
 async function setup(w) {
-  const boot = await fetch(w.origin + '/auth/bootstrap', {method:'POST', redirect:'manual',
-    headers:{origin:w.origin, 'Content-Type':'application/json'}, body:JSON.stringify({token, displayName:'Jules'})})
-  assert.equal(boot.status, 303)
-  const cookie = boot.headers.getSetCookie().map(v => v.split(';')[0]).join('; ')
-  await boot.body?.cancel()
+  const {cookie} = w
+  assert.equal((await w.adopt()).status, 200)
   const api = async (path, data, status) => ok(await w.request('/api/' + path, data, cookie), status)
   const owner = (await api('session')).member.id
   const members = [owner, 'pagerduty:PU1']
@@ -97,6 +106,7 @@ async function setup(w) {
   // One service, one level with two people, one extra pass after four minutes.
   const source = directAccount(1)
   source.users.users.length = 2
+  source.users.users[0].email = addresses[0]
   source.services.services.length = 1
   const policy = source.escalation_policies.escalation_policy
   policy.services.length = 1
@@ -198,6 +208,7 @@ async function exercise(w) {
     return run
   }
 
+  const reader = incidentReader(w, inspect, () => [...addresses, key, intake, choiceLink?.hash.slice(1), 'private refusal', 'receipt-'])
   const primary = [1, 0, 'sent'], both = [primary, [1, 1, 'sent']]
   await channels('any')
   await trigger('Paused')
@@ -219,6 +230,7 @@ async function exercise(w) {
   await tick()
   const missing = await check('Missing', [primary])
   assert.match(missing.records.find(r => r.person.id === members[1]).outcome, /No high-urgency notification rule/)
+  await reader.check('Missing', 'any', {accepted:1})
   await ack('Missing')
   console.log('PASS one enabled rule reaches one receiver even with two people on the policy')
 
@@ -237,12 +249,15 @@ async function exercise(w) {
     members.map((id, i) => [id, addresses[i], 'pending', first.acceptedAt]))
   assert.deepEqual(pending.runs[0].pages, [])
   assert.equal(receipts.length, before, 'intake sent nothing inline')
+  await reader.check('Together', 'any', {})
   await Promise.all([tick(), tick()])
   const together = await check('Together', both)
   assert.deepEqual(receipts.slice(-2).map(r => r.status), [200, 200])
   assert.equal(new Set(together.pages.map(p => p.id)).size, 2)
   assert.equal(new Set(together.pages.map(p => p.providerRef)).size, 2)
+  const togetherEvidence = await reader.check('Together', 'any', {accepted:2})
   await w.restart()
+  assert.deepEqual(await reader.check('Together', 'any', {accepted:2}), togetherEvidence)
   assert.deepEqual(await trigger('Together', 200), {...first, duplicate:true})
   await tick()
   assert.deepEqual(await check('Together', both), together)
@@ -251,9 +266,6 @@ async function exercise(w) {
   const answered = await check('Together', both)
   assert.equal(answered.status, 'answered')
   assert.deepEqual(answered.pages, together.pages)
-  console.log('Loopback evidence', JSON.stringify({event:first.id, alert:together.alert, incident:together.incident,
-    before:together.status, after:answered.status,
-    requests:receipts.slice(before).map(({address, page, status, messageId}) => ({address, page, status, messageId}))}))
   console.log('PASS one alert reached both receivers once through replay, overlapping ticks and restart. Acknowledgment stopped repeat')
 
   // An HTTP 200 without the expected receipt ID leaves one failed page.
@@ -262,6 +274,7 @@ async function exercise(w) {
   await tick()
   await check('Incomplete', [primary, [1, 1, 'failed']])
   assert.deepEqual(receipts.slice(-2).map(r => r.status), [200, 200])
+  await reader.check('Incomplete', 'any', {accepted:1, unknown:1})
   await ack('Incomplete')
   console.log('PASS two HTTP 200 responses with only one valid receipt leave one failed page')
 
@@ -277,15 +290,19 @@ async function exercise(w) {
   await advance(1)
   await tick()
   await check('Limited', [...partial, [2, 0, 'sent'], [2, 1, 'sent']])
+  assert.equal((await w.renewPolicy()).status, 200)
+  await reader.check('Limited', 'any', {accepted:3, failed:1}, 2)
   await ack('Limited')
   console.log('PASS first receiver returned 429, second accepted. No email retry at 10s. New policy pass at 240s reached both')
 
   await configure('off')
+  await reader.check('Together', null, {accepted:2})
   await trigger('Off')
   await tick()
   const off = await check('Off', [])
   assert.equal(off.sender, 'none')
   assert.deepEqual(off.records.map(r => r.contact.address), addresses)
+  await reader.check('Off', null, {})
   await ack('Off')
   console.log('PASS healthy storage with no sender records both contacts and sends nothing')
 
@@ -294,6 +311,7 @@ async function exercise(w) {
   await tick()
   const restricted = await check('Restricted', [primary, [1, 1, 'skipped']])
   assert.ok(restricted.pages[1].detail)
+  await reader.check('Restricted', 'team', {accepted:1, skipped:1})
   await ack('Restricted')
   const choicePath='members/'+members[1]+'/request-email-choice'
   const requestChoice = (status=202) => api(choicePath,{revision:1,rule:'now'},status)
@@ -324,13 +342,25 @@ async function exercise(w) {
   const business=await check('Business',both)
   assert.equal(new Set(business.pages.map(p=>p.providerRef)).size,2)
   assert.deepEqual(receipts.slice(-2).map(r=>r.status),[202,202])
+  const accepted = await reader.check('Business', 'team', {accepted:2})
+  await reader.authority('Business')
   await ack('Business')
-  console.log('PASS stock Business accepted distinct receipts for one incident',business.pages.map(p=>p.providerRef))
+  await configure('owner')
+  assert.deepEqual(await reader.check('Business', 'team', {accepted:2}), accepted)
+  await reader.check('Restricted', 'team', {accepted:1, skipped:1})
+  receivers.get(addresses[1]).next={status:202,accepted:false}
+  await trigger('Missing Business receipt')
+  await tick()
+  await check('Missing Business receipt',[primary,[1,1,'failed']])
+  await reader.check('Missing Business receipt','team',{accepted:1,unknown:1})
+  await ack('Missing Business receipt')
+  console.log('PASS stock Business accepted distinct receipts for one incident')
   // The relay can still refuse a message after a positive preflight.
   receivers.get(addresses[1]).next={status:403,accepted:false}
   await trigger('Final refusal')
   await tick()
   await check('Final refusal',[primary,[1,1,'failed']])
+  await reader.check('Final refusal','team',{accepted:1,failed:1})
   await ack('Final refusal')
   for(const name of ['Revoked','Stop','Uncertain','Opt out']){
     await trigger(name)
@@ -342,6 +372,8 @@ async function exercise(w) {
     await tick()
     const run=await check(name,[stopped||uncertain?[1,0,'skipped']:primary,[1,1,'skipped']])
     for(const value of [token,key,'private refusal'])assert.ok(!JSON.stringify(run).includes(value))
+    await reader.check(name, 'team', stopped || uncertain ? {skipped:2} : {accepted:1, skipped:1})
+    if (stopped) assert.deepEqual(await reader.check('Business', 'team', {accepted:2}), accepted)
     await ack(name)
     stopped=uncertain=false
     permitted.add(addresses[1])
@@ -401,13 +433,28 @@ async function exercise(w) {
   const ids = receipts.map(r => r.page).filter(Boolean)
   assert.equal(new Set(ids).size, ids.length, 'distinct unrestricted delivery IDs')
   console.log('PASS rota backup at 300s only for the incident still unacknowledged')
+
+  await ack('Sequential')
+  sender = senders.text
+  await w.restart()
+  await w.time(now)
+  assert.equal((await w.adopt()).status, 200)
+  const path = 'members/'+owner+'/notification-rules'
+  await api(path, {revision:(await api(path)).revision,
+    contacts:[{id:'mobile', type:'sms', label:'Account mobile', address:'', countryCode:null}],
+    rules:[{id:'immediate', contact:'mobile', urgency:'high', delayMinutes:0}]})
+  await trigger('Text')
+  await tick()
+  await reader.textRetry('Text', advance, () => texts)
+  await reader.detach('Business')
+  assert.equal((await w.outboundRequests()).length, receipts.length + checks + invitations + texts)
 }
 try {
   for (const address of addresses) await listen(address)
-  worker = await automationRuntime(edge, {clock:start, bindings:() => ({
-    SETUP_TOKEN:token, OWNER_EMAIL:addresses[0], MAIL_FROM:'Oncall <app@example.invalid>', ...sender,
-  })})
-  await exercise(worker)
+  worker = await agentRuntime({clock:start, pagingRecorder:{
+    fetch:edge, get bindings() { return {MAIL_FROM:'Oncall <app@example.invalid>', ...sender} },
+  }})
+  await exercise({...worker, request:worker.nativeRequest})
 } finally {
   await Promise.all([...receivers.values()].map(server => new Promise(resolve => server.close(resolve))))
   await worker?.close()

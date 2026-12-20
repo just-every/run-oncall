@@ -163,7 +163,7 @@ export async function agentRuntime({deployment={},clock, pagingRecorder, allowNa
   const mcpWithToken=(token,method,params={})=>mcp(method,params,{},token);
   const tool=(name,args,overrides,bearer)=>mcp('tools/call',{name,arguments:args},overrides,bearer);
   await settings();
-  return {...runtime,get db(){return runtime.db},get mf(){return runtime.mf},request,http,memberSession,agentHttp,cookie,context,settings,adopt,renewPolicy,mcp,mcpWithToken,tool,completeResource,discardToolResponse,fixtures,async time(at){await runtime.time(at);platformTime=at}};
+  return {...runtime,nativeRequest:runtime.request,get db(){return runtime.db},get mf(){return runtime.mf},request,http,memberSession,agentHttp,cookie,context,settings,adopt,renewPolicy,mcp,mcpWithToken,tool,completeResource,discardToolResponse,fixtures,async time(at){await runtime.time(at);platformTime=at}};
  }catch(error){await runtime.close();throw error}
 }
 

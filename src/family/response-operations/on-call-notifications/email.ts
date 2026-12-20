@@ -118,7 +118,8 @@ export async function sendClaimedEmailPage(db: D1Database, env: Bindings, mail: 
     transport => pagingMail(env, transport)!.sender.send(message));
   const result = 'result' in outcome ? outcome.result : null;
   const accepted = result?.status === 'accepted' && (mail.mode !== 'team' || !!result.providerMessageId);
-  const detail = 'detail' in outcome ? outcome.detail : result?.status === 'uncertain'
+  // A Business 202 without the required receipt cannot establish either acceptance or refusal.
+  const detail = 'detail' in outcome ? outcome.detail : result?.status === 'uncertain' || (result?.status === 'accepted' && !accepted)
     ? 'Mail provider outcome unknown' : 'Mail provider could not accept this page';
   await pageStarts(env.DB).settlement().prepare("UPDATE oc_page_deliveries SET status=?,provider_ref=?,detail=?,updated_at=? WHERE id=? AND status='sending' AND attempts=1")
     .bind('status' in outcome ? outcome.status : accepted ? 'sent' : 'failed', accepted ? result.providerMessageId : null,
