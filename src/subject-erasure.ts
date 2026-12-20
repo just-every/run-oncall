@@ -1,3 +1,4 @@
+import { removeStanding } from './incident-workflows/checklist-standing.ts'
 import type {DirectLevel} from './schedule-coordination/direct'
 import {eraseOnCallMember} from './family/response-operations/on-call-notifications/model';
 import { addressRanges } from './move-in/address-match'
@@ -128,7 +129,10 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
         entry.checklistAgent = label
       }
     }
-    for (const entry of state.audit) if (entry.checklistAgent === 'oncall-client:' + targetId) entry.checklistAgent = label
+    for (const entry of state.audit) if (entry.checklistAgent === 'oncall-client:' + targetId) {
+      if (entry.kind === 'checklist-standing') removeStanding(state,entry)
+      entry.checklistAgent = label
+    }
     eraseCredential('oc_agent_operations','client',[targetId])
     const agent='oncall-client:'+targetId
     remember('agent_door_agents');remember('agent_door_audit');remember('agent_door_calls');remember('agent_door_approvals')
@@ -242,6 +246,7 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
    }
    if(ptoChanged){remember('paging_schedules');remember('paging_control');statements.push(guardStatement(db,'EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)',pagingControl!.revision),db.prepare('UPDATE paging_control SET revision=revision+1 WHERE id=1'))}
    for(const alert of state.alerts)eraseOnCallMember(alert,id);remember('oc_alerts')
+   for(const entry of state.audit)if(entry.kind==='checklist-standing'&&entry.actor===id)removeStanding(state,entry)
    member.name='Erased member';member.active=false;member.erased=true;remember('oc_members')
    for(const entry of [...state.audit,...state.incidents.flatMap(row=>row.timeline)]){
     const by=entry.metadata?.agent;if(!by)continue

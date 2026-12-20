@@ -1,3 +1,4 @@
+import { checklistDecision } from './checklist-standing.ts';
 import { authority, fail, text, type Alert, type Entry, type Incident, type Member, type State } from '../family/response-operations/domain.ts';
 import type { IncidentRelations, RelatedIncident, RetainedTimelineEntry } from './types-relations.ts';
 
@@ -94,6 +95,8 @@ export function relationCommand(state: State, actor: Member, input: any, at: str
       source.timeline.push(sourceEntries[index]);
       source.revision++;
     });
+    // A single-service choice cannot follow a merge into wider custody.
+    if (incident.checklistDelegation && !checklistDecision(state, incident)) delete incident.checklistDelegation;
     state.audit.push(...audit);
     return incident;
   }

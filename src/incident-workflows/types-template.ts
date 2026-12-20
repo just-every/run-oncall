@@ -1,5 +1,5 @@
 export type TemplateChecklistItem = { id: string; text: string };
-export type TemplateCheck = { id: string; by: string; at: string; done: boolean; sponsor?: string; delegation?: string };
+export type TemplateCheck = { id: string; by: string; at: string; done: boolean; sponsor?: string; delegation?: string; commandEntry?: string };
 export type IncidentTemplate = {
   version: number;
   by: string;

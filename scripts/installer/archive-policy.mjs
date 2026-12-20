@@ -57,7 +57,9 @@ export default {
   const archive={schemaVersion:1,mode:'synthetic-only'}
   for(const key of ['schedules','policies','jobs','receipts','callbacks'])archive[key]=(await read('paging_'+key)).map(row=>JSON.parse(row.data))
   validateRecoveryCheckpoint({schemaVersion:1,kind:'oncall-recovery-checkpoint',capturedAt:new Date().toISOString(),workspaceRevision:coordination.revision,pagingRevision:paging?.revision??0,coordination,paging:archive})
+  const delegatedServices=coordination.services.filter(service=>service.checklistStanding)
   holdChecklistDelegations(coordination)
+  for(const row of delegatedServices)await db.prepare('UPDATE "'+tables.oc_services.replaceAll('"','""')+'" SET data=? WHERE id=?').bind(JSON.stringify(row),row.id).run()
   if(tables.oc_incidents)for(const row of coordination.incidents)await db.prepare('UPDATE "'+tables.oc_incidents.replaceAll('"','""')+'" SET data=? WHERE id=?').bind(JSON.stringify(row),row.id).run()
   if(await hasErasedChange(coordination)||await hasErasedSubject(coordination))throw Error('SUBJECT_ERASURE_FENCE')
   const rows=await read('paging_jobs')

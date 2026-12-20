@@ -40,6 +40,8 @@ The chooser shows archived names and IDs so you can distinguish duplicate names.
 
 Agent policy and audit, call, review and event history travel as retained records. Before publishing the restored installation, import sets the local agent Pause, clears admission leases and marks pending or in-flight approvals expired. The pause and expiry publish atomically with the restored records, without an active interval. Their saved proposals and attribution remain readable, but cannot be approved or executed. Local credentials must be provisioned again, and only the signed-in installation owner can resume agents. Resuming does not revive an expired approval or replay a historical action; acting on an old proposal requires a fresh request and current authorization. Private agent relay custody and installation-bound replay receipts do not travel.
 
+All restore paths retain [checklist delegation](incidents.md#delegate-response-checklist-updates) decisions and attributed edits as history. They clear both incident and continuing access. Resuming agents alone cannot authorize checklist updates.
+
 ## The archive screen
 
 Admins also have **Archive** in the app. **Portable workspace archive** downloads the workspace's coordination records as a file. **Validate and replace from archive** puts a downloaded file back: Oncall checks it completely first, you type `REPLACE` to confirm, and a file that fails the check leaves your current workspace exactly as it was.

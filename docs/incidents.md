@@ -132,11 +132,18 @@ Incident workflows retain the target ID when related incidents merge; source IDs
 
 ### Delegate response checklist updates
 
-The current **Lead** (incident commander) controls the response checklist. To share progress recording on one incident, open **Runbook → Delegate checklist updates**, choose or enter the ID of an agent you sponsor and select **Delegate updates**. Use an agent already admitted here or an active service account with incident write access. Enter only the agent ID, never a credential.
+The current **Lead** (incident commander) controls the response checklist. Open **Runbook → Delegate checklist updates** and choose an agent you sponsor. Use the ID of an agent already admitted here or an active service account with incident write access for this service. Never enter a credential.
 
-You can still complete or reopen items yourself. Select **Withdraw delegation** to return to human-only updates. Changing the lead or losing command when a snooze or acknowledgment timeout expires also ends delegation. A split copies progress without granting access on the new incident. Native, checkpoint and portable restores keep decisions and edits as history and require fresh delegation.
+Choose the scope under **Applies to**, then select **Delegate updates**.
 
-Each change records who acted. For [agent updates](agents.md#record-response-checklist-progress), the timeline also names the sponsor and any approvers. Checking a box records progress only. It runs no step, sends no page and cannot accept a follow-up.
+- **This incident only** is the default. You can name a different agent here or withdraw access just for this incident. Either decision takes priority over a continuing choice, even if you later change that choice.
+- **Continue when I lead** applies to eligible open checklists you lead on the named service and new incidents there when you take first command. An administrator can also set this for their own command under **Settings → Services → select the service → Continuing checklist delegation**. A choice on one service never covers another service, a mixed-service merge or a split.
+
+You can always record progress yourself while leading. **Withdraw continuing delegation** in Runbook or the service settings stops that choice across open and future incidents. Separate incident choices stay in place. Use **Withdraw for this incident** or **Withdraw delegation** to keep a single incident human-only. Withdrawal preserves progress and history.
+
+Changing the lead or losing command when a snooze or acknowledgment timeout expires ends access on that incident. Taking command back does not revive it. Make a fresh choice if needed. Native, checkpoint and portable restores keep the history and require fresh delegation.
+
+Each [agent update](agents.md#record-response-checklist-progress) records the agent, sponsoring lead and any approvers. It runs no step, sends no page, supplies no recovery evidence and cannot accept a follow-up.
 
 ### Internal status and recorded obligations
 

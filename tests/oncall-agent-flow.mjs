@@ -1010,6 +1010,8 @@ await agedActionSubmitRetention();
 const checklist = await import('./oncall-agent-checklist.mjs');
 await checklist.checklistDelegation();
 await checklist.checklistHistory();
+await checklist.continuingChecklist();
+await checklist.continuingClients();
 await (await import('./oncall-agent-action-policy.mjs')).actionCompletionPolicy();
 await (await import('./oncall-agent-review.mjs')).incidentReviews();
 await (await import('./oncall-agent-owner-reads.mjs')).ownerReads();

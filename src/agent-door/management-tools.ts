@@ -1,3 +1,4 @@
+import { revokeClientStanding } from '../incident-workflows/checklist-standing'
 import type { Bindings } from '../auth.server'
 import { auditIdentity } from '../audit-store'
 import { command, fail, type Member } from '../family/response-operations/domain'
@@ -141,6 +142,7 @@ function revokeTool(env: Bindings, kind: 'client' | 'endpoint'): ToolDefinition 
     }),
     run: (args, ctx) => nativeCall(async () => {
       const { access, target } = await current(args, ctx)
+      if (kind === 'client') revokeClientStanding(access.state, target.id)
       target.active = false
       target.revision++
       recordAgent(access, ctx, `automation.${kind}-revoke`, `Revoked ${kind} ${target.name}`)

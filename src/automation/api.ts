@@ -1,3 +1,4 @@
+import { revokeClientStanding } from '../incident-workflows/checklist-standing';
 import { clientPolicyStatus, invokeRestMutation, invokeRestRead, invokeRestReceipt, restRefusal } from '../agent-door/rest';
 import { resolveIncidentAlias } from '../incident-workflows/relations.ts';
 import { incidentWithinServices } from '../incident-workflows/scope.ts';
@@ -45,6 +46,7 @@ export function installAutomationManagement(api:any,deps:Deps) {
   const digest=key?await changeHash(key):null;
   if(digest&&(await c.env.DB.prepare('SELECT digest FROM oc_api_credentials WHERE client=?').bind(client.id).first())?.digest===digest)fail('Rotation requires a different private key',409);
   client.active=!!digest;client.revision++;
+  if(!client.active)revokeClientStanding(state,client.id);
   auditKind(c.env.DB,'automation.client-'+action);setAuditSubject(c.env.DB,'api-client',client.id);
   await commitAutomation(c,state,deps.guard(c),token=>[c.env.DB.prepare(`DELETE FROM oc_api_credentials WHERE client=? AND ${gate}`).bind(client.id,token),...(digest?[c.env.DB.prepare(`INSERT INTO oc_api_credentials(client,digest) SELECT ?,? WHERE ${gate}`).bind(client.id,digest,token)]:[])]);
   return c.json(client);

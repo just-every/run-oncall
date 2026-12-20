@@ -1,3 +1,4 @@
+import { acceptsStanding, checklistDecision, standingDecision, removeStanding, startsCommand } from './checklist-standing.ts';
 import { sameValue } from './relations.ts';
 import { incidentWithinServices } from './scope.ts';
 import { fail, text, type Entry, type Incident, type Member, type Service, type State } from '../family/response-operations/domain.ts';
@@ -114,6 +115,55 @@ function recordChange(state: State, incident: Incident, entry: Entry): Incident 
   return incident;
 }
 
+function checklistAgent(state: State, actor: Member, value: unknown, service: string, incident?: Incident) {
+  const agent = value === null ? null : bounded(value, 'Agent ID', 200);
+  if (agent?.startsWith('oncall-client:')) {
+    const client = state.apiClients?.find(row => 'oncall-client:' + row.id === agent);
+    if (!client?.active || client.owner !== actor.id || actor.role !== 'admin' ||
+      !client.permissions.includes('incidents:write') || !client.services.includes(service) ||
+      incident && !incidentWithinServices(state, incident, client.services))
+      fail('Choose a sponsored client with access to this service', 403);
+  }
+  return agent;
+}
+
+const standingText = (service: string, agent: string | null) =>
+  `Service ${service}: ${agent ? 'Delegated' : 'Withdrew'} continuing checklist updates while leading`;
+
+export function standingChecklistCommand(state: State, actor: Member, command: unknown, at: string) {
+  const current = human(state, actor);
+  const fromIncident = Object.hasOwn(command as object, 'incident');
+  const v = fields(command, ['type', 'service', 'workspaceRevision', 'agent', ...(fromIncident ? ['incident', 'revision'] : [])]);
+  if (v.type !== 'checklist-standing') fail('Unknown checklist command');
+  if (integer(v.workspaceRevision, 0) !== state.revision) fail('Workspace changed. Reload before changing delegation.', 409);
+  const service = state.services.find(row => row.id === v.service);
+  if (!service) fail('Unknown service', 404);
+  const previous = standingDecision(state, service, current.id);
+  if (fromIncident) {
+    const incident = state.incidents.find(row => row.id === v.incident && row.service === service.id);
+    if (!incident || incident.commander !== current.id) fail('Only the current lead can delegate here', 403);
+    if (incident.revision !== integer(v.revision, 0) || incident.mergedInto || incident.state === 'resolved' ||
+      !incident.template?.checklist.length) fail('Reload the open incident checklist', 409);
+  } else if (v.agent !== null && current.role !== 'admin') fail('Choose this from an incident you lead', 403);
+  const agent = checklistAgent(state, current, v.agent, service.id);
+  if (!agent && !previous) fail('No continuing delegation to withdraw', 409);
+  const id = crypto.randomUUID();
+  const decision: Entry = {id, actor: current.id, at: date(at), kind: 'checklist-standing',
+    checklistService: service.id, checklistAgent: agent, text: standingText(service.id, agent)};
+  state.audit.push(decision);
+  if (previous) removeStanding(state, previous, agent ? id : undefined);
+  if (agent) {
+    (service.checklistStanding ??= []).push(id);
+    for (const incident of state.incidents) {
+      if (incident.service !== service.id || incident.commander !== current.id ||
+        incident.checklistDelegation || !acceptsStanding(state, incident)) continue;
+      incident.checklistDelegation = id;
+      incident.revision++;
+    }
+  }
+  return decision;
+}
+
 /** Used before an approval is offered and again on the current write snapshot. */
 export function checklistTarget(state: State, actor: Member, command: unknown) {
   const delegate = (command as {type?: string})?.type === 'checklist-delegate';
@@ -124,23 +174,17 @@ export function checklistTarget(state: State, actor: Member, command: unknown) {
   if (incident.mergedInto) fail('Merged incident is an alias; open the canonical incident', 409);
   integer(v.revision, 0);
   if (v.revision !== incident.revision) fail('Incident changed. Reload before applying your edit.', 409);
-  const decision = actor.machine ? incident.timeline.find(entry => entry.id === incident.checklistDelegation) : undefined;
+  const decision = actor.machine ? checklistDecision(state, incident) : undefined;
   if (actor.machine) {
     if (delegate || !actor.agent || actor.agent.sponsor !== incident.commander ||
-      decision?.kind !== 'checklist-delegate' || decision.actor !== incident.commander ||
+      !decision || decision.actor !== incident.commander ||
       decision.checklistAgent !== actor.agent.agent.id) fail('Only the commander’s designated agent may update this checklist', 403);
   } else if (incident.commander !== human(state, actor).id) fail('Only the current incident commander may change its response checklist', 403);
   if (incident.state === 'resolved') fail('Incident is already resolved', 409);
   const snapshot = incident.template;
   if (!snapshot?.checklist.length) fail('Incident has no frozen checklist', 409);
   if (delegate) {
-    const agent = v.agent === null ? null : bounded(v.agent, 'Agent ID', 200);
-    if (agent?.startsWith('oncall-client:')) {
-      const client = state.apiClients?.find(row => 'oncall-client:' + row.id === agent);
-      if (!client?.active || client.owner !== actor.id || actor.role !== 'admin' ||
-        !client.permissions.includes('incidents:write') || !incidentWithinServices(state, incident, client.services))
-        fail('Choose a sponsored client with access to this incident', 403);
-    }
+    const agent = checklistAgent(state, actor, v.agent, incident.service, incident);
     return {incident, agent};
   }
   const item = snapshot.checklist.find(row => row.id === v.item);
@@ -166,6 +210,13 @@ export function checklistCommand(state: State, actor: Member, command: unknown, 
   if (Date.parse(at) < Math.max(Date.parse(incident.createdAt), Date.parse(item.history.at(-1)?.at ?? incident.createdAt))) fail('Checklist change precedes its history');
   const check: TemplateCheck = {id, by: actor.id, at, done,
     ...(decision ? {sponsor: decision.actor, delegation: decision.id} : {})};
+  if (decision?.kind === 'checklist-standing') {
+    // The same service decision can cover many incidents. Also bind the
+    // particular command period in which this agent recorded progress.
+    const lead = incident.timeline.findLast(startsCommand);
+    if (!lead) fail('Missing checklist command history', 409);
+    check.commandEntry = lead.id;
+  }
   item.history.push(check);
   item.done = done;
   return recordChange(state, incident, {id, at, actor: actor.id, kind: 'template-check', text: templateCheckText(snapshot, item, done)});
@@ -173,6 +224,7 @@ export function checklistCommand(state: State, actor: Member, command: unknown, 
 
 // The timeline preserves every choice. Only a fresh human choice can enable edits after restore.
 export function holdChecklistDelegations(state: State) {
+  for (const service of state.services) delete service.checklistStanding;
   for (const incident of state.incidents) delete incident.checklistDelegation;
 }
 
@@ -255,7 +307,9 @@ export function validateIncidentTemplateSnapshot(incident: Incident, services: S
     let previousAt = -Infinity;
     for (const row of history) {
       const delegated = row?.delegation !== undefined;
-      const check = fields(row, ['id', 'by', 'at', 'done', ...(delegated ? ['delegation', 'sponsor'] : [])]);
+      const check = fields(row, ['id', 'by', 'at', 'done', ...(delegated ? ['delegation', 'sponsor'] : []),
+        ...(delegated && row.commandEntry !== undefined ? ['commandEntry'] : [])]);
+      if (check.commandEntry !== undefined) bounded(check.commandEntry, 'Checklist command entry', 100);
       if (delegated) {
         bounded(check.delegation, 'Checklist delegation', 100);
         bounded(check.sponsor, 'Checklist sponsor', 100);
@@ -271,8 +325,58 @@ export function validateIncidentTemplateSnapshot(incident: Incident, services: S
   }
 }
 
+function validateStandingHistory(state: State) {
+  // Audit order also disambiguates withdrawal and replacement in the same
+  // millisecond. A check must reference the decision in force at that point.
+  const key = (row: Entry) => JSON.stringify([row.checklistService, row.actor]);
+  const latest = new Map<string, Entry>();
+  const decisions = new Map<string, Entry>();
+  const positions = new Map<string, number>();
+  const ended = new Map<string, number>();
+  state.audit.forEach((entry, index) => {
+    if (entry.kind === 'template-check') positions.set(entry.id, index);
+    if (entry.kind !== 'checklist-standing') return;
+    fields(entry, ['id', 'actor', 'at', 'kind', 'text', 'checklistService', 'checklistAgent']);
+    const service = bounded(entry.checklistService, 'Checklist service', 100);
+    const agent = entry.checklistAgent === null ? null : bounded(entry.checklistAgent, 'Agent ID', 200);
+    if (!state.services.some(row => row.id === service) || !state.members.some(row => row.id === entry.actor) ||
+      entry.text !== standingText(service, agent) || agent?.startsWith('oncall-client:') &&
+      !state.apiClients?.some(client => 'oncall-client:' + client.id === agent && client.owner === entry.actor))
+      fail('Invalid continuing checklist delegation');
+    const previous = latest.get(key(entry));
+    if (previous) ended.set(previous.id, index);
+    if (agent) latest.set(key(entry), entry);
+    else {
+      if (!previous) fail('Missing continuing delegation before withdrawal');
+      latest.delete(key(entry));
+    }
+    decisions.set(entry.id, entry);
+    positions.set(entry.id, index);
+  });
+  for (const service of state.services) {
+    if (service.checklistStanding === undefined) continue;
+    const active = list(service.checklistStanding, state.members.length);
+    if (!active.length || new Set(active).size !== active.length) fail('Invalid active checklist decisions');
+    for (const id of active) {
+      const entry = decisions.get(bounded(id, 'Checklist delegation', 100));
+      if (!entry || entry.checklistService !== service.id || latest.get(key(entry)) !== entry)
+        fail('Invalid active continuing checklist delegation');
+    }
+  }
+  return (incident: Incident, check: TemplateCheck) => {
+    const decision = check.delegation && decisions.get(check.delegation);
+    if (!decision) return;
+    const position = positions.get(check.id)!;
+    if (!decision.checklistAgent || incident.splitFrom || decision.checklistService !== incident.service ||
+      position <= positions.get(decision.id)! || position >= (ended.get(decision.id) ?? Infinity))
+      fail('Checklist update outside continuing delegation');
+    return decision;
+  };
+}
+
 /** Whole-state validation adds permanent audit and exact timeline provenance to the shape validators. */
 export function validateIncidentTemplateArchive(state: State): void {
+  const historicalStanding = validateStandingHistory(state);
   const audit = new Map(state.audit.filter(entry => entry.kind === 'checklist-delegate' || entry.kind === 'template-check')
     .map(entry => [entry.id, entry]));
   const publications = new Set(state.audit.filter(entry => entry.kind === 'service-template' && !entry.metadata)
@@ -299,10 +403,19 @@ export function validateIncidentTemplateArchive(state: State): void {
       }
     }
     let decision: Entry | undefined;
+    let explicit = false;
+    let lead: Entry | undefined;
     for (const entry of incident.timeline) {
-      if (entry.kind === 'assign-role' && entry.text.startsWith('commander: ') ||
-        entry.kind === 'deadline-fired' && incident.deadlines?.some(deadline =>
-          deadline.kind !== 'initial-acknowledgment' && entry.id === 'deadline-fired:' + deadline.id)) decision = undefined;
+      if (entry.kind === 'checklist-standing') fail('Service decision cannot be an incident entry');
+      if (startsCommand(entry)) {
+        lead = entry;
+        if (entry.kind === 'assign-role') decision = undefined;
+      }
+      if (entry.kind === 'deadline-fired' && incident.deadlines?.some(deadline =>
+          deadline.kind !== 'initial-acknowledgment' && entry.id === 'deadline-fired:' + deadline.id)) {
+        decision = undefined;
+        lead = undefined;
+      }
       if (entry.kind !== 'checklist-delegate' && entry.kind !== 'template-check') continue;
       if (entry.lifecycle || entry.review || entry.operationId || entry.actionId ||
         Date.parse(entry.at) < Date.parse(incident.createdAt) ||
@@ -316,6 +429,7 @@ export function validateIncidentTemplateArchive(state: State): void {
         if (agent?.startsWith('oncall-client:') &&
           !state.apiClients?.some(client => 'oncall-client:' + client.id === agent && client.owner === entry.actor))
           fail('Invalid checklist client sponsor');
+        explicit = true;
         decision = agent ? entry : undefined;
         continue;
       }
@@ -323,9 +437,14 @@ export function validateIncidentTemplateArchive(state: State): void {
       if (!change || change.previous && changes.has(change.previous) || change.text !== entry.text ||
         change.check.at !== entry.at || change.check.by !== entry.actor) fail('Invalid checklist timeline order or attribution');
       changes.delete(entry.id);
-      validateChecklistActor(state, entry, change.check, decision);
+      const authorization = explicit ? decision : historicalStanding(incident, change.check);
+      if (authorization?.kind === 'checklist-standing'
+        ? !lead || change.check.commandEntry !== lead.id
+        : change.check.commandEntry !== undefined) fail('Checklist update outside the recorded command');
+      validateChecklistActor(state, entry, change.check, authorization);
     }
     if (changes.size) fail('Missing checklist source timeline');
+    if (!explicit) decision = checklistDecision(state, incident);
     if (incident.checklistDelegation !== undefined && (incident.mergedInto || incident.state === 'resolved' || !decision || decision.id !== incident.checklistDelegation ||
       decision.actor !== incident.commander)) fail('Invalid current checklist delegation');
   }

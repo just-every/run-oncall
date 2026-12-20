@@ -6,7 +6,8 @@ import {correlate,validateCorrelation,validateCorrelationDecision,validateCorrel
 import {validateAlertCoordination,type AlertCoordination} from '../../triage-alerts.ts';
 import {validateScheduleRecords,type ScheduleRecord} from '../../schedule-coordination/model.ts';
 import {identityLimit} from '../../intake/identity-bounds.ts';
-import { publishIncidentTemplate, instantiateIncidentTemplate, checklistCommand, validateIncidentTemplateArchive } from '../../incident-workflows/template.ts';
+import { applyStandingOnFirstCommand, removeStanding } from '../../incident-workflows/checklist-standing.ts';
+import { standingChecklistCommand, publishIncidentTemplate, instantiateIncidentTemplate, checklistCommand, validateIncidentTemplateArchive } from '../../incident-workflows/template.ts';
 import type { IncidentTemplate, TemplateSnapshot } from '../../incident-workflows/types-template.ts';
 import { relationCommand, validateIncidentRelations, incidentAlertLinkAllowed } from '../../incident-workflows/relations.ts';
 import type { IncidentRelations } from '../../incident-workflows/relations.ts';
@@ -51,6 +52,7 @@ export type Service = {
   urgencyRules?: UrgencyRule[];
   responsePolicies?: ResponsePolicy[];
   incidentTemplates?: IncidentTemplate[];
+  checklistStanding?: string[];
   userAssignments?: AssignmentRule[];
   ackTimeouts?: AckTimeout[];
 };
@@ -132,6 +134,7 @@ export type Entry = {
   operationId?: string;
   actionId?: string;
   checklistAgent?: string | null;
+  checklistService?: string;
   metadata?: {event?:string;policyVersion?:number;rule?:string|null;receipt?:string|null;agent?:AgentAttribution};
   lifecycle?: {from: Incident["state"] | null; to: Incident["state"]; evidence?: string; member?: string | null};
   review?: {rootCause:string;impact:string;review:string;materialRevision:number;workspaceRevision:number};
@@ -467,6 +470,8 @@ export function command(state:State,actor:Member,input:any,at=new Date().toISOSt
     (!isResponseChange(input.type) || result.revision !== responseRevision)) {
     const incident = result as Incident;
     if (incident.state === 'resolved') delete incident.checklistDelegation;
+    if (input.type === 'assign-role' || input.type === 'transition' || input.type === 'bulk-acknowledge')
+      applyStandingOnFirstCommand(state, incident);
     afterDeadlineCommand(state,incident,actor,input,at,context);
     finishManualRecords(incident,actor,at);
     enqueueEvents(state,incident,input,actor);
@@ -486,6 +491,7 @@ function applyCommand(
   at = new Date().toISOString(),
 ) {
   authority(state, actor, ["service", "service-dependencies", "policy", "member"].includes(input.type));
+  if (input.type === 'checklist-standing') return standingChecklistCommand(state,actor,input,at);
   if (input.type === 'service-template') return publishIncidentTemplate(state,actor,input,at);
   if (input.type === 'template-check' || input.type === 'checklist-delegate') return checklistCommand(state,actor,input,at);
   const related=relationCommand(state,actor,input,at);if(related)return related;
@@ -639,6 +645,9 @@ function applyCommand(
     if(!['admin','responder'].includes(input.role))for(const team of state.teams??[])if(team.managers.includes(member.id)){team.managers=team.managers.filter(id=>id!==member.id);team.revision++;}
     member.role = input.role;
     member.active = Boolean(input.active);
+    if (!member.active || !['admin','responder'].includes(member.role)) {
+      for (const entry of state.audit) if (entry.kind === 'checklist-standing' && entry.actor === member.id) removeStanding(state, entry);
+    }
     state.audit.push(
       stamp(actor.id, "member", `Changed ${member.name} ${input.field === 'role' ? 'role' : input.field ? 'access' : 'role/access'}`, at),
     );
@@ -772,8 +781,9 @@ export function validateArchive(value: any): State {
       fail("Invalid archive timestamp");
   };
   const entry = (e: any) => {
-    object(e, ["id", "at", "actor", "kind", "text"], ["operationId", "lifecycle", "review", "metadata", "actionId", "checklistAgent"]);
-    if ((e.kind === "checklist-delegate") !== (e.checklistAgent !== undefined)) fail("Unexpected checklist designation");
+    object(e, ["id", "at", "actor", "kind", "text"], ["operationId", "lifecycle", "review", "metadata", "actionId", "checklistAgent", "checklistService"]);
+    if ((e.kind === "checklist-standing") !== (e.checklistService !== undefined) ||
+        (e.kind === "checklist-delegate" || e.kind === "checklist-standing") !== (e.checklistAgent !== undefined)) fail("Unexpected checklist designation");
     validateLifecycleEntry(e);
     if(e.actionId!==undefined){
       if(e.kind!=='complete')fail('Unexpected follow-up reference');
@@ -892,7 +902,7 @@ export function validateArchive(value: any): State {
   )
     fail("Duplicate member names");
   for (const s of value.services) {
-    object(s, ["id", "name", "environment", "owner", "runbook", "pager"], ["team", "ownership", "dependencies", "dependencyImport", "urgencyRules", "responsePolicies", "incidentTemplates", "userAssignments", "ackTimeouts"]);
+    object(s, ["id", "name", "environment", "owner", "runbook", "pager"], ["team", "ownership", "dependencies", "dependencyImport", "urgencyRules", "responsePolicies", "incidentTemplates", "checklistStanding", "userAssignments", "ackTimeouts"]);
     text(s.name, "service", 200);
     text(s.environment, "environment", 100);
     if (s.owner !== "" && !hasMember(s.owner)) fail("Invalid service references");

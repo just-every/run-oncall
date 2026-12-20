@@ -1,3 +1,4 @@
+import { checklistDecision } from '../incident-workflows/checklist-standing'
 import type { Bindings } from '../auth.server'
 import { pagingMailMode } from '../mail.server.mjs'
 import { textRelay } from '../paging/text-relay'
@@ -17,7 +18,12 @@ export function pagingConfiguration(env: Bindings) {
 export function visibleIncidents(access: NativeAccess, id?: unknown) {
   const rows = access.state.incidents.filter(row => incidentWithinServices(access.state, row, access.services) && (!id || row.id === id))
   if (id && !rows.length) throw new ToolRefusal('not_found')
-  return rows.map(row => ({...row, erasureConfirmation:`erase ${row.id}`}))
+  return rows.map(row => {
+    const decision = checklistDecision(access.state, row)
+    const continuing = decision?.kind === 'checklist-standing' && decision.actor === access.member.id &&
+      decision.checklistAgent === access.principal.agent.id
+    return {...row, erasureConfirmation:`erase ${row.id}`, ...(continuing ? {continuingChecklistDelegate: true} : {})}
+  })
 }
 
 // Each projection has its own independently qualified surface and scope.

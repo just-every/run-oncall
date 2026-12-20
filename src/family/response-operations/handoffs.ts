@@ -131,12 +131,15 @@ function source(input: unknown): HandoffSource {
   if (i.service !== v.id) fail("Handoff source incident/service mismatch");
   return structuredClone(s);
 }
+// Live agent authority is never part of a reviewed service copy.
+function handoffService({checklistStanding, ...service}: Service) { return service; }
+
 export async function sourceSnapshot(state: State, incidentId: string): Promise<{ source: HandoffSource; sourceHash: string; serviceHash: string }> {
   const incident = state.incidents.find(i => i.id === incidentId);
   const service = state.services.find(s => s.id === incident?.service);
   if (!incident || !service || !incident.timeline[0]) fail("Handoff source is unavailable", 409);
   const snapshot = source({ incident: { id: incident.id, revision: incident.revision, service: incident.service, title: incident.title,
-    severity: incident.severity, state: incident.state, recovery: incident.recovery, declaration: incident.timeline[0] }, service });
+    severity: incident.severity, state: incident.state, recovery: incident.recovery, declaration: incident.timeline[0] }, service: handoffService(service) });
   return { source: snapshot, sourceHash: await sha256(snapshot), serviceHash: await sha256(snapshot.service) };
 }
 export function boundHandoffArchive(archive: HandoffArchive): void {
@@ -250,7 +253,7 @@ export async function handoffEligibility(state: State, record: HandoffRecord): P
   if (!service) diagnostics.push("service-missing");
   if (incident && incident.service !== record.source.service.id) diagnostics.push("incident-service-mismatch");
   if (incident && incident.revision !== record.source.incident.revision) diagnostics.push("incident-revision-changed");
-  if (service && await sha256(service) !== record.serviceHash) diagnostics.push("service-content-changed");
+  if (service && await sha256(handoffService(service)) !== record.serviceHash) diagnostics.push("service-content-changed");
   if (incident && service && incident.service === service.id) {
     try { if ((await sourceSnapshot(state, incident.id)).sourceHash !== record.sourceHash) diagnostics.push("source-snapshot-changed"); }
     catch { diagnostics.push("source-unavailable"); }
