@@ -1,7 +1,7 @@
 {
   "id": "oncall",
   "name": "Oncall",
-  "version": "0.5.80",
+  "version": "0.5.81",
   "maturity": "maintained",
   "category": "operations",
   "replaces": [

@@ -1,4 +1,5 @@
-import { acceptsStanding, checklistDecision, standingDecision, removeStanding, startsCommand } from './checklist-standing.ts';
+import { assignsCommand, commandHistory, coversCommand, currentCommand, type CommandPeriod } from './checklist-command.ts';
+import { acceptsStanding, checklistDecision, standingDecision, removeStanding } from './checklist-standing.ts';
 import { sameValue } from './relations.ts';
 import { incidentWithinServices } from './scope.ts';
 import { fail, text, type Entry, type Incident, type Member, type Service, type State } from '../family/response-operations/domain.ts';
@@ -156,7 +157,10 @@ export function standingChecklistCommand(state: State, actor: Member, command: u
     (service.checklistStanding ??= []).push(id);
     for (const incident of state.incidents) {
       if (incident.service !== service.id || incident.commander !== current.id ||
-        incident.checklistDelegation || !acceptsStanding(state, incident)) continue;
+        !acceptsStanding(state, incident)) continue;
+      const command = currentCommand(incident)!;
+      if (!command.first) (decision.checklistCommands ??= []).push(command.entry.id);
+      if (incident.checklistDelegation) continue;
       incident.checklistDelegation = id;
       incident.revision++;
     }
@@ -213,7 +217,7 @@ export function checklistCommand(state: State, actor: Member, command: unknown, 
   if (decision?.kind === 'checklist-standing') {
     // The same service decision can cover many incidents. Also bind the
     // particular command period in which this agent recorded progress.
-    const lead = incident.timeline.findLast(startsCommand);
+    const lead = currentCommand(incident)?.entry;
     if (!lead) fail('Missing checklist command history', 409);
     check.commandEntry = lead.id;
   }
@@ -336,7 +340,13 @@ function validateStandingHistory(state: State) {
   state.audit.forEach((entry, index) => {
     if (entry.kind === 'template-check') positions.set(entry.id, index);
     if (entry.kind !== 'checklist-standing') return;
-    fields(entry, ['id', 'actor', 'at', 'kind', 'text', 'checklistService', 'checklistAgent']);
+    fields(entry, ['id', 'actor', 'at', 'kind', 'text', 'checklistService', 'checklistAgent',
+      ...(entry.checklistCommands === undefined ? [] : ['checklistCommands'])]);
+    if (entry.checklistCommands !== undefined) {
+      const ids = list(entry.checklistCommands, 10000);
+      if (!entry.checklistAgent || !ids.length || new Set(ids).size !== ids.length) fail('Invalid command references');
+      for (const id of ids) bounded(id, 'Command reference', 100);
+    }
     const service = bounded(entry.checklistService, 'Checklist service', 100);
     const agent = entry.checklistAgent === null ? null : bounded(entry.checklistAgent, 'Agent ID', 200);
     if (!state.services.some(row => row.id === service) || !state.members.some(row => row.id === entry.actor) ||
@@ -388,6 +398,7 @@ export function validateIncidentTemplateArchive(state: State): void {
         fail('Missing permanent incident template publication audit');
     }
   }
+  const commands = new Map<string, {service: string; period: CommandPeriod}>();
   for (const incident of state.incidents) validateIncidentTemplateSnapshot(incident, state.services, state.members);
   for (const incident of state.incidents) {
     const inherited = new Set<string>();
@@ -404,18 +415,16 @@ export function validateIncidentTemplateArchive(state: State): void {
     }
     let decision: Entry | undefined;
     let explicit = false;
-    let lead: Entry | undefined;
+    const advance = commandHistory(incident);
     for (const entry of incident.timeline) {
       if (entry.kind === 'checklist-standing') fail('Service decision cannot be an incident entry');
-      if (startsCommand(entry)) {
-        lead = entry;
-        if (entry.kind === 'assign-role') decision = undefined;
+      const lead = advance(entry);
+      if (lead?.entry === entry && incident.template?.checklist.length) {
+        if (commands.has(entry.id)) fail('Duplicate checklist command identity');
+        commands.set(entry.id, {service: incident.service, period: lead});
       }
-      if (entry.kind === 'deadline-fired' && incident.deadlines?.some(deadline =>
-          deadline.kind !== 'initial-acknowledgment' && entry.id === 'deadline-fired:' + deadline.id)) {
-        decision = undefined;
-        lead = undefined;
-      }
+      if (assignsCommand(entry) ||
+          entry.kind === 'deadline-fired' && !lead) decision = undefined;
       if (entry.kind !== 'checklist-delegate' && entry.kind !== 'template-check') continue;
       if (entry.lifecycle || entry.review || entry.operationId || entry.actionId ||
         Date.parse(entry.at) < Date.parse(incident.createdAt) ||
@@ -439,7 +448,7 @@ export function validateIncidentTemplateArchive(state: State): void {
       changes.delete(entry.id);
       const authorization = explicit ? decision : historicalStanding(incident, change.check);
       if (authorization?.kind === 'checklist-standing'
-        ? !lead || change.check.commandEntry !== lead.id
+        ? !coversCommand(authorization, lead) || change.check.commandEntry !== lead?.entry.id
         : change.check.commandEntry !== undefined) fail('Checklist update outside the recorded command');
       validateChecklistActor(state, entry, change.check, authorization);
     }
@@ -449,6 +458,14 @@ export function validateIncidentTemplateArchive(state: State): void {
       decision.actor !== incident.commander)) fail('Invalid current checklist delegation');
   }
   if (audit.size) fail('Unlinked checklist audit entry');
+  for (const decision of state.audit) {
+    for (const id of decision.checklistCommands ?? []) {
+      const command = commands.get(id);
+      if (!command || command.service !== decision.checklistService || command.period.first ||
+        command.period.member !== undefined && command.period.member !== decision.actor)
+        fail('Unlinked continuing checklist command');
+    }
+  }
 }
 
 function validateChecklistActor(state: State, entry: Entry, check: TemplateCheck, decision?: Entry) {

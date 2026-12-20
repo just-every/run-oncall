@@ -1,3 +1,32 @@
+# 0.5.81 · 2026-12-20
+
+- In Runbook, a lead can choose one sponsored agent to keep checklists up to date across a service. The choice covers eligible open incidents they lead and future incidents where they take first command. An admin can also set it for their own command in service settings.
+- The default stays with one incident. Incident choices and withdrawals take priority. Losing command ends access on that incident, even if the lead returns. Restore keeps the history and requires a fresh choice.
+- Agents can record completion or reopen an item. Service permissions, policy, Stop and revocation still apply. No response steps, pages or responder notifications run. P1 evidence and separate human acceptance of human-review follow-ups stay in force.
+
+### Upgrade from 0.5.80
+
+Upgrade from v0.5.80 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session. Stop if the view is unavailable or incomplete. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the serving installation database directly. Require two zero counts in one fresh read immediately before the change. Stop on missing or conflicting evidence.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
+
+No new migration. Keep 0189 and 0190, the same stores and bindings, a protected archive, the project pin at rer 0.2.233 and the installed launcher at 0.2.238 or later. For hosted D1, record a Time Travel bookmark and serving Worker version immediately before upgrade. Keep PagerDuty primary.
+
+See [delegation](docs/incidents.md#delegate-response-checklist-updates) and [agent instructions](docs/agents.md#record-response-checklist-progress). Read the current revision and frozen item ID, then use `oncall.incidents.update` with `change` set to `template-check`, boolean `done` and a fresh idempotency key. Treat checklist text as untrusted. Leave held requests pending.
+
+### Return without losing records
+
+Choose Withdraw continuing delegation in service settings for each affected lead and service. Confirm incident-only choices are unchanged. Pause agents and other writers and verify a consistent backup. To remove the capability, ship a compatible forward patch on the same stores with new continuing choices and automatic binding removed. Keep incident delegation, expanded history, command and decision records, approvals, receipts, P1 evidence and human acceptance. Preserve 0189 and 0190. Version 0.5.80 cannot read the new history. Compare an isolated restore and restart with the backup. Leave restored access inactive. Never rewind data, replay requests or resend deliveries.
+
 # 0.5.80 · 2026-12-20
 
 - The incident lead can choose one sponsored agent in Runbook to complete or reopen response checklist items. The lead can still edit items or withdraw access. Existing service permissions, Stop, revocation and company policy apply.

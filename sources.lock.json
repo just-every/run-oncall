@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "44b77d7037ab89898e18a141854a4687b5b57a0f8f8488824d48eb70e21b3f5b",
+      "sha256": "6047a920dcedd3f8355f20f6ec9fb12b892f00897994bc67b39492e7bea8e50b",
       "executable": false
     },
     "CLAUDE.md": {
@@ -860,7 +860,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "aa006fb9b69497c3d948591a454479608dd3bcd1bbf4e0f2d7c0c134bd727240",
+      "sha256": "bc3e46446655c1279ed35a7cd4728a7b3fcff1872e644982ff7e24e68e71e480",
       "executable": false
     },
     "patches/miniflare@5.20260907.0-alpha.patch": {
@@ -960,7 +960,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "996cf55e92898692db6eaa1dc83d08bc69ae5871139749fd3064f690aca3f6ed",
+      "sha256": "3c14ef7e1786b6c6fb6828bd41ae9e8c3ff1e19099d08b2692b8dca9cdc58694",
       "executable": false
     },
     "RELEASE.md": {
@@ -1840,7 +1840,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "54b3896ce9209700a522df43f9b97442dd066a7d1ef30f89d62c508e2df436b7",
+      "sha256": "1e78178c0abe1fe0ec335e76ca4a2cd8156cd16551cae00d27bab367423ecd03",
       "executable": false
     },
     "src/agent-door/alert-tools.ts": {
@@ -2736,7 +2736,7 @@
       "executable": false
     },
     "src/family/response-operations/domain.ts": {
-      "sha256": "55e314470e4cd7e6ad6ddad08848bf6d771718ae58eb46ab8f1952b1ad56df64",
+      "sha256": "1b81b674769fa4124d621b7887dd7581776a20e446f2af1bc0bb0f158b23b6ad",
       "executable": false
     },
     "src/family/response-operations/escalation.ts": {
@@ -2748,7 +2748,7 @@
       "executable": false
     },
     "src/family/response-operations/incident-controls.ts": {
-      "sha256": "586918ff0d72bcd41a9f6ae3c4deb633349c025d58b8151df255a7f4e51b12a6",
+      "sha256": "1069072e28f78d480439b86543e3f95ceb14d3c27ea9dc4d16ae8f3d0138e6a5",
       "executable": false
     },
     "src/family/response-operations/integrations.ts": {
@@ -2943,8 +2943,12 @@
       "sha256": "65620dc16cc3680f5d878d4c1a758e63786ff8cc6c4ece86422eebd47087bdbf",
       "executable": false
     },
+    "src/incident-workflows/checklist-command.ts": {
+      "sha256": "1f1cc683159aad7b64a249b09760ff38476438885543076848a8c3dd6f2431d2",
+      "executable": false
+    },
     "src/incident-workflows/checklist-standing.ts": {
-      "sha256": "a104ef249d6465ca97e446d043c335468a86bc8b92fa71a8f57441b3a841890e",
+      "sha256": "98e560105bdd759ec33611c8bbf82c8ab744ec279f5ebe85353f08922c6a413b",
       "executable": false
     },
     "src/incident-workflows/Controls.tsx": {
@@ -2960,7 +2964,7 @@
       "executable": false
     },
     "src/incident-workflows/template.ts": {
-      "sha256": "3442a4123b3d75e35ca1ab2305ea8ea9cebb1b31afdf4a5f0c88758571c8db5c",
+      "sha256": "b626f6aa41015d6074b3078584ad321b30db3681b5895cfef091b454871d542e",
       "executable": false
     },
     "src/incident-workflows/TemplateSettings.tsx": {
@@ -7172,7 +7176,7 @@
       "executable": false
     },
     "src/subject-erasure.ts": {
-      "sha256": "54e7a9d01cce23344ed76bbe1cc62d6e9abed6857b1a55db84733f1bc21d94f5",
+      "sha256": "1b819321c959a966f0ca940cc3e3cc0547d2d1a821a969425177bf5ac094196d",
       "executable": false
     },
     "src/team/MemberRow.tsx": {

@@ -157,6 +157,10 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
    state.erasedReportCases.push({id:'erased-case-'+crypto.randomUUID(),service:incident.service,declaredAt:incident.createdAt})
    remember('oc_erased_report_cases')
    const entries=new Set(incident.timeline.map(e=>e.id))
+   for(const decision of state.audit)if(decision.checklistCommands){
+    decision.checklistCommands=decision.checklistCommands.filter(command=>!entries.has(command))
+    if(!decision.checklistCommands.length)delete decision.checklistCommands
+   }
    const relationKey=(e:{kind:string;actor:string;at:string;text:string})=>JSON.stringify([e.kind==='merge-incidents'?'merge':e.kind==='split-incident'?'split':e.kind,e.actor,e.at,e.text.split('\nImpact: ')[0]])
    const relations=new Set(incident.timeline.filter(e=>['merge','split'].includes(e.kind)).map(relationKey))
    // A raised run also keeps the incident its earlier epoch was assigned in.

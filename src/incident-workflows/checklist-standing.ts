@@ -1,3 +1,4 @@
+import { coversCommand, currentCommand } from './checklist-command.ts';
 import type { Entry, Incident, Service, State } from '../family/response-operations/domain.ts';
 import { incidentWithinServices } from './scope.ts';
 
@@ -11,9 +12,11 @@ export function standingDecision(state: State, service: Service, sponsor: string
 }
 
 export function acceptsStanding(state: State, incident: Incident) {
-  return !!incident.template?.checklist.length && !incident.mergedInto && !incident.splitFrom &&
-    incident.state !== 'resolved' && incident.timeline.some(startsCommand) && !incident.timeline.some(row => row.kind === 'checklist-delegate') &&
-    incidentWithinServices(state, incident, [incident.service]);
+  if (!incident.template?.checklist.length || !incident.commander || incident.mergedInto || incident.splitFrom ||
+    incident.state === 'resolved' || incident.timeline.some(row => row.kind === 'checklist-delegate') ||
+    !incidentWithinServices(state, incident, [incident.service])) return false;
+  const command = currentCommand(incident);
+  return !!command && (command.member === undefined || command.member === incident.commander);
 }
 
 export function checklistDecision(state: State, incident: Incident): Entry | undefined {
@@ -23,18 +26,15 @@ export function checklistDecision(state: State, incident: Incident): Entry | und
   const service = state.services.find(row => row.id === incident.service);
   if (!service || !acceptsStanding(state, incident)) return;
   const decision = standingDecision(state, service, incident.commander);
-  if (decision?.id === incident.checklistDelegation) return decision;
+  if (decision?.id === incident.checklistDelegation && coversCommand(decision, currentCommand(incident))) return decision;
 }
-
-export const startsCommand = (row: Entry) => row.lifecycle?.to === 'acknowledged' ||
-  row.kind === 'assign-role' && row.text.startsWith('commander: ');
 
 // Bind on the first command only. Returning after a transfer or timeout must
 // never silently revive the prior lead's access on the same incident.
 export function applyStandingOnFirstCommand(state: State, incident: Incident) {
   if (!incident.commander || !incident.template?.checklist.length) return;
-  const first = incident.timeline.find(startsCommand);
-  if (!first || first !== incident.timeline.at(-1)) return;
+  const command = currentCommand(incident);
+  if (!command?.first || command.entry !== incident.timeline.at(-1) || command.member !== incident.commander) return;
   const service = state.services.find(row => row.id === incident.service);
   const decision = service && standingDecision(state, service, incident.commander);
   if (decision && acceptsStanding(state, incident)) incident.checklistDelegation = decision.id;

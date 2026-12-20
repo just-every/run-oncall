@@ -135,6 +135,8 @@ export type Entry = {
   actionId?: string;
   checklistAgent?: string | null;
   checklistService?: string;
+  checklistCommands?: string[];
+  commander?: string | null;
   metadata?: {event?:string;policyVersion?:number;rule?:string|null;receipt?:string|null;agent?:AgentAttribution};
   lifecycle?: {from: Incident["state"] | null; to: Incident["state"]; evidence?: string; member?: string | null};
   review?: {rootCause:string;impact:string;review:string;materialRevision:number;workspaceRevision:number};
@@ -781,7 +783,10 @@ export function validateArchive(value: any): State {
       fail("Invalid archive timestamp");
   };
   const entry = (e: any) => {
-    object(e, ["id", "at", "actor", "kind", "text"], ["operationId", "lifecycle", "review", "metadata", "actionId", "checklistAgent", "checklistService"]);
+    object(e, ["id", "at", "actor", "kind", "text"], ["operationId", "lifecycle", "review", "metadata", "actionId", "checklistAgent", "checklistService", "checklistCommands", "commander"]);
+    if (e.commander !== undefined && (e.kind !== 'assign-role' || e.commander !== null && !hasMember(e.commander)))
+      fail('Invalid assigned commander');
+    if (e.checklistCommands !== undefined && e.kind !== 'checklist-standing') fail('Unexpected checklist command history');
     if ((e.kind === "checklist-standing") !== (e.checklistService !== undefined) ||
         (e.kind === "checklist-delegate" || e.kind === "checklist-standing") !== (e.checklistAgent !== undefined)) fail("Unexpected checklist designation");
     validateLifecycleEntry(e);

@@ -57,6 +57,7 @@ export function incidentControl(state: State, actor: Member, i: Incident, input:
   }
   i.revision++;
   i.timeline.push({id: crypto.randomUUID(), at, actor: actor.id, kind: input.type, text: description,
+    ...(input.type === 'assign-role' && input.role === 'commander' && i.template?.checklist.length ? {commander:i.commander} : {}),
     ...(['bulk-acknowledge','bulk-resolve'].includes(input.type)?{lifecycle:{from:previousState,to:i.state,...(input.type==='bulk-resolve'?{evidence:i.recovery}:{})}}:{}),
     ...(input.operationId ? {operationId: text(input.operationId, 'Operation ID', 100)} : {})});
   return true;
