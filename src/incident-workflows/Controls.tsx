@@ -154,8 +154,8 @@ export function IncidentWorkflows({ state, incident, member, send, view }: Props
         {source.actions.length ? <ul className="workflow-history">{source.actions.map(action => <li key={action.id}>{action.done ? 'Done' : 'Open'} · {action.title}
           <small>{name(action.owner)} · {action.priority ?? 'P2'} · {completionLabel(action.completionPolicy)} · due {time(action.due)}</small>
           {action.evidence && <p>{action.evidence}</p>}
-          {action.submission && <small>Submitted by {followupActor(source, action.submission, name)} · {time(action.submission.at)} · {action.submission.evidence}</small>}
-          {action.accepted && <small>{action.completionPolicy === 'human-review' ? 'Accepted' : 'Completed with evidence'} by {followupActor(source, action.accepted, name)} · {time(action.accepted.at)}</small>}
+          {action.submission && <small>Submitted by {followupActor(source, action, action.submission, name)} · {time(action.submission.at)} · {action.submission.evidence}</small>}
+          {action.accepted && <small>{action.completionPolicy === 'human-review' ? 'Accepted' : 'Completed with evidence'} by {followupActor(source, action, action.accepted, name)} · {time(action.accepted.at)}</small>}
           {!action.done && member.active && member.role!=='viewer' && <>
             <Form busy={busy} label={`Submit evidence for ${action.title}`} onSubmit={data=>save({...data,type:'complete',incident:source.id,revision:source.revision,action:action.id})}><Field name="evidence" label={`Completion evidence for ${action.title}`} type="url" /></Form>
             {action.completionPolicy==='human-review'&&action.submission&&<Form busy={busy} label={`Accept completion of ${action.title}`} onSubmit={data=>save({...data,type:'accept-action',incident:source.id,revision:source.revision,action:action.id})}><Field name="reason" label={`Acceptance reason for ${action.title}`} type="textarea" /></Form>}

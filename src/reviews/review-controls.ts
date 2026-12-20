@@ -50,6 +50,10 @@ export function validateReviewFields(state:State){
   const review=incident.reviewAcceptance;
   if(review!==undefined&&(!exact(review,['rootCause','impact','by','at','materialRevision','workspaceRevision'])||!member(review.by)||!date(review.at)||!Number.isSafeInteger(review.workspaceRevision)||review.workspaceRevision<0||!Number.isSafeInteger(review.materialRevision)||review.materialRevision<1||review.materialRevision>=incident.revision||!incident.review||incident.state!=='resolved'))fail('Invalid accepted review');
   if(review){text(review.rootCause,'Accepted root cause',3000);text(review.impact,'Accepted impact',3000);}
+  for(const entry of incident.timeline){
+   const id=entry.actionId;
+   if(id!==undefined&&!incident.actions.some(action=>action.id===id))fail('Unknown follow-up reference');
+  }
   for(const action of incident.actions){
    if(action.priority!==undefined&&!priorities.includes(action.priority))fail('Invalid follow-up priority');
    // Pre-policy records can omit the field. No valid legacy P1 record omitted it.
@@ -57,7 +61,9 @@ export function validateReviewFields(state:State){
    if(action.escalationRecipient!==undefined&&!member(action.escalationRecipient))fail('Invalid escalation recipient');
    for(const key of ['submission','accepted'] as const){const record=action[key];if(record!==undefined&&(!exact(record,key==='submission'?['by','at','evidence']:['by','at'])||!(member(record.by)||key==='submission'&&(state.apiClients?.some(c=>c.id===record.by)||incident.timeline.some(e=>e.actor===record.by&&e.metadata?.agent))||key==='accepted'&&action.completionPolicy==='evidence'&&(state.apiClients?.some(c=>c.id===record.by)||incident.timeline.some(e=>e.actor===record.by&&e.metadata?.agent)))||!date(record.at)))fail('Invalid follow-up acceptance attribution');}
    if(action.submission&&(!action.submission.evidence||link(action.submission.evidence)!==action.submission.evidence||action.evidence!==action.submission.evidence))fail('Invalid submitted evidence');
-   if(action.completionPolicy==='evidence'){
+   // Earlier archives could retain evidence without a submission or acceptance pair.
+   // Only P1 evidence records are guaranteed to have been created under this contract.
+   if(action.priority==='P1'&&action.completionPolicy==='evidence'){
     const {submission,accepted}=action;
     if(!action.done&&(submission||action.evidence))fail('Evidence submission must complete the follow-up');
     if(action.done&&(!submission||!accepted||submission.by!==accepted.by||submission.at!==accepted.at))fail('Evidence completion requires one attributed submission');

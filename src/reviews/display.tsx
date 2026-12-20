@@ -1,6 +1,6 @@
 import {shortTime,browserZone} from './time';
 import type { ReactNode } from 'react';
-import type { Incident } from '../family/response-operations/domain';
+import type { Action, Incident } from '../family/response-operations/domain';
 import type { ResponseDuration } from './report';
 
 export const incidentStateLabel = (value: string) => ({declared:'Declared',acknowledged:'Acknowledged',mitigating:'Mitigating',recovered:'Recovered',resolved:'Resolved',erased:'Erased incident',active:'Active'}[value] ?? value);
@@ -8,9 +8,17 @@ export const severityLabel = (value: string) => ({critical:'Critical',warning:'W
 export const urgencyLabel = (value: string) => ({high:'High',low:'Low'}[value] ?? value);
 export const completionLabel = (value: string | undefined) => value === 'human-review' ? 'Human review' : 'Completes with evidence';
 
-export function followupActor(incident: Incident, record: {by: string; at: string}, name: (id: string) => string) {
-  const entry = incident.timeline.find(row => row.actor === record.by && row.at === record.at && row.kind === 'complete');
-  return entry?.metadata?.agent?.label ?? name(record.by);
+export function followupActor(incident: Incident, action: Action, record: NonNullable<Action['submission'] | Action['accepted']>, name: (id: string) => string) {
+  if (!('evidence' in record) && action.completionPolicy === 'human-review') return name(record.by);
+  const candidates = incident.timeline.filter(row => row.kind === 'complete' && row.actor === record.by && row.at === record.at);
+  const entry = candidates.findLast(row => row.actionId === action.id);
+  if (entry) return entry.metadata?.agent?.label ?? name(record.by);
+
+  // Earlier events lack an action ID. Never borrow another action's agent label.
+  const message = action.completionPolicy === 'human-review' ? 'Completion evidence submitted; awaiting human acceptance' : 'Completed under evidence policy';
+  const matches = candidates.filter(row => !row.actionId && row.text === `${message}: ${action.title} — ${action.evidence}`);
+  if (matches.length > 1 && matches.some(row => row.metadata?.agent)) return 'Unconfirmed submitter';
+  return matches[0]?.metadata?.agent?.label ?? name(record.by);
 }
 
 export const utc = (value: string) => shortTime(value);

@@ -130,6 +130,7 @@ export type Entry = {
   kind: string;
   text: string;
   operationId?: string;
+  actionId?: string;
   metadata?: {event?:string;policyVersion?:number;rule?:string|null;receipt?:string|null;agent?:AgentAttribution};
   lifecycle?: {from: Incident["state"] | null; to: Incident["state"]; evidence?: string; member?: string | null};
   review?: {rootCause:string;impact:string;review:string;materialRevision:number;workspaceRevision:number};
@@ -688,7 +689,12 @@ function applyCommand(
     const accepted = input.type === 'review' && input.accept === true ? incident.reviewAcceptance : null;
     // Drafts retain their revision and permanent audit, while the incident
     // timeline records the explicit human acceptance of a review.
-    if (input.type !== 'review' || accepted) incident.timeline.push({...stamp(actor.id, input.type, reviewResult, at), ...(accepted ? {review:{rootCause:accepted.rootCause,impact:accepted.impact,review:incident.review,materialRevision:accepted.materialRevision,workspaceRevision:accepted.workspaceRevision}} : {})});
+    if (input.type !== 'review' || accepted) {
+      const entry = stamp(actor.id, input.type, reviewResult, at);
+      if (input.type === 'complete') entry.actionId = input.action;
+      if (accepted) entry.review = {rootCause:accepted.rootCause,impact:accepted.impact,review:incident.review,materialRevision:accepted.materialRevision,workspaceRevision:accepted.workspaceRevision};
+      incident.timeline.push(entry);
+    }
     return incident;
   }
   let lifecycle: Entry['lifecycle'];
@@ -755,8 +761,12 @@ export function validateArchive(value: any): State {
       fail("Invalid archive timestamp");
   };
   const entry = (e: any) => {
-    object(e, ["id", "at", "actor", "kind", "text"], ["operationId", "lifecycle", "review", "metadata"]);
+    object(e, ["id", "at", "actor", "kind", "text"], ["operationId", "lifecycle", "review", "metadata", "actionId"]);
     validateLifecycleEntry(e);
+    if(e.actionId!==undefined){
+      if(e.kind!=='complete')fail('Unexpected follow-up reference');
+      text(e.actionId,'follow-up reference',100);
+    }
     if(e.metadata!==undefined){
       object(e.metadata,[],['event','policyVersion','rule','receipt','agent']);
       for(const key of ['event','rule','receipt'])if(e.metadata[key]!==undefined&&e.metadata[key]!==null)text(e.metadata[key],'metadata '+key,200);

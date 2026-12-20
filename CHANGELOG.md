@@ -1,3 +1,31 @@
+# 0.5.78 · 2026-12-20
+
+- Choose **Evidence** when creating a P1 follow-up to let an authorized agent finish the record with an HTTP(S) evidence link. Human review remains the default. Submissions awaiting a person stay open until a responder or administrator accepts them.
+- Oncall links each new submission to its follow-up so simultaneous entries keep their own attribution. The link is recorded without being fetched. Completion runs no remediation, sends no page and leaves incident review independent. Keep PagerDuty primary.
+
+### Upgrade from 0.5.77
+
+Upgrade from v0.5.77 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session. Stop if the view is unavailable or incomplete. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the serving installation database directly. Require two zero counts in one fresh read immediately before the change. Stop on missing or conflicting evidence.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
+
+No new migration. Keep 0189, relay reach checks, consent records and existing grants. Keep the project pin at rer 0.2.233 and the installed launcher at 0.2.238 or later. Back up the current stores and protected archive before changing versions. For hosted D1 retain the serving Worker, bindings and Time Travel bookmark.
+
+With `actions:write`, pass `completionPolicy: "evidence"` to `oncall.actions.create` only when chosen. Submit the URL with `oncall.actions.submit`. Use the latest parent incident revision and a distinct idempotency key per mutation. Stop and revocation still apply. See [agent calls](docs/agents.md#record-follow-up-evidence).
+
+### Disable new P1 evidence records
+
+Pause writers and verify a current backup. Use a forward patch that refuses only new P1 evidence creation and removes that choice from creation controls and tool guidance. Keep the reader, validator and submission path for all saved policies. Stock 0.5.77 rejects P1 evidence records and the new submission timeline references. Never convert, drop or rewind data. Compare open work, pending submissions, evidence, attribution and history after a test restore and restart before resuming. Do not replay any delivery.
+
 # 0.5.77 · 2026-12-20
 
 - A Business can now page the verified owner and a second responder by email. The owner must allow the exact team address in the same Business, the recipient must confirm it, and the recipient must separately opt in to immediate high-urgency pages. The sponsor’s statement leaves the new rule held. See [Business email and consent](docs/paging.md#business-email-and-consent).

@@ -74,6 +74,7 @@ export async function actionCompletionPolicy() {
   const saved = completed.result.structuredContent;
   const entry = saved.timeline.at(-1);
   assert.equal(entry.kind, 'complete');
+  assert.equal(entry.actionId, action.id);
   assert.equal(entry.actor, context.agentId);
   assert.equal(entry.metadata.agent.for.id, owner.id);
   assert.equal(entry.metadata.agent.agent.id, context.agentId);
@@ -128,6 +129,7 @@ export async function actionCompletionPolicy() {
   const recorded = state => state.incidents.find(row => row.id===incident.id);
   assert.deepEqual(recorded(archive), extra);
   for (const corrupt of [
+   row => { row.timeline.find(entry => entry.actionId===action.id).actionId = randomUUID(); },
    row => { delete row.actions[1].accepted; },
    row => { row.actions[1].submission.evidence = 'https://evidence.example.invalid/mismatch'; },
    row => { row.actions[1].accepted.by = owner.id; },
