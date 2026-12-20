@@ -15,7 +15,11 @@ export async function checkBusinessEmail(config, to) {
       body: JSON.stringify({to}),
     }, {timeoutMilliseconds: 5000});
     if (response?.status !== 200 || !/^application\/json(?:;|$)/i.test(response.headers.get('content-type') ?? '')) return false;
-    const body = await response.json();
+    // JSON.parse keeps the last duplicate field. The one-boolean reply
+    // cannot contain a comma, even when the field name uses JSON escapes.
+    const raw = await response.text();
+    if (raw.includes(',')) return false;
+    const body = JSON.parse(raw);
     return body?.reachable === true && Object.keys(body).length === 1;
   } catch { return false; }
 }

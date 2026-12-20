@@ -160,7 +160,7 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "9f5275122dd1d009e37ae008b67e1546a2f930b5092056efd8620cd33e53c52f",
+      "sha256": "761ef9c577ee9ac55bb170c409e470f158474e809eae0d3954eb4c8150a36a10",
       "executable": false
     },
     "BRAND.md": {
@@ -5116,7 +5116,7 @@
       "executable": false
     },
     "src/modules/mail/src/adapters/rer/owner.mjs": {
-      "sha256": "2c1a323d132069be12a04135b96da7785408b8b26e0d0789961792b4613dddf4",
+      "sha256": "25e0829ff84f71c18069cfcb2a95ef9d400a273a3768cb3fafd82d3a8de8d523",
       "executable": false
     },
     "src/modules/mail/src/adapters/resend/index.mjs": {
