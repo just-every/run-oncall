@@ -151,7 +151,7 @@ async function captureClients({browser,runtime,person,mode,at,native,automation,
     if(person.member.role==='admin'){
      assert.deepEqual(await rows.locator(':scope > strong').allTextContents(),automation.clients.map(row=>row.name));
      // API-only owner, revision and timestamps were compared over HTTP above.
-     const labels={incidents:'Incidents',services:'Services',schedules:'Rotas',actions:'Follow-ups',analytics:'Response numbers',integrations:'Integrations',responders:'Responders'};
+     const labels={incidents:'Incidents',services:'Services',templates:'Incident templates',schedules:'Rotas',actions:'Follow-ups',analytics:'Response numbers',integrations:'Integrations',responders:'Responders'};
      for(const [index,client] of automation.clients.entries()){
       const row=rows.nth(index);
       assert.equal(await row.locator(':scope > p').innerText(),client.services.map(id=>native.services.find(service=>service.id===id).name).join(', ')+(client.active?'':' · Inactive'));
