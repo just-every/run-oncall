@@ -13,7 +13,7 @@ From a runnable edition's root, `"$HOME/.local/bin/rer" dev` is the whole launch
 locked dependencies when they are missing or older than the lockfile. On a
 checkout that is not set up it sets up a local owner
 (`owner@<checkout-name>.test`) and fills the setup answers the seed declares a
-`localDefault` for in `rer-setup.json`. Then it starts the app and prints the
+`localDefault` for in `scripts/installer/rer-setup.json`. Then it starts the app and prints the
 `RER_READY` lines. It never prompts and never re-runs setup on a checkout that
 is set up. A required setup answer with no value and no `localDefault` stops it
 with exit 3 and a message naming the field.
@@ -102,7 +102,7 @@ never wait behind other checkouts' jobs; they start unless available memory is
 below their own floor, described next.
 
 Missing non-interactive setup answers exit 3 and name the manifest fields.
-Read `rer-setup.json` and pass a private, mode-0600 JSON object keyed by those
+Read `scripts/installer/rer-setup.json` and pass a private, mode-0600 JSON object keyed by those
 names using `"$HOME/.local/bin/rer" setup --answers PATH --non-interactive`,
 for example `{"OWNER_EMAIL":"owner@example.com"}`. Secret values stay in
 private inputs and never go in command arguments. A setup rerun with the saved

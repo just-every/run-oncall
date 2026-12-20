@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "6047a920dcedd3f8355f20f6ec9fb12b892f00897994bc67b39492e7bea8e50b",
+      "sha256": "6e190a33584fd04a08b90b5235e566475c8ad78d2c8e6ecd86df0beec1e47da4",
       "executable": false
     },
     "CLAUDE.md": {
@@ -252,7 +252,7 @@
       "executable": false
     },
     "docs/getting-started.md": {
-      "sha256": "acb9511869b9bda36c01071d6320f2c219292deb877518ff3cf611a61cf00ab0",
+      "sha256": "49a940301b668a334c892ea8564ef5083859dd39a1318e0867c5ddfbeb13b9f2",
       "executable": false
     },
     "docs/incidents.md": {
@@ -260,7 +260,7 @@
       "executable": false
     },
     "docs/install.md": {
-      "sha256": "8eb9ee8a11bf40e805a24b453442e1ed6c60a45615c423fe47e96e0526b2d116",
+      "sha256": "c3e753192f3a75707c4dccb56574c454cb4a43d700c900ebd8f7d228ec175d95",
       "executable": false
     },
     "docs/limits.md": {
@@ -860,7 +860,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "bc3e46446655c1279ed35a7cd4728a7b3fcff1872e644982ff7e24e68e71e480",
+      "sha256": "3f8545b1653f2d7a3fff2857cdd5958f1fd41474380b17287766cc8122a06d26",
       "executable": false
     },
     "patches/miniflare@5.20260907.0-alpha.patch": {
@@ -960,7 +960,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "3c14ef7e1786b6c6fb6828bd41ae9e8c3ff1e19099d08b2692b8dca9cdc58694",
+      "sha256": "10e71f2744845c6c8c5470d407241db0b79cca5405061e269495b6b37b292a03",
       "executable": false
     },
     "RELEASE.md": {
@@ -968,11 +968,11 @@
       "executable": false
     },
     "rer-project.json": {
-      "sha256": "afa67a2e217035834c8ea8f7b5cbf375c04a015741c25ac6d668d6aa3b13cef4",
+      "sha256": "8283147c97e9a71b62cd884e83520267ca04ca23f8d89c977d8bbf010fe78d7b",
       "executable": false
     },
     "rer-setup.json": {
-      "sha256": "542c9c85fee1519045696a5dfb495332d6702a59eb6bb0ba102117642562c661",
+      "sha256": "20d93a36fb3a5d7be616ef074c4af11589a1b154032dd05317be24ebf45dcc1f",
       "executable": false
     },
     "RULINGS.md": {
@@ -980,7 +980,7 @@
       "executable": false
     },
     "RUN-LOCALLY.md": {
-      "sha256": "c325fb283c21b6f8274c3c06e6841d15caf30fdf0a9e619132759069239d23f0",
+      "sha256": "800d4c61648e59559de6e9e57a871ee6dea2431b1f3b9761190d660fa5093dc9",
       "executable": false
     },
     "SCHEDULE-SEMANTICS.md": {
@@ -992,7 +992,7 @@
       "executable": false
     },
     "scripts/build-delivery-artifact.mjs": {
-      "sha256": "24cde4dd5cf8723acdfe27f6f92c1fe14402894ee3a63db185e1ce1bdbefa035",
+      "sha256": "c8f9265a5ed9d2983d50c1051139fa1e7bf30e6af1b649521ac0439a95c2e6a1",
       "executable": false
     },
     "scripts/build-exporter.mjs": {
@@ -1124,7 +1124,7 @@
       "executable": false
     },
     "scripts/deployment-spec.mjs": {
-      "sha256": "2d9a9283f7bb4e097ea78e0e17dfe4655f3318191f1642c29d47de0e77ed562b",
+      "sha256": "e8adbe2f93675ed6421d11ab6d68ba8eb2db3e10b4b39d9e222325e9ded9223a",
       "executable": false
     },
     "scripts/edition-authoring/adopt.mjs": {
@@ -1764,15 +1764,19 @@
       "executable": false
     },
     "scripts/installer/local.mjs": {
-      "sha256": "bb8c0833b611dd7a000e5e17a5afef6b805e341e7b09565b8fe6ffd802366709",
+      "sha256": "f4adc9493b9284d836318b84217df61c086f1459fef14e573cf90951bbdd9604",
       "executable": false
     },
     "scripts/installer/native-prefix-archive.mjs": {
       "sha256": "a1a2f256810cb504f10012c6be1bb2452b5c9ca9d0372181b5398b4a0a9a8496",
       "executable": false
     },
+    "scripts/installer/rer-setup.json": {
+      "sha256": "542c9c85fee1519045696a5dfb495332d6702a59eb6bb0ba102117642562c661",
+      "executable": false
+    },
     "scripts/installer/seed.mjs": {
-      "sha256": "7bd4e291b926f9744cf262a2bb119502fe7506a8f142a67409c0b32293c949f9",
+      "sha256": "d5697e621ed6fc460b7ad2746f691e0120369b9853a84c2927ebebcd1f654fba",
       "executable": false
     },
     "scripts/installer/ui/background.svg": {
@@ -1789,6 +1793,10 @@
     },
     "scripts/operations-config.mjs": {
       "sha256": "f5b4d7d11e7eef645b79fe6d2ec3e35b28e34a3dbb024d66910a98b34c9dfa34",
+      "executable": false
+    },
+    "scripts/project-setup.mjs": {
+      "sha256": "23ee011429fa779759860eec7c83e04d36c5168c88f08b46ff1f378c1f79d269",
       "executable": false
     },
     "scripts/test-budget.mjs": {
@@ -1840,7 +1848,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "1e78178c0abe1fe0ec335e76ca4a2cd8156cd16551cae00d27bab367423ecd03",
+      "sha256": "3455b900d40d915220cacd90949cf093ab07b526e572acaeccd26f1a14b6e1aa",
       "executable": false
     },
     "src/agent-door/alert-tools.ts": {

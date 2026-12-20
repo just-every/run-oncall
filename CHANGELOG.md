@@ -1,3 +1,31 @@
+# 0.5.82 · 2026-12-20
+
+- Agents can finish setup when importing this Oncall source revision without submitting local workspace accounts or passwords. Project setup still asks for the applicable mail and owner settings.
+- The browser installer and direct setup still accept optional private workspace accounts. Paging remains optional and off by default. Existing sponsorship and consent choices stay in place.
+
+### Upgrade from 0.5.81
+
+Upgrade from v0.5.81 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session. Stop if the view is unavailable or incomplete. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the serving installation database directly. Require two zero counts in one fresh read immediately before the change. Stop on missing or conflicting evidence.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
+
+No new migration. Keep 0189 and 0190, the same stores and bindings, a protected archive, the project pin at rer 0.2.233 and the installed launcher at 0.2.238 or later. For hosted D1, record a Time Travel bookmark and serving Worker version immediately before upgrade. Keep PagerDuty primary.
+
+For project import, check which revision was selected. A listed repository may still select an earlier qualified release. Keep local accounts out of project answers. For direct setup, read `scripts/installer/rer-setup.json` and follow [Getting started](docs/getting-started.md#explicit-and-unattended-setup). Keep private answers out of Git.
+
+### Return without losing records
+
+Pause writers and repeat the idle and backup checks above. Return the code to v0.5.81 on the same stores and bindings. Keep migrations 0189 and 0190, settings, sponsor and consent records, incident history, approvals and receipts. Compare an isolated restore and restart before resuming. Keep restored access inactive. Do not rewind stores, replay operations or resend deliveries. The older source again fails project import. Preserve saved plans with their matching revision and manifest. Never add local passwords to work around the refusal.
+
 # 0.5.81 · 2026-12-20
 
 - In Runbook, a lead can choose one sponsored agent to keep checklists up to date across a service. The choice covers eligible open incidents they lead and future incidents where they take first command. An admin can also set it for their own command in service settings.

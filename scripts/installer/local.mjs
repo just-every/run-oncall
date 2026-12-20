@@ -34,6 +34,7 @@ const baseLifecycle = operatorInstaller({
 });
 const lifecycle = {
  ...baseLifecycle,
+ setup: { manifestFile: 'scripts/installer/rer-setup.json' },
  run(root, input, store, onApp, signal, options = {}) {
   // Preserve the hosted-only refusal before the shared local mail preflight.
   if (input.MAIL_PROVIDER === 'none') throw refuse('MAIL_PROVIDER=none is for hosted deployments; choose MAIL_PROVIDER=development for local setup.');
@@ -65,7 +66,7 @@ export const commandAdapter = createCommandAdapter(lifecycle, {
  publicPages: ['/', '/docs', '/docs/install', '/signin/local'],
  dev: developmentTarget, preview: previewTarget, verify: ['pnpm', ['run', 'verify:app']], deploy: ownerDeploy('deploy.json', lifecycle),
  portability: localPortability({ database: 'oncall-local', policyModule: 'scripts/installer/archive-policy.mjs', transient: ['local runtime caches and logs'] }),
- setup: { manifestFile: 'rer-setup.json' }, browserModule: 'scripts/installer/ui/seed.mjs',
+ browserModule: 'scripts/installer/ui/seed.mjs',
  // Local dev identity: the local-only Worker entry, the build output rer build
  // scans for the dev layer.
  devIdentity: { entry: 'src/server.dev.ts', output: ['dist'] },

@@ -71,7 +71,7 @@ chmod 600 .seed/local-answers.json
 "$HOME/.local/bin/rer" dev --host localhost
 ```
 
-The answers object uses the exact field names in `rer-setup.json`. Other fields have defaults or managed generated values; missing required answers cause a refusal naming those fields. Keep the file out of Git and never put secret answers in command arguments.
+The answers object uses the exact field names in `scripts/installer/rer-setup.json`. Other fields have defaults or managed generated values; missing required answers cause a refusal naming those fields. Keep the file out of Git and never put secret answers in command arguments.
 
 To prepare the first services and on-call coverage before anyone signs in, give the agent the owner's name and email, the company profile and its service list in the same private answers file.
 

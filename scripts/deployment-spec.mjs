@@ -1,3 +1,4 @@
+import './project-setup.mjs';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {dirname, resolve} from 'node:path';
 import {wranglerBindings} from '@runeditrun/rer/internal/modules/delivery-producer/bindings.mjs';
