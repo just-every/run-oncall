@@ -32,8 +32,19 @@ Follow-ups have P1/P2/P3 priority, owner, a UTC calendar due date, a manual esca
 
 Resolving an incident leaves its open critical follow-ups intact, including their owner, due date, escalation contact and completion policy. Generated review material continues to list that work.
 
-New follow-ups default to human review. P1 always requires it. Submitting an HTTP(S) evidence URL leaves such work awaiting acceptance. A current responder must explicitly accept completion with a reason; the person and time are recorded. An evidence-policy action completes when a responder submits evidence. Neither a quiet alert nor a remote ticket can complete work through these commands.
+When adding a follow-up, open **More options → Completion policy**. P1, P2 and P3 all offer the same choices. Changing priority preserves your selection. The saved choice applies to later submissions, including work already awaiting acceptance.
+
+- **Human review** is the default. An HTTP(S) evidence URL leaves the work open. A signed-in responder or administrator must separately choose **Accept completion** and record a reason. The submission and the person's acceptance retain their own attribution and times.
+- **Evidence** completes the record on submission of an HTTP(S) evidence URL. The submitter and time are recorded. [Authorized agents](agents.md#record-follow-up-evidence) can submit under either policy. An agent's completion is an automation claim.
+
+Oncall retains the link without fetching it. Completion runs no production action, sends no page and leaves independent incident review unchanged. Neither a quiet alert nor a remote ticket can complete the work.
 
 Automatic reminders, overdue escalation, recurring review and Jira/Linear/GitHub/GitLab synchronization are not implemented. The manual escalation contact is retained for human coordination, with no outgoing messages. Native archives, recovery checkpoints and portable transfers retain review, follow-up and structured lifecycle records; restored source definitions and execution authorities remain inactive under the archive policy.
 
 Explicit incident erasure retains an anonymous declaration case (random independent ID, service and declaration time only). The report and CSV include it with all durations unknown, without a drilldown or original incident identity. Erased responder load remains under “Erased member”; missing coverage produces no invented rate. Current archive/checkpoint restore must retain these cases. Earlier erasures cannot be reconstructed.
+
+## Reversing the change safely
+
+Version 0.5.77 rejects archives containing **any** P1 follow-up with `completionPolicy: "evidence"`, open or complete. Before reverting, pause agents, stop other writers and keep a verified backup of the current installation plus its protected archive. Inspect every incident's `actions`, including resolved and merged incidents. Test restoration on an isolated compatible build and compare policies, evidence, attribution, pending work and timeline history.
+
+If a P1 evidence record exists, keep the compatible reader and validator. To stop new use, revert only creation and the corresponding UI and tool offers in a forward fix. Continue honoring the saved policy for existing records. Do not relabel them, invent a human acceptance, delete history or replace current data with an older backup. Use unmodified 0.5.77 only after verifying compatibility and lossless readback in isolation. Keep the current backup until reconciliation is complete.

@@ -1,11 +1,17 @@
 import {shortTime,browserZone} from './time';
 import type { ReactNode } from 'react';
+import type { Incident } from '../family/response-operations/domain';
 import type { ResponseDuration } from './report';
 
 export const incidentStateLabel = (value: string) => ({declared:'Declared',acknowledged:'Acknowledged',mitigating:'Mitigating',recovered:'Recovered',resolved:'Resolved',erased:'Erased incident',active:'Active'}[value] ?? value);
 export const severityLabel = (value: string) => ({critical:'Critical',warning:'Warning',info:'Information'}[value] ?? value);
 export const urgencyLabel = (value: string) => ({high:'High',low:'Low'}[value] ?? value);
 export const completionLabel = (value: string | undefined) => value === 'human-review' ? 'Human review' : 'Completes with evidence';
+
+export function followupActor(incident: Incident, record: {by: string; at: string}, name: (id: string) => string) {
+  const entry = incident.timeline.find(row => row.actor === record.by && row.at === record.at && row.kind === 'complete');
+  return entry?.metadata?.agent?.label ?? name(record.by);
+}
 
 export const utc = (value: string) => shortTime(value);
 export const duration = (seconds: number | null) => seconds === null ? 'No samples' : seconds < 3600 ? `${new Intl.NumberFormat('en', {maximumFractionDigits: 1}).format(seconds / 60)} min` : `${new Intl.NumberFormat('en', {maximumFractionDigits: 1}).format(seconds / 3600)} h`;

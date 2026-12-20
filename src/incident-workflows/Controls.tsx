@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { Field, Form } from '../forms';
 import type { Incident, Member, State } from '../family/response-operations/domain';
 import { incidentAssignee } from '../family/response-operations/incident-controls';
+import {completionLabel, followupActor} from '../reviews/display';
 import {timelineText} from '../incident/types';
 import './workflows.css';
 
@@ -151,10 +152,10 @@ export function IncidentWorkflows({ state, incident, member, send, view }: Props
           </li>)}</ul></>}
         <h4>Source follow-ups</h4>
         {source.actions.length ? <ul className="workflow-history">{source.actions.map(action => <li key={action.id}>{action.done ? 'Done' : 'Open'} · {action.title}
-          <small>{name(action.owner)} · due {time(action.due)}</small>
+          <small>{name(action.owner)} · {action.priority ?? 'P2'} · {completionLabel(action.completionPolicy)} · due {time(action.due)}</small>
           {action.evidence && <p>{action.evidence}</p>}
-          {action.submission && <small>Submitted by {name(action.submission.by)} · {time(action.submission.at)} · {action.submission.evidence}</small>}
-          {action.accepted && <small>Accepted by {name(action.accepted.by)} · {time(action.accepted.at)}</small>}
+          {action.submission && <small>Submitted by {followupActor(source, action.submission, name)} · {time(action.submission.at)} · {action.submission.evidence}</small>}
+          {action.accepted && <small>{action.completionPolicy === 'human-review' ? 'Accepted' : 'Completed with evidence'} by {followupActor(source, action.accepted, name)} · {time(action.accepted.at)}</small>}
           {!action.done && member.active && member.role!=='viewer' && <>
             <Form busy={busy} label={`Submit evidence for ${action.title}`} onSubmit={data=>save({...data,type:'complete',incident:source.id,revision:source.revision,action:action.id})}><Field name="evidence" label={`Completion evidence for ${action.title}`} type="url" /></Form>
             {action.completionPolicy==='human-review'&&action.submission&&<Form busy={busy} label={`Accept completion of ${action.title}`} onSubmit={data=>save({...data,type:'accept-action',incident:source.id,revision:source.revision,action:action.id})}><Field name="reason" label={`Acceptance reason for ${action.title}`} type="textarea" /></Form>}
@@ -165,7 +166,7 @@ export function IncidentWorkflows({ state, incident, member, send, view }: Props
         <ol className="events">{source.timeline.map(entry => <li className="event" key={entry.id}>
           <span className="event-symbol" aria-hidden />
           <div><div className="event-line"><strong>{entry.kind}</strong><time dateTime={entry.at}>{time(entry.at)}</time></div>
-            <p>{timelineText(entry, state)}</p><small>{name(entry.actor)}</small>
+            <p>{timelineText(entry, state)}</p><small>{entry.metadata?.agent?.label ?? name(entry.actor)}</small>
             {entry.lifecycle?.member !== undefined && <small>Named responder: <strong>{entry.lifecycle.member === null ? 'Erased member' : name(entry.lifecycle.member)}</strong></small>}
           </div>
         </li>)}</ol>

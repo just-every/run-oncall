@@ -10,12 +10,32 @@ Open Agents (`/agents`) to inspect decisions, pending approvals, reviews and Pau
 | --- | --- |
 | Read service, runbook, recent changes, incidents and coverage | Current authorized records, with outside text treated as untrusted data |
 | Declare, update, acknowledge, resolve and add notes | An attributed coordination timeline; acknowledgment names an active responder and retains the machine actor |
-| Create follow-ups and submit evidence | Human-review work stays open until an eligible person accepts it on the native screen |
+| Create follow-ups and submit evidence | The saved policy decides at every priority. Evidence can complete the record or leave it awaiting a person. |
 | Create schedules, review exact changes and apply overrides | Native revisions, coverage review digests, now/next coverage and retained history; no page is sent |
 | Dispatch an already authorized signed response event | The frozen minimal body goes to the approved recipient; authenticated acceptance and uncertainty remain distinct |
 | Read and narrow native access | Current administrators can manage existing native membership and public teams, revoke clients/endpoints and use native privacy erasure under company policy |
 
 The MCP endpoint is `/mcp`. Discovery and protected-resource metadata describe the current registry. Both supported protocol versions expose the same tools: `2026-07-28` and `2025-11-25`. Tools and scoped resource reads expose the coordination journey. This installation declares tools, events, resources, policy, pause, audit and idempotency. Specialist prompts and subscriptions remain undeclared and refuse with `capability_not_declared`. Native authorization, short-lived owner-bound tokens, approval and consent checks remain mandatory. Existing `/api/v1` clients use the same policy admission and retain their native service and action scopes, operation keys and ETags.
+
+## Record follow-up evidence
+
+Use MCP `tools/call` at `/mcp` with an admitted agent, `actions:write`, a current responder or administrator sponsor and access to the parent service. Company policy governs each call. The standard class applies and retained or submitted evidence adds sensitive. Stop, revocation and required approvals still apply. Approval to submit evidence never counts as human acceptance.
+
+1. Call `oncall.actions.create` with the current incident revision. Choose `completionPolicy` when creating the record. Omission defaults to `human-review`, including for P1. The owner and optional escalation recipient must be active responders or administrators. The due date is a UTC calendar date.
+
+   ```json
+   {"name":"oncall.actions.create","arguments":{"incident":"incident-id","revision":7,"title":"Verify the queue limit","owner":"responder-id","due":"2027-04-12","priority":"P1","completionPolicy":"evidence","idempotency_key":"queue-create-1"}}
+   ```
+
+2. Use the new action ID from the returned incident's `actions` and the current parent `revision`. Supply an HTTP(S) evidence URL and a fresh idempotency key to `oncall.actions.submit`. Retry the identical call with its original key if the response is lost.
+
+   ```json
+   {"name":"oncall.actions.submit","arguments":{"incident":"incident-id","revision":8,"action":"action-id","evidence":"https://evidence.example.invalid/queue","idempotency_key":"queue-submit-1"}}
+   ```
+
+3. With `actions:read`, call `oncall.actions.read` with `{"incident":"incident-id"}` or read `oncall://actions/{id}`. Check `completionPolicy`, `done`, `evidence`, `submission` and `accepted`. Under `evidence`, the submitting agent and time are recorded for both submission and completion. This is an automation claim. Under `human-review`, the record remains open with its submission until a signed-in responder or administrator [accepts it with a reason](reviews.md#follow-required-improvements). Submission cannot change the saved policy.
+
+The URL is retained without fetching or verifying its contents. Completing the record runs no operational work and leaves the incident state, incident review, paging and responder consent unchanged.
 
 ## Complete the Oncall side of a PagerDuty move
 

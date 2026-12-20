@@ -335,18 +335,40 @@ async function incidentSaves(page) {
  const improvement='Alert on gateway configuration validation failures';
  await followupForm.getByLabel('Improvement action',{exact:true}).fill(improvement);
  await followupForm.getByLabel('Due date (UTC)',{exact:true}).fill('2026-11-21');
+ await followupForm.getByText('More options',{exact:true}).click();
+ const policy=followupForm.getByLabel('Completion policy',{exact:true});
+ await expect(policy).toHaveValue('human-review');
+ await policy.selectOption('evidence');
+ await followupForm.getByLabel('Priority',{exact:true}).selectOption('P1');
+ await expect(policy).toHaveValue('evidence');
+ await expect(policy.locator('option[value="evidence"]')).toBeEnabled();
  const [createdFollowup]=await Promise.all([
   page.waitForResponse(response=>new URL(response.url()).pathname==='/api/command'&&response.request().postDataJSON()?.type==='action'),
   followupForm.getByRole('button',{name:'Add follow-up',exact:true}).click(),
  ]);
  assert.equal(createdFollowup.request().postDataJSON().revision,accepted.revision,'following the review link uses the revision returned by acceptance');
  assert.equal(createdFollowup.status(),200,'adding a follow-up needs no reload after review acceptance');
+ const savedImprovement=(await createdFollowup.json()).actions.find(row=>row.title===improvement);
+ assert.deepEqual([savedImprovement.priority,savedImprovement.completionPolicy,savedImprovement.done],['P1','evidence',false]);
  await expect(followupSheet.getByText(improvement,{exact:true})).toBeVisible();
  await followupSheet.getByRole('button',{name:'Close',exact:true}).click();
  await page.locator('.incident-timeline').waitFor();
  await expect(page.locator('.incident-timeline .event').filter({hasText:'Human accepted root cause'})).toHaveCount(1);
  await capture('accepted-timeline');
  await page.goto(worker.origin+'/reviews');
+ const critical=page.getByRole('article',{name:improvement,exact:true});
+ await expect(critical).toContainText('P1 · Completes with evidence');
+ await critical.getByText('Add evidence',{exact:true}).first().click();
+ await critical.getByLabel('Completion evidence',{exact:true}).fill('https://evidence.example.invalid/configuration');
+ await critical.getByRole('button',{name:'Add evidence',exact:true}).click();
+ await expect(critical).toHaveCount(0);
+ await page.reload();
+ const stored=(await request('/api/state')).incidents.find(row=>row.id===incident.id);
+ const finished=stored.actions.find(row=>row.id===savedImprovement.id);
+ assert.equal(finished.done,true);
+ assert.equal(finished.submission.evidence,'https://evidence.example.invalid/configuration');
+ assert.equal(finished.accepted.by,owner.id);
+ assert.deepEqual(stored.reviewAcceptance,accepted.reviewAcceptance);
  const followup=page.getByRole('article',{name:'Confirm checkout connection limits',exact:true});
  const evidence=followup.locator('summary').filter({hasText:/^Add evidence$/});
  await expect(evidence).toBeVisible();await capture('followup-ready');

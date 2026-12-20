@@ -46,10 +46,10 @@ const operations: Operation[] = [
   { name: 'notes.add', title: 'Add an incident note', description: 'Append a literal agent-attributed note at the current incident revision.', scope: 'incidents:write', clauses: ['OC-004', 'OC-008'],
     properties: { incident: string(100), revision, text: string() }, required: ['incident', 'revision', 'text'],
     input: a => ({ type: 'note', incident: a.incident, revision: a.revision, text: a.text }) },
-  { name: 'actions.create', title: 'Create a follow-up', description: 'Create an owned, due-dated native follow-up. P1 requires human review; no production action runs.', scope: 'actions:write', clauses: ['OC-005', 'OC-053'],
+  { name: 'actions.create', title: 'Create a follow-up', description: 'Create an owned, due-dated native follow-up. Choose evidence or human-review (default) at any priority, including P1. No production action runs.', scope: 'actions:write', clauses: ['OC-005', 'OC-053'],
     properties: { incident: string(100), revision, title: string(500), owner: string(100), due: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }, priority: { enum: ['P1', 'P2', 'P3'] }, completionPolicy: { enum: ['evidence', 'human-review'] }, escalationRecipient: string(100) }, required: ['incident', 'revision', 'title', 'owner', 'due'],
     input: a => ({ type: 'action', incident: a.incident, revision: a.revision, title: a.title, owner: a.owner, due: a.due, priority: a.priority, completionPolicy: a.completionPolicy, escalationRecipient: a.escalationRecipient }) },
-  { name: 'actions.submit', title: 'Submit follow-up evidence', description: 'Submit completion evidence at the current parent incident revision. Human-review work stays open until a human accepts it. Evidence-policy completion is an automation claim.', scope: 'actions:write', clauses: ['OC-005', 'OC-053'],
+  { name: 'actions.submit', title: 'Submit follow-up evidence', description: 'Submit an HTTP(S) evidence URL at the current parent incident revision. The saved evidence policy completes the record at any priority as an automation claim. Human-review work stays open until a person accepts it.', scope: 'actions:write', clauses: ['OC-005', 'OC-053'],
     properties: { incident: string(100), revision, action: string(100), evidence: string(2000) }, required: ['incident', 'revision', 'action', 'evidence'],
     input: a => ({ type: 'complete', incident: a.incident, revision: a.revision, action: a.action, evidence: a.evidence }) },
 ]

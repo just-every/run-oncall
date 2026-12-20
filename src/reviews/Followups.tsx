@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import type { Action, Incident, Member } from '../family/response-operations/domain';
 import { Field, Form } from '../forms';
-import { EvidenceLink, utc } from './display';
+import { completionLabel, EvidenceLink, followupActor, utc } from './display';
 import './reviews.css';
 import {InlineConfirm} from '../app/autosave/InlineConfirm';
 import {shortDate,browserZone} from './time';
@@ -23,12 +23,12 @@ export function Followups({incident, members, busy, canEdit, mutate, incidentMod
     {!incidentMode && !incident.actions.length && <p className="muted">No follow-ups recorded.</p>}
     <ul className="followup-list">{[...incident.actions].sort(followupOrder).map(action => <li className="followup-item" key={action.id}>
       <div className="review-heading"><strong>{action.title}</strong><span className={'tag ' + (action.done ? 'state-resolved' : '')}>{action.done ? 'Complete' : action.submission ? 'Awaiting acceptance' : 'Open'}</span></div>
-      <p>{name(action.owner)} · {action.priority ?? 'P2'} · due <strong>{shortDate(action.due)}, end of day UTC</strong>{isOverdue(action) && <span className="tag state-declared">Overdue</span>}</p>
+      <p>{name(action.owner)} · {action.priority ?? 'P2'} · {completionLabel(action.completionPolicy)} · due <strong>{shortDate(action.due)}, end of day UTC</strong>{isOverdue(action) && <span className="tag state-declared">Overdue</span>}</p>
       {!incidentMode && <p className="review-meta">{action.completionPolicy === undefined ? 'Evidence submission completes this earlier follow-up.' : action.completionPolicy === 'human-review' ? 'Submit evidence, then accept completion as a separate step.' : 'Evidence submission completes this follow-up.'}<br />
         Manual escalation contact: {action.escalationRecipient ? name(action.escalationRecipient) : 'Not recorded (legacy)'}</p>}
       {action.evidence && <p><EvidenceLink url={action.evidence}>Completion evidence</EvidenceLink></p>}
-      {action.submission && <p className="review-meta">Evidence submitted by {name(action.submission.by)} at <time dateTime={action.submission.at}>{shownTime(action.submission.at)}</time>.</p>}
-      {action.accepted ? <p className="review-meta">{action.completionPolicy === 'human-review' ? 'Completion accepted' : 'Completed with evidence'} by {name(action.accepted.by)} at <time dateTime={action.accepted.at}>{shownTime(action.accepted.at)}</time>.</p>
+      {action.submission && <p className="review-meta">Evidence submitted by {followupActor(incident, action.submission, name)} at <time dateTime={action.submission.at}>{shownTime(action.submission.at)}</time>.</p>}
+      {action.accepted ? <p className="review-meta">{action.completionPolicy === 'human-review' ? 'Completion accepted' : 'Completed with evidence'} by {followupActor(incident, action.accepted, name)} at <time dateTime={action.accepted.at}>{shownTime(action.accepted.at)}</time>.</p>
         : action.done && <p className="review-meta">Earlier completion; the reviewer and time were not recorded.</p>}
       {!action.done && canEdit && <>
         <Form busy={busy} label={incidentMode ? 'Add evidence' : action.completionPolicy === 'human-review' ? action.submission ? 'Replace submitted evidence' : 'Submit completion evidence' : 'Complete with evidence'} onSubmit={data => mutate({...data, type: 'complete', action: action.id})}>
@@ -50,17 +50,17 @@ function CreateFollowup({members, busy, mutate, incidentMode = false, initiallyO
   const [priority, setPriority] = useState('P2'), [policy, setPolicy] = useState('human-review');
   const eligible = members.filter(member => member.active && ["admin", "responder"].includes(member.role));
   const options = eligible.map(member => <option value={member.id} key={member.id}>{member.name}</option>);
-  const priorityField = <label className="field"><span id={labelId + '-priority'}>Priority</span><select name="priority" aria-labelledby={labelId + '-priority'} value={priority} onChange={e => {setPriority(e.target.value); if (e.target.value === 'P1') setPolicy('human-review');}}>
+  const priorityField = <label className="field"><span id={labelId + '-priority'}>Priority</span><select name="priority" aria-labelledby={labelId + '-priority'} value={priority} onChange={e => setPriority(e.target.value)}>
     <option value="P1">P1 · critical</option><option value="P2">P2</option><option value="P3">P3</option>
   </select></label>;
-  const policyField = incidentMode && priority === 'P1' ? <><p>P1 requires human review.</p><input type="hidden" name="completionPolicy" value="human-review" /></> : <label className="field"><span id={labelId + '-policy'}>Completion policy</span><select name="completionPolicy" aria-labelledby={labelId + '-policy'} value={policy} onChange={e => setPolicy(e.target.value)}>
-    <option value="human-review">{incidentMode ? 'Human review' : 'Human review · evidence, then acceptance'}</option><option value="evidence" disabled={priority === 'P1'}>{incidentMode ? 'Evidence' : 'Evidence · completes on submission'}</option>
-  </select><small>P1 requires human review. New follow-ups default to human review.</small></label>;
+  const policyField = <label className="field"><span id={labelId + '-policy'}>Completion policy</span><select name="completionPolicy" aria-labelledby={labelId + '-policy'} value={policy} onChange={e => setPolicy(e.target.value)}>
+    <option value="human-review">{incidentMode ? 'Human review' : 'Human review · evidence, then acceptance'}</option><option value="evidence">{incidentMode ? 'Evidence' : 'Evidence · completes on submission'}</option>
+  </select><small>Human review is the default. Evidence completes the record on submission.</small></label>;
   const escalationField = incidentMode && eligible.length === 1 ? <><p>Escalation contact: {eligible[0].name}</p><input type="hidden" name="escalationRecipient" value={eligible[0].id} /></> : <Field name="escalationRecipient" label="Manual escalation contact" help="A recorded contact only. Contact them yourself when escalation is needed.">{options}</Field>;
   return <details className="followup-create" open={initiallyOpen || undefined}><summary>Add a follow-up</summary>
     {!eligible.length && <p>No active responders are available to own a follow-up.</p>}
     <Form busy={busy} disabled={!eligible.length} label="Add follow-up" onSubmit={async data => {
-      const result = await mutate({...data, type: 'action', priority, completionPolicy: priority === 'P1' ? 'human-review' : policy});
+      const result = await mutate({...data, type: 'action', priority, completionPolicy: policy});
       if (result) { setPriority('P2'); setPolicy('human-review'); }
       return result;
     }}>
@@ -75,7 +75,7 @@ function CreateFollowup({members, busy, mutate, incidentMode = false, initiallyO
 function CompactFollowup({action,members,busy,canEdit,mutate,zone}:{action:Action;members:Member[];busy:boolean;canEdit:boolean;mutate:Props['mutate'];zone:string}) {
  const [accept,setAccept]=useState(false),[evidence,setEvidence]=useState(false);
  const evidenceRoot=useRef<HTMLDetailsElement>(null);
- return <article className="followup-item" aria-label={action.title}><strong>{action.title}</strong><p className="review-meta">{members.find(m=>m.id===action.owner)?.name??'Former member'} · due {shortDate(action.due,zone)}{action.submission?' · awaiting acceptance':''}</p>
+ return <article className="followup-item" aria-label={action.title}><strong>{action.title}</strong><p className="review-meta">{members.find(m=>m.id===action.owner)?.name??'Former member'} · {action.priority ?? 'P2'} · {completionLabel(action.completionPolicy)} · due {shortDate(action.due,zone)}{action.submission?' · awaiting acceptance':''}</p>
   <div className="followup-row-actions">{action.evidence&&<EvidenceLink url={action.evidence}>Completion evidence</EvidenceLink>}
   {canEdit&&<><details ref={evidenceRoot} open={evidence} onToggle={e=>setEvidence(e.currentTarget.open)}><summary>{action.submission?'Replace evidence':'Add evidence'}</summary><Form busy={busy} label={action.submission?'Replace evidence':'Add evidence'} onSubmit={async data=>{const result=await mutate({...data,type:'complete',action:action.id});if(result){setEvidence(false);evidenceRoot.current?.querySelector('summary')?.focus();}return result;}}><Field name="evidence" label="Completion evidence" type="url" value={action.submission?.evidence??''}/></Form></details>
    {action.completionPolicy==='human-review'&&action.submission&&<button disabled={busy} onClick={()=>setAccept(true)}>Accept completion</button>}

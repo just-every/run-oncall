@@ -1,12 +1,13 @@
 import {fail,link,text,type State,type Member,type Incident,type Action} from '../family/response-operations/domain.ts';
 const priorities=['P1','P2','P3'] as const;
+const completionPolicies=['evidence','human-review'] as const;
 const responder=(state:State,id:string)=>state.members.some(m=>m.id===id&&m.active&&["admin", "responder"].includes(m.role));
 export function reviewCommand(state:State,actor:Member,incident:Incident,input:any,at:string):string|null {
  if(input.type==='action'){
   if(!responder(state,input.owner)||!responder(state,input.escalationRecipient??input.owner))fail('Follow-up owner and escalation recipient must be active responders');
   if(typeof input.due!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(input.due)||!Number.isFinite(Date.parse(input.due+'T00:00:00Z'))||new Date(input.due+'T00:00:00Z').toISOString().slice(0,10)!==input.due)fail('Valid calendar due date required');
   const priority=input.priority??'P2',completionPolicy=input.completionPolicy??'human-review';
-  if(!priorities.includes(priority)||!['evidence','human-review'].includes(completionPolicy)||priority==='P1'&&completionPolicy!=='human-review')fail('P1 follow-ups require human review; choose a valid priority and completion policy');
+  if(!priorities.includes(priority)||!completionPolicies.includes(completionPolicy))fail('Choose a valid priority and completion policy');
   const action:Action={id:crypto.randomUUID(),title:text(input.title,'action',500),owner:input.owner,due:input.due,done:false,evidence:'',priority,completionPolicy,escalationRecipient:input.escalationRecipient??input.owner};
   incident.actions.push(action);return `Follow-up ${priority}: ${action.title} due ${action.due} (UTC calendar date); completion ${completionPolicy}`;
  }
@@ -51,11 +52,16 @@ export function validateReviewFields(state:State){
   if(review){text(review.rootCause,'Accepted root cause',3000);text(review.impact,'Accepted impact',3000);}
   for(const action of incident.actions){
    if(action.priority!==undefined&&!priorities.includes(action.priority))fail('Invalid follow-up priority');
-   if(action.completionPolicy!==undefined&&!['evidence','human-review'].includes(action.completionPolicy))fail('Invalid completion policy');
-   if(action.priority==='P1'&&action.completionPolicy!=='human-review')fail('P1 requires human review');
+   // Pre-policy records can omit the field. No valid legacy P1 record omitted it.
+   if(action.completionPolicy===undefined ? action.priority==='P1' : !completionPolicies.includes(action.completionPolicy))fail('Invalid completion policy');
    if(action.escalationRecipient!==undefined&&!member(action.escalationRecipient))fail('Invalid escalation recipient');
    for(const key of ['submission','accepted'] as const){const record=action[key];if(record!==undefined&&(!exact(record,key==='submission'?['by','at','evidence']:['by','at'])||!(member(record.by)||key==='submission'&&(state.apiClients?.some(c=>c.id===record.by)||incident.timeline.some(e=>e.actor===record.by&&e.metadata?.agent))||key==='accepted'&&action.completionPolicy==='evidence'&&(state.apiClients?.some(c=>c.id===record.by)||incident.timeline.some(e=>e.actor===record.by&&e.metadata?.agent)))||!date(record.at)))fail('Invalid follow-up acceptance attribution');}
    if(action.submission&&(!action.submission.evidence||link(action.submission.evidence)!==action.submission.evidence||action.evidence!==action.submission.evidence))fail('Invalid submitted evidence');
+   if(action.completionPolicy==='evidence'){
+    const {submission,accepted}=action;
+    if(!action.done&&(submission||action.evidence))fail('Evidence submission must complete the follow-up');
+    if(action.done&&(!submission||!accepted||submission.by!==accepted.by||submission.at!==accepted.at))fail('Evidence completion requires one attributed submission');
+   }
    if(action.accepted&&!action.done||action.completionPolicy==='human-review'&&action.done&&(!action.submission||!action.accepted))fail('Human-review completion requires evidence and acceptance');
   }
  }
