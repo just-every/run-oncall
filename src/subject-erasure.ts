@@ -122,6 +122,13 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
     for(const entry of [...state.audit,...state.incidents.flatMap(row=>row.timeline)])if(entry.metadata?.agent?.client===targetId){
       const by=entry.metadata.agent;by.agent={id:label,name:'Erased integration'};delete by.client;delete by.clientRevision;by.label=`Erased integration for ${by.for.name}`
     }
+    for (const incident of state.incidents) {
+      for (const entry of incident.timeline) if (entry.checklistAgent === 'oncall-client:' + targetId) {
+        if (incident.checklistDelegation === entry.id) delete incident.checklistDelegation
+        entry.checklistAgent = label
+      }
+    }
+    for (const entry of state.audit) if (entry.checklistAgent === 'oncall-client:' + targetId) entry.checklistAgent = label
     eraseCredential('oc_agent_operations','client',[targetId])
     const agent='oncall-client:'+targetId
     remember('agent_door_agents');remember('agent_door_audit');remember('agent_door_calls');remember('agent_door_approvals')

@@ -131,6 +131,7 @@ export type Entry = {
   text: string;
   operationId?: string;
   actionId?: string;
+  checklistAgent?: string | null;
   metadata?: {event?:string;policyVersion?:number;rule?:string|null;receipt?:string|null;agent?:AgentAttribution};
   lifecycle?: {from: Incident["state"] | null; to: Incident["state"]; evidence?: string; member?: string | null};
   review?: {rootCause:string;impact:string;review:string;materialRevision:number;workspaceRevision:number};
@@ -150,6 +151,7 @@ export type Action = {
 };
 export type Incident = IncidentRelations & {
   template?: TemplateSnapshot;
+  checklistDelegation?: string;
   sourceRecoveryHistory?: (IncidentSourceRecovery & {alerts:string[]})[];
   deadlines?:IncidentDeadline[];
   automaticDeclaration?: AutomaticDeclaration;
@@ -444,7 +446,7 @@ export function command(state:State,actor:Member,input:any,at=new Date().toISOSt
       }
       actor={...actor,id:actor.agent.client??actor.agent.agent.id};
     }
-    if(!['service','declare','manual-page','snooze','cancel-deadline','transition','reassign','assign-role','action','complete',...(actor.agent?['note','review',...(!actor.agent.client&&state.members.some(m=>m.id===actor.agent!.sponsor&&m.active&&m.role==='admin')?['member']:[])]:[])].includes(input.type))fail('Machine action is not authorized',403);
+    if(!['service','declare','manual-page','snooze','cancel-deadline','transition','reassign','assign-role','action','complete',...(actor.agent?['note','review','template-check',...(!actor.agent.client&&state.members.some(m=>m.id===actor.agent!.sponsor&&m.active&&m.role==='admin')?['member']:[])]:[])].includes(input.type))fail('Machine action is not authorized',403);
     if(input.type==='complete') {
       const action=state.incidents.find(i=>i.id===input.incident)?.actions.find(a=>a.id===input.action);
       if(!actor.agent&&action?.completionPolicy!=='evidence')fail('Human review requires a current human session',403);
@@ -460,7 +462,16 @@ export function command(state:State,actor:Member,input:any,at=new Date().toISOSt
     if(prior.marker){(changed.sourceRecoveryHistory??=[]).push({...prior.marker,alerts:prior.alerts});delete changed.sourceRecovery;}
     refreshIncidentRecovery(state,changed,at,undefined,actor);
   }
-  if(result&&'timeline' in result&&(!isResponseChange(input.type)||result.revision!==responseRevision)) {afterDeadlineCommand(state,result as Incident,actor,input,at,context);finishManualRecords(result as Incident,actor,at);enqueueEvents(state,result as Incident,input,actor);refreshIncidentRecovery(state,result as Incident,at,undefined,actor);}
+  // Checklist decisions only record progress. They never run response steps.
+  if (result && 'timeline' in result && input.type !== 'template-check' && input.type !== 'checklist-delegate' &&
+    (!isResponseChange(input.type) || result.revision !== responseRevision)) {
+    const incident = result as Incident;
+    if (incident.state === 'resolved') delete incident.checklistDelegation;
+    afterDeadlineCommand(state,incident,actor,input,at,context);
+    finishManualRecords(incident,actor,at);
+    enqueueEvents(state,incident,input,actor);
+    refreshIncidentRecovery(state,incident,at,undefined,actor);
+  }
   if(actor.agent){
     const attribution=JSON.parse(JSON.stringify(actor.agent)) as AgentAttribution;
     for(const incident of state.incidents)for(const entry of incident.timeline)if(!priorEntries!.has(entry.id))entry.metadata={...entry.metadata,agent:attribution};
@@ -476,7 +487,7 @@ function applyCommand(
 ) {
   authority(state, actor, ["service", "service-dependencies", "policy", "member"].includes(input.type));
   if (input.type === 'service-template') return publishIncidentTemplate(state,actor,input,at);
-  if (input.type === 'template-check') return checklistCommand(state,actor,input,at);
+  if (input.type === 'template-check' || input.type === 'checklist-delegate') return checklistCommand(state,actor,input,at);
   const related=relationCommand(state,actor,input,at);if(related)return related;
   if (input.type === "service-dependencies") {
     if (input.workspaceRevision !== state.revision) fail("Workspace changed. Reload dependencies before saving.", 409);
@@ -761,7 +772,8 @@ export function validateArchive(value: any): State {
       fail("Invalid archive timestamp");
   };
   const entry = (e: any) => {
-    object(e, ["id", "at", "actor", "kind", "text"], ["operationId", "lifecycle", "review", "metadata", "actionId"]);
+    object(e, ["id", "at", "actor", "kind", "text"], ["operationId", "lifecycle", "review", "metadata", "actionId", "checklistAgent"]);
+    if ((e.kind === "checklist-delegate") !== (e.checklistAgent !== undefined)) fail("Unexpected checklist designation");
     validateLifecycleEntry(e);
     if(e.actionId!==undefined){
       if(e.kind!=='complete')fail('Unexpected follow-up reference');
@@ -1010,7 +1022,7 @@ export function validateArchive(value: any): State {
       "actions",
       "recovery",
       "review",
-    ], ["assignee", "urgency", "priority", "scribe", "communications", "rootCause", "impact", "reviewAcceptance", "automaticDeclaration", "sourceRecovery", "sourceRecoveryHistory", "template", "mergedInto", "mergedSources", "splitFrom", "manualPage", "responderRequests", "responders", "deadlines"]);
+    ], ["assignee", "urgency", "priority", "scribe", "communications", "rootCause", "impact", "reviewAcceptance", "automaticDeclaration", "sourceRecovery", "sourceRecoveryHistory", "template", "checklistDelegation", "mergedInto", "mergedSources", "splitFrom", "manualPage", "responderRequests", "responders", "deadlines"]);
     validateIncidentControls(i, value.members);
     text(i.title, "incident", 300);
     if (

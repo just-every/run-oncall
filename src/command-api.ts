@@ -30,6 +30,18 @@ export function installCommand(api: ReturnType<typeof createApi>) {
       const result=command(state,actor,input,new Date(Date.now()).toISOString(),snapshot?responseContext(snapshot,Date.now()):undefined);
       if(['declare','manual-page'].includes(input.type)&&result&&typeof result==='object'&&'id' in result)setAuditSubject(c.env.DB,'entity',String(result.id));
       const guard=sessionGuard(c);
+      if (input.type === 'checklist-delegate' && input.agent !== null) {
+        // Business identity is bound on admission. A local account can also
+        // be selected before first use, subject to its native service grant.
+        const local = input.agent.startsWith('oncall-client:');
+        const eligible = local
+          ? 'EXISTS(SELECT 1 FROM oc_api_credentials WHERE client=?) AND NOT EXISTS(SELECT 1 FROM agent_door_agents WHERE id=? AND revoked=1)'
+          : 'EXISTS(SELECT 1 FROM agent_door_agents WHERE sponsor=? AND id=? AND revoked=0)';
+        const values = [local ? input.agent.slice('oncall-client:'.length) : actor.id, input.agent];
+        if (!await c.env.DB.prepare('SELECT 1 WHERE '+eligible).bind(...values).first()) fail('Choose an available agent you sponsor', 403);
+        guard.sql += ' AND ('+eligible+')';
+        guard.values.push(...values);
+      }
       if(result && ('changed' in result && result.changed === false || isResponseChange(input.type) && 'timeline' in result && result.revision === input.revision)){
         // A read fence preserves current authority and the compared snapshot without a write.
         const current=await c.env.DB.prepare(`SELECT revision,${guard.sql} AS activeSession,(SELECT json_extract(data,'$.role') FROM oc_members WHERE id=? AND json_extract(data,'$.active')=1) AS role FROM workspace_control WHERE id=1`)

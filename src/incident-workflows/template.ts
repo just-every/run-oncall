@@ -1,3 +1,5 @@
+import { sameValue } from './relations.ts';
+import { incidentWithinServices } from './scope.ts';
 import { fail, text, type Entry, type Incident, type Member, type Service, type State } from '../family/response-operations/domain.ts';
 import type { IncidentTemplate, TemplateCheck, TemplateSnapshot } from './types-template.ts';
 
@@ -72,7 +74,6 @@ export function publishIncidentTemplate(state: State, actor: Member, command: un
   const history = service.incidentTemplates;
   const previous = history?.at(-1);
   if (v.baseVersion !== (previous?.version ?? 0)) fail('Incident template changed; reload before publishing', 409);
-  if ((history?.length ?? 0) >= 100) fail('Incident template version capacity reached', 429);
   const template = validateIncidentTemplate({version: (previous?.version ?? 0) + 1, by: actor.id, at,
     reason: v.reason, severityWording: v.severityWording, impactPrompt: v.impactPrompt,
     incidentTypes: v.incidentTypes, checklist: v.checklist});
@@ -103,38 +104,82 @@ export const templateCheckText = (template: TemplateSnapshot, item: {id: string;
   `Template v${template.version} checklist ${item.id}: ${done ? 'completed' : 'reopened'} — ${item.text}`;
 const checkAuditText = (incident: Incident, description: string) => `Incident ${incident.id}: ${description}`;
 
-export function checklistCommand(state: State, actor: Member, command: unknown, at: string): Incident {
-  const current = human(state, actor);
-  const v = fields(command, ['type', 'incident', 'revision', 'item', 'done']);
-  if (v.type !== 'template-check') fail('Unknown checklist command');
+const delegateText = (agent: string | null) => agent === null
+  ? 'Withdrew response checklist delegation' : 'Delegated response checklist updates';
+
+function recordChange(state: State, incident: Incident, entry: Entry): Incident {
+  incident.revision++;
+  incident.timeline.push(entry);
+  state.audit.push({...entry, text: checkAuditText(incident, entry.text)});
+  return incident;
+}
+
+/** Used before an approval is offered and again on the current write snapshot. */
+export function checklistTarget(state: State, actor: Member, command: unknown) {
+  const delegate = (command as {type?: string})?.type === 'checklist-delegate';
+  const v = fields(command, ['type', 'incident', 'revision', ...(delegate ? ['agent'] : ['item', 'done'])]);
+  if (!delegate && v.type !== 'template-check') fail('Unknown checklist command');
   const incident = state.incidents.find(row => row.id === v.incident);
   if (!incident) fail('Unknown incident', 404);
   if (incident.mergedInto) fail('Merged incident is an alias; open the canonical incident', 409);
   integer(v.revision, 0);
   if (v.revision !== incident.revision) fail('Incident changed. Reload before applying your edit.', 409);
-  if (incident.commander !== current.id) fail('Only the current incident commander may change its response checklist', 403);
+  const decision = actor.machine ? incident.timeline.find(entry => entry.id === incident.checklistDelegation) : undefined;
+  if (actor.machine) {
+    if (delegate || !actor.agent || actor.agent.sponsor !== incident.commander ||
+      decision?.kind !== 'checklist-delegate' || decision.actor !== incident.commander ||
+      decision.checklistAgent !== actor.agent.agent.id) fail('Only the commander’s designated agent may update this checklist', 403);
+  } else if (incident.commander !== human(state, actor).id) fail('Only the current incident commander may change its response checklist', 403);
   if (incident.state === 'resolved') fail('Incident is already resolved', 409);
   const snapshot = incident.template;
-  if (!snapshot) fail('Incident has no frozen template', 409);
+  if (!snapshot?.checklist.length) fail('Incident has no frozen checklist', 409);
+  if (delegate) {
+    const agent = v.agent === null ? null : bounded(v.agent, 'Agent ID', 200);
+    if (agent?.startsWith('oncall-client:')) {
+      const client = state.apiClients?.find(row => 'oncall-client:' + row.id === agent);
+      if (!client?.active || client.owner !== actor.id || actor.role !== 'admin' ||
+        !client.permissions.includes('incidents:write') || !incidentWithinServices(state, incident, client.services))
+        fail('Choose a sponsored client with access to this incident', 403);
+    }
+    return {incident, agent};
+  }
   const item = snapshot.checklist.find(row => row.id === v.item);
   if (!item) fail('Unknown response checklist item');
   if (typeof v.done !== 'boolean') fail('Checklist completion must be boolean');
-  if (item.history.length >= 100) fail('Checklist item history capacity reached', 429);
+  return {incident, snapshot, item, decision, done: v.done};
+}
+
+export function checklistCommand(state: State, actor: Member, command: unknown, at: string): Incident {
+  const target = checklistTarget(state, actor, command);
+  const {incident} = target;
   date(at);
+  const id = crypto.randomUUID();
+  if (target.agent !== undefined) {
+    if (Date.parse(at) < Date.parse(incident.createdAt)) fail('Delegation predates the incident');
+    if (target.agent === null) delete incident.checklistDelegation;
+    else incident.checklistDelegation = id;
+    return recordChange(state, incident, {id, at, actor: actor.id, kind: 'checklist-delegate',
+      checklistAgent: target.agent, text: delegateText(target.agent)});
+  }
+  const {snapshot, item, done, decision} = target;
+  if (decision && Date.parse(at) < Date.parse(decision.at)) fail('Checklist change predates delegation');
   if (Date.parse(at) < Math.max(Date.parse(incident.createdAt), Date.parse(item.history.at(-1)?.at ?? incident.createdAt))) fail('Checklist change precedes its history');
-  const check: TemplateCheck = {id: crypto.randomUUID(), by: current.id, at, done: v.done};
-  const description = templateCheckText(snapshot, item, check.done);
+  const check: TemplateCheck = {id, by: actor.id, at, done,
+    ...(decision ? {sponsor: decision.actor, delegation: decision.id} : {})};
   item.history.push(check);
-  item.done = check.done;
-  incident.revision++;
-  incident.timeline.push({id: check.id, at, actor: current.id, kind: 'template-check', text: description});
-  state.audit.push({id: check.id, at, actor: current.id, kind: 'template-check', text: checkAuditText(incident, description)});
-  return incident;
+  item.done = done;
+  return recordChange(state, incident, {id, at, actor: actor.id, kind: 'template-check', text: templateCheckText(snapshot, item, done)});
+}
+
+// The timeline preserves every choice. Only a fresh human choice can enable edits after restore.
+export function holdChecklistDelegations(state: State) {
+  for (const incident of state.incidents) delete incident.checklistDelegation;
 }
 
 export function validateIncidentTemplateHistory(service: Service, members?: Member[]): void {
   if (service.incidentTemplates === undefined) return;
-  const history = list(service.incidentTemplates, 100);
+  const history = service.incidentTemplates;
+  if (!Array.isArray(history)) fail('Invalid incident template history');
   if (!history.length) fail('Empty incident template history');
   let previousAt = -Infinity;
   history.forEach((row, index) => {
@@ -156,7 +201,7 @@ function frozenDefinition(snapshot: TemplateSnapshot): IncidentTemplate {
 }
 
 /** A split inherits the exact checklist prefix held when its source recorded that split. */
-function validateSplitChecklist(state: State, incident: Incident): void {
+function validateSplitChecklist(state: State, incident: Incident, inheritedIds: Set<string>): void {
   const split = incident.splitFrom;
   if (!split) return;
   const parent = state.incidents.find(row => row.id === split.incident);
@@ -169,31 +214,19 @@ function validateSplitChecklist(state: State, incident: Incident): void {
   const splitIndex = parent.timeline.findIndex(entry => entry.kind === 'split' && entry.at === split.at &&
     entry.actor === split.by && entry.text === description);
   if (splitIndex < 0) fail('Missing checklist split timeline provenance');
+  const positions = new Map(parent.timeline.map((entry, index) => [entry.id, index]));
   for (let index = 0; index < original.checklist.length; index++) {
     const beforeSplit = original.checklist[index].history.filter(check => {
-      const ownIndex = parent.timeline.findIndex(entry => entry.id === check.id);
+      const ownIndex = positions.get(check.id) ?? -1;
       return ownIndex < 0 || ownIndex < splitIndex;
     });
     const inherited = snapshot.checklist[index].history.slice(0, beforeSplit.length);
-    if (inherited.length !== beforeSplit.length || inherited.some((check, i) => {
-      const source = beforeSplit[i];
-      return check.id !== source.id || check.by !== source.by || check.at !== source.at || check.done !== source.done;
-    })) fail('Split checklist changed its inherited history');
+    if (!sameValue(inherited, beforeSplit)) fail('Split checklist changed its inherited history');
+    for (const check of inherited) {
+      if (Date.parse(check.at) > Date.parse(split.at)) fail('Checklist change follows its split');
+      inheritedIds.add(check.id);
+    }
   }
-}
-
-function checklistOrigin(state: State, incident: Incident, check: TemplateCheck): Incident {
-  const visited = new Set<string>();
-  let current = incident;
-  while (!current.timeline.some(entry => entry.id === check.id)) {
-    if (visited.has(current.id)) fail('Checklist split provenance cycle');
-    visited.add(current.id);
-    const split = current.splitFrom;
-    const parent = split && state.incidents.find(row => row.id === split.incident);
-    if (!split || !parent || Date.parse(check.at) > Date.parse(split.at)) fail('Missing checklist source timeline');
-    current = parent;
-  }
-  return current;
 }
 
 export function validateIncidentTemplateSnapshot(incident: Incident, services: Service[], members?: Member[]): void {
@@ -217,14 +250,20 @@ export function validateIncidentTemplateSnapshot(incident: Incident, services: S
   const ids = new Set<string>();
   for (const item of snapshot.checklist) {
     if (typeof item.done !== 'boolean') fail('Invalid checklist completion');
-    const history = list(item.history, 100);
+    const history = item.history;
+    if (!Array.isArray(history)) fail('Invalid checklist history');
     let previousAt = -Infinity;
     for (const row of history) {
-      const check = fields(row, ['id', 'by', 'at', 'done']);
+      const delegated = row?.delegation !== undefined;
+      const check = fields(row, ['id', 'by', 'at', 'done', ...(delegated ? ['delegation', 'sponsor'] : [])]);
+      if (delegated) {
+        bounded(check.delegation, 'Checklist delegation', 100);
+        bounded(check.sponsor, 'Checklist sponsor', 100);
+      }
       const id = bounded(check.id, 'Checklist history ID', 100);
-      const by = bounded(check.by, 'Checklist actor', 100), at = date(check.at);
+      const by = bounded(check.by, 'Checklist actor', delegated ? 200 : 100), at = date(check.at);
       if (ids.has(id) || typeof check.done !== 'boolean' || Date.parse(at) < previousAt || Date.parse(at) < Date.parse(definition.at) ||
-        members && !members.some(member => member.id === by)) fail('Invalid checklist history attribution');
+        members && !members.some(member => member.id === (delegated ? check.sponsor : by))) fail('Invalid checklist history attribution');
       ids.add(id);
       previousAt = Date.parse(at);
     }
@@ -234,28 +273,77 @@ export function validateIncidentTemplateSnapshot(incident: Incident, services: S
 
 /** Whole-state validation adds permanent audit and exact timeline provenance to the shape validators. */
 export function validateIncidentTemplateArchive(state: State): void {
+  const audit = new Map(state.audit.filter(entry => entry.kind === 'checklist-delegate' || entry.kind === 'template-check')
+    .map(entry => [entry.id, entry]));
+  const publications = new Set(state.audit.filter(entry => entry.kind === 'service-template' && !entry.metadata)
+    .map(entry => JSON.stringify([entry.actor, entry.at, entry.text])));
   for (const service of state.services) {
     validateIncidentTemplateHistory(service, state.members);
     for (const template of service.incidentTemplates ?? []) {
-      if (!state.audit.some(entry => entry.kind === 'service-template' && entry.actor === template.by &&
-        entry.at === template.at && entry.text === incidentTemplateAuditText(service, template))) fail('Missing permanent incident template publication audit');
+      if (!publications.has(JSON.stringify([template.by, template.at, incidentTemplateAuditText(service, template)])))
+        fail('Missing permanent incident template publication audit');
     }
   }
   for (const incident of state.incidents) validateIncidentTemplateSnapshot(incident, state.services, state.members);
   for (const incident of state.incidents) {
-    validateSplitChecklist(state, incident);
-    const expected = new Set<string>();
-    for (const item of incident.template?.checklist ?? []) for (const check of item.history) {
-      expected.add(check.id);
-      const description = templateCheckText(incident.template!, item, check.done);
-      const origin = checklistOrigin(state, incident, check);
-      const matches = (entry: Entry) => entry.id === check.id && entry.at === check.at && entry.actor === check.by &&
-        entry.kind === 'template-check' && entry.text === description && entry.lifecycle === undefined &&
-        entry.review === undefined && entry.operationId === undefined && entry.metadata === undefined;
-      if (Date.parse(check.at) < Date.parse(origin.createdAt) || origin.timeline.filter(matches).length !== 1 ||
-        !state.audit.some(entry => matches({...entry, text: description}) &&
-          entry.text === checkAuditText(origin, description))) fail('Missing checklist timeline or permanent audit attribution');
+    const inherited = new Set<string>();
+    validateSplitChecklist(state, incident, inherited);
+    const changes = new Map<string, {check: TemplateCheck; text: string; previous?: string}>();
+    for (const item of incident.template?.checklist ?? []) {
+      let previous;
+      for (const check of item.history) {
+        // Inherited changes are verified on their source, without inheriting its authority.
+        if (inherited.has(check.id)) continue;
+        changes.set(check.id, {check, text: templateCheckText(incident.template!, item, check.done), previous});
+        previous = check.id;
+      }
     }
-    if (incident.timeline.some(entry => entry.kind === 'template-check' && !expected.has(entry.id))) fail('Unlinked incident checklist timeline entry');
+    let decision: Entry | undefined;
+    for (const entry of incident.timeline) {
+      if (entry.kind === 'assign-role' && entry.text.startsWith('commander: ')) decision = undefined;
+      if (entry.kind !== 'checklist-delegate' && entry.kind !== 'template-check') continue;
+      if (entry.lifecycle || entry.review || entry.operationId || entry.actionId ||
+        Date.parse(entry.at) < Date.parse(incident.createdAt) ||
+        !sameValue(audit.get(entry.id), {...entry, text: checkAuditText(incident, entry.text)}))
+        fail('Missing checklist timeline or permanent audit attribution');
+      audit.delete(entry.id);
+      if (entry.kind === 'checklist-delegate') {
+        const agent = entry.checklistAgent === null ? null : bounded(entry.checklistAgent, 'Agent ID', 200);
+        if (!incident.template?.checklist.length || entry.metadata || entry.text !== delegateText(agent) ||
+          !state.members.some(member => member.id === entry.actor)) fail('Invalid checklist delegation');
+        if (agent?.startsWith('oncall-client:') &&
+          !state.apiClients?.some(client => 'oncall-client:' + client.id === agent && client.owner === entry.actor))
+          fail('Invalid checklist client sponsor');
+        decision = agent ? entry : undefined;
+        continue;
+      }
+      const change = changes.get(entry.id);
+      if (!change || change.previous && changes.has(change.previous) || change.text !== entry.text ||
+        change.check.at !== entry.at || change.check.by !== entry.actor) fail('Invalid checklist timeline order or attribution');
+      changes.delete(entry.id);
+      validateChecklistActor(state, entry, change.check, decision);
+    }
+    if (changes.size) fail('Missing checklist source timeline');
+    if (incident.checklistDelegation !== undefined && (incident.mergedInto || incident.state === 'resolved' || !decision || decision.id !== incident.checklistDelegation ||
+      decision.actor !== incident.commander)) fail('Invalid current checklist delegation');
   }
+  if (audit.size) fail('Unlinked checklist audit entry');
+}
+
+function validateChecklistActor(state: State, entry: Entry, check: TemplateCheck, decision?: Entry) {
+  if (!check.delegation) {
+    if (entry.metadata) fail('Unexpected agent on human checklist change');
+    return;
+  }
+  const agent = entry.metadata?.agent;
+  if (!agent || Object.keys(entry.metadata!).length !== 1 || decision?.id !== check.delegation ||
+    decision.actor !== check.sponsor || agent.sponsor !== check.sponsor || decision.checklistAgent !== agent.agent.id ||
+    Date.parse(decision.at) > Date.parse(check.at) || agent.label !== agent.agent.name + ' for ' + agent.for.name)
+    fail('Invalid delegated checklist attribution');
+  if (agent.client) {
+    const client = state.apiClients?.find(row => row.id === agent.client);
+    if (!client || agent.agent.id !== 'oncall-client:' + client.id || !agent.clientRevision || agent.clientRevision > client.revision)
+      fail('Invalid checklist client revision');
+  } else if (agent.agent.id.startsWith('oncall-client:') || agent.clientRevision !== undefined)
+    fail('Unexpected checklist client identity');
 }

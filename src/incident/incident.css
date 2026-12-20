@@ -46,8 +46,10 @@
 .incident-step-confirm { margin-top: 12px; }
 .incident-runbook { background: var(--oc-paper); border: 1px solid var(--oc-line); border-radius: 12px; padding: 16px; }
 .incident-runbook ul { list-style: none; margin: 0; padding: 0; }
-.incident-runbook label { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
-.incident-runbook input { width: 18px; height: 18px; flex: none; accent-color: var(--oc-ink); }
+.checklist-access { border-top: 1px solid var(--oc-line); padding-top: 12px; overflow-wrap: anywhere; }
+.checklist-access summary { cursor: pointer; padding-block: 10px; }
+.incident-runbook li label { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.incident-runbook li input { width: 18px; height: 18px; flex: none; accent-color: var(--oc-ink); }
 .incident-timeline { padding: 16px; }
 .incident-timeline .event-symbol { border-color: var(--oc-muted); }
 .incident-timeline .event:first-child .event-symbol { border-color: var(--oc-accent-line); }

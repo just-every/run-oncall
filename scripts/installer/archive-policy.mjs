@@ -6,6 +6,7 @@ import {holdDeadlines} from '../../src/incident-deadlines/model.ts';
 import {holdManualRecords} from '../../src/manual-pages/archive.ts'
 import {holdBusinessStatus,refreshBusinessStatus} from '../../src/business-status/model.ts'
 import {validateNativePrefixes} from './native-prefix-archive.mjs'
+import {holdChecklistDelegations} from '../../src/incident-workflows/template.ts'
 import {holdAutomation,validateAutomation} from '../../src/automation/model.ts'
 import {interruptStagedImports,auditStagedRestore} from './audit-archive.mjs'
 import {pauseIntakeSources} from '../../src/intake/model.ts'
@@ -42,7 +43,6 @@ export default {
   if(tables.oc_schedule_records)for(const row of coordination.scheduleRecords??[])await db.prepare('UPDATE "'+tables.oc_schedule_records.replaceAll('"','""')+'" SET data=? WHERE id=?').bind(JSON.stringify(row),row.id).run()
   holdBusinessStatus(coordination)
   holdManualRecords(coordination);holdDeadlines(coordination)
-  if(tables.oc_incidents)for(const row of coordination.incidents)await db.prepare('UPDATE "'+tables.oc_incidents.replaceAll('"','""')+'" SET data=? WHERE id=?').bind(JSON.stringify(row),row.id).run()
   refreshBusinessStatus(coordination)
   if(tables.oc_business_services)for(const row of coordination.businessServices??[])await db.prepare('UPDATE "'+tables.oc_business_services.replaceAll('"','""')+'" SET data=? WHERE id=?').bind(JSON.stringify(row),row.id).run()
   if(tables.oc_members)for(const row of coordination.members.filter(m=>m.role==='stakeholder'))await db.prepare('UPDATE "'+tables.oc_members.replaceAll('"','""')+'" SET data=? WHERE id=?').bind(JSON.stringify(row),row.id).run()
@@ -57,6 +57,8 @@ export default {
   const archive={schemaVersion:1,mode:'synthetic-only'}
   for(const key of ['schedules','policies','jobs','receipts','callbacks'])archive[key]=(await read('paging_'+key)).map(row=>JSON.parse(row.data))
   validateRecoveryCheckpoint({schemaVersion:1,kind:'oncall-recovery-checkpoint',capturedAt:new Date().toISOString(),workspaceRevision:coordination.revision,pagingRevision:paging?.revision??0,coordination,paging:archive})
+  holdChecklistDelegations(coordination)
+  if(tables.oc_incidents)for(const row of coordination.incidents)await db.prepare('UPDATE "'+tables.oc_incidents.replaceAll('"','""')+'" SET data=? WHERE id=?').bind(JSON.stringify(row),row.id).run()
   if(await hasErasedChange(coordination)||await hasErasedSubject(coordination))throw Error('SUBJECT_ERASURE_FENCE')
   const rows=await read('paging_jobs')
   for(const row of rows) {

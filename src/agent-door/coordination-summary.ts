@@ -17,6 +17,11 @@ export function coordinationSummary(operation: string, args: Record<string, unkn
     if (args.policy) lines.push(`Use ${state.services.find(row => row.id === args.policy)?.name ?? 'the selected escalation policy'}.`);
     lines.push('Record coordination only; paging remains OFF.');
   } else if (args.change === 'transition') lines.push(`Mark the incident ${incidentStateLabel(String(args.state))}.`);
+  else if (args.change === 'template-check') {
+    const item = incident?.template?.checklist.find(row => row.id === args.item);
+    lines.push(`${args.done === true || args.done === 'true' ? 'Complete' : 'Reopen'} response checklist item “${item?.text ?? args.item}”.`,
+      'Records progress only. No response step runs.');
+  }
   else if (args.change === 'reassign' || args.change === 'assign-role') {
     const role = ({commander: 'lead', communications: 'communications lead', scribe: 'scribe', assignee: 'assignee'} as Record<string, string>)[String(args.role ?? 'assignee')];
     lines.push(args.member === null ? `Leave the ${role} unassigned.` : `Make ${person(args.member)} the ${role}.`);
@@ -46,14 +51,14 @@ export async function presentCoordinationSummary(db: D1Database, tool: string, s
   const operation = tool.replace(/^oncall\./, '');
   if (!['incidents.declare', 'incidents.update', 'incidents.acknowledge', 'incidents.resolve', 'notes.add', 'reviews.update', 'actions.create', 'actions.submit'].includes(operation) || !('items' in summary)) return;
   const args: Record<string, unknown> = {};
-  const keys = new Set(['state','summary','text','reason','description','evidence','service','title','severity','urgency','priority','users','policy','member','role','minutes','owner','due','completionPolicy','action','rootCause','impact','accept','materialRevision','materialWorkspaceRevision']);
+  const keys = new Set(['item','done','state','summary','text','reason','description','evidence','service','title','severity','urgency','priority','users','policy','member','role','minutes','owner','due','completionPolicy','action','rootCause','impact','accept','materialRevision','materialWorkspaceRevision']);
   for (const item of summary.items ?? []) {
     const at = item.indexOf(': '), key = item.slice(0, at), value = item.slice(at + 2);
     if (at < 0 || !keys.has(key)) continue;
     if (key === 'users') { try { args[key] = JSON.parse(value); } catch { /* old details stay available */ } }
     else args[key] = key === 'member' && value === 'null' ? null : value;
   }
-  if (operation === 'incidents.update') args.change = args.title ? 'manual-page' : args.state ? 'transition' : args.role ? 'assign-role' : args.member !== undefined ? 'reassign' : args.minutes ? 'snooze' : summary.items?.includes('Cancel pending re-trigger deadlines; paging OFF') ? 'cancel-deadline' : 'expire-deadline';
+  if (operation === 'incidents.update') args.change = args.item ? 'template-check' : args.title ? 'manual-page' : args.state ? 'transition' : args.role ? 'assign-role' : args.member !== undefined ? 'reassign' : args.minutes ? 'snooze' : summary.items?.includes('Cancel pending re-trigger deadlines; paging OFF') ? 'cancel-deadline' : 'expire-deadline';
   const [members, services, target] = await Promise.all([
     db.prepare("SELECT data FROM oc_members").all<{data: string}>(),
     db.prepare("SELECT data FROM oc_services").all<{data: string}>(),

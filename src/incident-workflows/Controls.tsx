@@ -7,7 +7,7 @@ import { Field, Form } from '../forms';
 import type { Incident, Member, State } from '../family/response-operations/domain';
 import { incidentAssignee } from '../family/response-operations/incident-controls';
 import {completionLabel, followupActor} from '../reviews/display';
-import {timelineText} from '../incident/types';
+import {checklistActor, timelineText} from '../incident/types';
 import './workflows.css';
 
 type Props = { state: State; incident: Incident; member: Member; send: (command: any) => Promise<any>; view?: 'merge' | 'split' | 'context' };
@@ -70,12 +70,12 @@ export function IncidentWorkflows({ state, incident, member, send, view }: Props
               void save({ type: 'template-check', incident: incident.id, revision: incident.revision, item: item.id, done })
                 .finally(() => setPendingCheck(null));
             }} />
-            <span>{item.text}{item.history.length > 0 && <small>Last changed by {name(item.history.at(-1)!.by)} · {time(item.history.at(-1)!.at)}</small>}</span>
+            <span>{item.text}{item.history.length > 0 && <small>Last changed by {checklistActor(state, item.history.at(-1)!)} · {time(item.history.at(-1)!.at)}</small>}</span>
           </label>
         </li>)}
       </ul>}
       {pendingCheck && <p role="status">Saving checklist change…</p>}
-      {incident.template.checklist.length > 0 && incident.commander !== member.id && <p className="workflow-help">The current commander updates this checklist.</p>}
+      {incident.template.checklist.length > 0 && incident.commander !== member.id && <p className="workflow-help">The current commander or their designated agent can update this checklist.</p>}
       <p className="workflow-help">Copied at declaration from {service(incident.template.service)}. Later template versions apply to new incidents.</p>
     </section>}
     {editable && !outcome && (!view || view === 'merge' || view === 'split') && <>
@@ -148,7 +148,7 @@ export function IncidentWorkflows({ state, incident, member, send, view }: Props
         {source.runbook.length ? <ul className="workflow-history">{source.runbook.map((item, index) => <li key={index}>{item.done ? 'Done' : 'Open'} · {item.text}</li>)}</ul> : <p>No source runbook steps.</p>}
         {source.template && <><h4>Source template · version {source.template.version}</h4><p>{source.template.incidentType ?? 'No incident type selected'} · {source.template.impactPrompt}</p>
           <ul className="workflow-history">{source.template.checklist.map(item => <li key={item.id}>{item.done ? 'Done' : 'Open'} · {item.text}
-            {item.history.map(change => <small key={change.id}>{change.done ? 'Completed' : 'Reopened'} by {name(change.by)} · {time(change.at)}</small>)}
+            {item.history.map(change => <small key={change.id}>{change.done ? 'Completed' : 'Reopened'} by {checklistActor(state, change)} · {time(change.at)}</small>)}
           </li>)}</ul></>}
         <h4>Source follow-ups</h4>
         {source.actions.length ? <ul className="workflow-history">{source.actions.map(action => <li key={action.id}>{action.done ? 'Done' : 'Open'} · {action.title}

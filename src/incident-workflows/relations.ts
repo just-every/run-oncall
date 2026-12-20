@@ -10,7 +10,7 @@ const mergeText = (source: Incident, target: Incident, reason: string) =>
   `Merged incident ${source.id} (${source.title}) into ${target.id} (${target.title}): ${reason}`;
 const splitText = (source: Incident, child: Incident, alerts: string[], reason: string) =>
   `Split ${alerts.length} alert(s) from incident ${source.id} into ${child.id}: ${reason}`;
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
   const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
@@ -89,6 +89,7 @@ export function relationCommand(state: State, actor: Member, input: any, at: str
     incident.timeline.push(...targetEntries);
     incident.revision++;
     sources.forEach((source, index) => {
+      delete source.checklistDelegation;
       source.mergedInto = { target: incident.id, by: actor.id, at, reason };
       source.timeline.push(sourceEntries[index]);
       source.revision++;

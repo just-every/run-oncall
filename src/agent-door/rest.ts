@@ -69,6 +69,7 @@ export function restMutation(family: string, input: Args, keyHash: string): { na
   }
   if (family !== 'incidents') fail('Unknown API family', 404)
   const common = select(input, ['incident', 'revision'])
+  if (input.type === 'template-check') return { name: 'oncall.incidents.update', args: { ...common, change: input.type, item: input.item, done: input.done } }
   if (input.type === 'note') return { name: 'oncall.notes.add', args: { ...common, text: input.text } }
   if (input.type === 'review') {
     if (!Number.isSafeInteger(input.materialWorkspaceRevision) || Number(input.materialWorkspaceRevision) < 0)

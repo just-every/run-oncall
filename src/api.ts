@@ -26,6 +26,7 @@ import { requireErasureFence, erasureFenceCondition, fenceValues } from './erasu
 import {hydrateNativePrefixes,requireNativePrefixValues} from './native-prefix-store';
 import {installAllowances} from './intake-rate/management';
 import { installVersionedApi, installAutomationManagement } from './automation/api'
+import { holdChecklistDelegations } from './incident-workflows/template'
 import { holdAutomation } from './automation/model'
 import { emailErasureFence } from './email/fence'
 import { installEmailManagement } from './email/api'
@@ -474,6 +475,7 @@ async function replaceWorkspace(c: any, input: any, value: State, old: State,
   holdDeadlines(value);
   refreshBusinessStatus(value);
   holdAutomation(value);
+  holdChecklistDelegations(value);
   holdRuleWorkflows(value);
   pauseChangeSources(value);
   pauseIntakeSources(value);

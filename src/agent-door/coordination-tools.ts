@@ -1,4 +1,5 @@
 import type { Bindings } from '../auth.server'
+import { checklistTarget } from '../incident-workflows/template'
 import { command, fail, type Incident } from '../family/response-operations/domain'
 import { defineTool, ToolRefusal, type JsonSchema, type ToolContext, type ToolDefinition } from '../modules/agent-door/index.ts'
 import { nativeAccess, nativeActor, nativeAudit, nativeCall, persistNative } from './native'
@@ -18,6 +19,7 @@ const revision: JsonSchema = { type: 'integer', minimum: 0 }
 const member: JsonSchema = { type: ['string', 'null'], maxLength: 100 }
 type Args = Record<string, unknown>
 const updateFields:Record<string,string[]>={
+  'template-check':['incident','revision','item','done'],
   reassign:['incident','revision','member','reason'],
   'assign-role':['incident','revision','role','member','reason'],
   transition:['incident','revision','state','summary','evidence'],
@@ -35,8 +37,8 @@ const operations: Operation[] = [
   { name: 'incidents.declare', title: 'Declare an incident', description: 'Declare native coordination with a copied runbook. Paging remains off. Revision is the current workspace revision.', scope: 'incidents:write', clauses: ['OC-004', 'OC-050', 'OC-056'],
     properties: { service: string(100), revision, title: string(300), summary: string(), severity: { enum: ['critical', 'warning', 'info'] }, alerts: { type: 'array', items: string(100), maxItems: 200, uniqueItems: true } }, required: ['service', 'title', 'summary', 'severity'],
     input: a => ({ type: 'declare', service: a.service, title: a.title, summary: a.summary, severity: a.severity, alerts: a.alerts ?? [] }) },
-  { name: 'incidents.update', title: 'Update an incident', description: 'Reassign responsibility, change a coordination role, record mitigation or recovery, record a manual page, snooze, cancel pending deadlines, or explicitly expire a due deadline at the current revision. Paging remains OFF.', scope: 'incidents:write', clauses: ['OC-004', 'OC-027', 'OC-050', 'OC-058'],
-    properties: { incident: string(100), revision, change: { enum: ['reassign', 'assign-role', 'transition', 'manual-page', 'snooze', 'cancel-deadline', 'expire-deadline'] }, service: string(100),title:string(300),severity:{enum:['critical','warning','info']},urgency:{enum:['high','low']},priority:{enum:['P1','P2','P3','P4','P5']},policy:string(100),users:{type:'array',items:string(100),maxItems:100},description:string(3000),incidentType:string(100),operationId:string(100),deadline:string(100),minutes:{type:'integer',minimum:1},state: { enum: ['mitigating', 'recovered'] }, summary: string(), evidence: string(2000), member, role: { enum: ['commander', 'scribe', 'communications', 'assignee'] }, reason: string() }, required: ['change'],
+  { name: 'incidents.update', title: 'Update an incident', description: 'Complete or reopen a frozen response checklist item (template-check, item ID and boolean done) only when designated by your sponsoring commander. Record progress only. Reassign responsibility, change a coordination role, record mitigation or recovery, record a manual page, snooze, cancel pending deadlines, or explicitly expire a due deadline at the current revision. Paging remains OFF.', scope: 'incidents:write', clauses: ['OC-004', 'OC-027', 'OC-050', 'OC-058'],
+    properties: { incident: string(100), revision, item: string(100), done: { type: 'boolean' }, change: { enum: ['template-check', 'reassign', 'assign-role', 'transition', 'manual-page', 'snooze', 'cancel-deadline', 'expire-deadline'] }, service: string(100),title:string(300),severity:{enum:['critical','warning','info']},urgency:{enum:['high','low']},priority:{enum:['P1','P2','P3','P4','P5']},policy:string(100),users:{type:'array',items:string(100),maxItems:100},description:string(3000),incidentType:string(100),operationId:string(100),deadline:string(100),minutes:{type:'integer',minimum:1},state: { enum: ['mitigating', 'recovered'] }, summary: string(), evidence: string(2000), member, role: { enum: ['commander', 'scribe', 'communications', 'assignee'] }, reason: string() }, required: ['change'],
     input: a => ({...Object.fromEntries((updateFields[String(a.change)]??[]).filter(key=>a[key]!==undefined).map(key=>[key,a[key]])),type:a.change}) },
   { name: 'incidents.acknowledge', title: 'Acknowledge for a named responder', description: 'Record the agent acknowledgment naming an active human responder. This is attributed to the agent, not a human attestation.', scope: 'incidents:write', clauses: ['OC-004', 'OC-053'],
     properties: { incident: string(100), revision, member: string(100), summary: string() }, required: ['incident', 'revision', 'member', 'summary'],
@@ -77,7 +79,7 @@ function coordinationEvidence(name:string, args:Args, current:Awaited<ReturnType
   const service = incident?.service ?? String(args.service)
   const edit = name === 'incidents.update' ? String(args.change) : name
   const publishes = ['incidents.declare','incidents.acknowledge','actions.create','actions.submit','reassign','assign-role'].includes(edit)
-  const recordOnly = ['notes.add','reviews.update','transition'].includes(edit)
+  const recordOnly = ['notes.add','reviews.update','transition','template-check'].includes(edit)
   if (current.client || args.native_operation !== undefined || !(publishes || recordOnly) ||
       publishes && eventReceivers(current.state,service).length ||
       name === 'incidents.acknowledge' && current.state.services.find(row=>row.id===service)?.ackTimeouts?.at(-1)?.minutes ||
@@ -189,6 +191,11 @@ export function coordinationTools(env: Bindings): ToolDefinition[] {
       }),
       target: (args, ctx) => nativeCall(async () => {
         const { current, incident } = await access(args, ctx)
+        if (operation.name === 'incidents.update' && args.change === 'template-check') {
+          if (!incident) throw new ToolRefusal('not_found')
+          if (args.revision !== incident.revision) throw new ToolRefusal('revision_conflict', 'Reload the current checklist', { current_revision: incident.revision })
+          checklistTarget(current.state, nativeActor(current, ctx), operation.input(args))
+        }
         if (operation.name === 'reviews.update') {
           if (incident?.state !== 'resolved' || incident.mergedInto || incident.revision !== args.revision ||
               current.state.revision !== args.materialWorkspaceRevision)

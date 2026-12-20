@@ -21,6 +21,7 @@ export function incidentControl(state: State, actor: Member, i: Incident, input:
     if (input.member !== null && !member) fail('Choose an active responder');
     const old = (i as any)[role] ?? (role === 'assignee' ? incidentAssignee(i) : null);
     if (old === (member?.id ?? null)) return true;
+    if (role === 'commander') delete i.checklistDelegation;
     (i as any)[role] = member?.id ?? null;
     description = `${role}: ${state.members.find(m => m.id === old)?.name ?? 'Unassigned'} → ${member?.name ?? 'Unassigned'}${suffix}`;
   } else if (input.type === 'set-priority') {

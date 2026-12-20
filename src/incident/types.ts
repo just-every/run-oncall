@@ -36,7 +36,14 @@ export const memberName = (state: State, id: string | null | undefined) => {
   return attributed?.label??(id?id.startsWith('api-')?'Service account':'Erased member':'Unassigned');
 };
 
+export function checklistActor(state: State, check: {id: string; by: string}) {
+  // A split retains the source item's history but has its own timeline.
+  const agent = state.audit.find(entry => entry.id === check.id)?.metadata?.agent;
+  return agent?.label ?? memberName(state, check.by);
+}
+
 export const timelineHeading = (kind: string) => ({
+  'checklist-delegate': 'Checklist access', 'template-check': 'Checklist updated',
   declared: 'Incident declared', transition: 'Status changed', note: 'Note added',
   action: 'Follow-up created', complete: 'Follow-up evidence submitted',
   'accept-action': 'Follow-up accepted', review: 'Review accepted', 'review-draft': 'Review draft updated', runbook: 'Runbook updated',
@@ -51,6 +58,7 @@ export const timelineHeading = (kind: string) => ({
 export function timelineText(entry: Entry, state: State) {
   // Only format generated workflow prefixes. Authored notes and reasons remain
   // literal text, and the retained timeline is never changed.
+  if (entry.kind === 'checklist-delegate' && entry.checklistAgent) return `${entry.text} to ${entry.checklistAgent}.`;
   if (entry.kind === 'on-call-assigned') {
     const alert=state.alerts.find(alert=>alert.onCall&&entry.id==='on-call-assigned:'+alert.onCall.id),run=alert?.onCall;
     if(run)return run.assignee ? `Assigned to ${memberName(state,run.assignee)}.` : 'No one is on call. Assign a responder.';
