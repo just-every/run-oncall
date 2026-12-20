@@ -75,7 +75,7 @@ const stamp=(v:any)=>typeof v==='string'&&Number.isFinite(Date.parse(v));
 const id=(v:any)=>typeof v==='string'&&v.length>0&&v.length<=100;
 const revision=(v:any)=>Number.isSafeInteger(v)&&v>=1;
 export function validateAutomation(state:State) {
- for(const key of ['apiClients','apiEndpoints','apiOperations'] as const){const rows=state[key];if(rows!==undefined&&(!Array.isArray(rows)||rows.length>(key==='apiClients'?100:key==='apiEndpoints'?50:1000)||rows.some(r=>!r||!id(r.id))||new Set(rows.map(r=>r.id)).size!==rows.length))fail('Invalid automation archive identities');}
+ for(const key of ['apiClients','apiEndpoints','apiOperations'] as const){const rows=state[key];if(rows!==undefined&&(!Array.isArray(rows)||key==='apiClients'&&rows.length>100||key==='apiEndpoints'&&rows.length>50||rows.some(r=>!r||!id(r.id))||new Set(rows.map(r=>r.id)).size!==rows.length))fail('Invalid automation archive identities');}
  // History is bounded by domain provenance: at most one outcome per endpoint
  // and timeline entry, with the existing member/service/entry and field limits.
  const outbox=state.apiOutbox??[];

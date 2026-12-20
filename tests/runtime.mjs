@@ -1934,8 +1934,19 @@ try {
  const fresh=await automationRuntime();try{const setup2=await fresh.request('/api/setup',{name:'Fresh Owner',password:'synthetic-oncall-fresh-password'});const ck=setup2.cookie;ok(setup2);const restored=await fresh.request('/api/restore',{mode:'replace',archive:limitArchive,adminMapping:admin.id},ck);ok(restored);const held=ok(await fresh.request('/api/state',undefined,restored.cookie));assert.deepEqual(held.apiOperations,limitArchive.apiOperations);assert.deepEqual(held.erasureFences,limitArchive.erasureFences,'fresh native receiving preserves digest custody without an existing journal');assert.deepEqual(held.apiOutbox.map(o=>o.id),archive.apiOutbox.map(o=>o.id));assert.ok(held.apiClients.every(c=>!c.active));assert.ok(held.apiEndpoints.every(e=>!e.active));assert.ok(held.apiOutbox.every(o=>!o.authorized));for(const original of archive.apiOutbox){const received=held.apiOutbox.find(o=>o.id===original.id);assert.deepEqual(received.payload,original.payload);assert.deepEqual(received.history.slice(0,original.history.length),original.history);if(original.status==='queued'){assert.equal(received.status,'interrupted');assert.equal(received.history.at(-1).reason,'restore-requires-authorization');}else assert.equal(received.status,original.status);}assert.equal((await fresh.db.prepare('SELECT COUNT(*) AS n FROM oc_api_credentials').first()).n,0);assert.equal((await fresh.db.prepare('SELECT COUNT(*) AS n FROM oc_endpoint_credentials').first()).n,0);ok(await fresh.request('/api/v1/incidents',undefined,'',{authorization:'Bearer '+rotatedKey}),401);assert.equal(ok(await fresh.request('/api/automation/dispatch',{},restored.cookie)).processed,0);const limitKey=randomBytes(32).toString('hex');ok(await fresh.request('/api/automation/clients/'+client.id+'/rotate',{revision:held.apiClients.find(c=>c.id===client.id).revision,key:limitKey},restored.cookie));
  await autonomousCoordination(fresh,restored.cookie);
  const bounded=(p,d,key)=>fresh.request('/api/v1/'+p,d,'',{authorization:'Bearer '+limitKey,'idempotency-key':key});
- const atLimit=ok(await fresh.request('/api/state',undefined,restored.cookie));assert.deepEqual(ok(await bounded('incidents',input,'synthetic-oncall-repeat')),op);ok(await bounded('incidents',{...input,title:'synthetic-oncall-over-receipt-capacity'},'synthetic-oncall-new-receipt'),429);const afterLimit=ok(await fresh.request('/api/state',undefined,restored.cookie));assert.deepEqual(afterLimit.incidents,atLimit.incidents);assert.deepEqual(afterLimit.apiOperations,atLimit.apiOperations);assert.deepEqual(afterLimit.apiOutbox,atLimit.apiOutbox);
- ok(await fresh.request('/api/command',{...input,title:'synthetic-oncall-human-at-receipt-capacity'},restored.cookie));console.log('PASS OC-053 lifetime API receipts: full history refuses new machine mutation, identical authorized retry retains receipt, human coordination continues');}finally{await fresh.close();}
+ const atLimit=ok(await fresh.request('/api/state',undefined,restored.cookie));
+ assert.deepEqual(ok(await bounded('incidents',input,'synthetic-oncall-repeat')),op);
+ const nextInput={...input,title:'synthetic-oncall-over-receipt-capacity'};
+ const nextReceipt=ok(await bounded('incidents',nextInput,'synthetic-oncall-new-receipt'),201);
+ assert.deepEqual(ok(await bounded('incidents',nextInput,'synthetic-oncall-new-receipt')),nextReceipt);
+ ok(await bounded('incidents',input,'synthetic-oncall-new-receipt'),409);
+ const afterLimit=ok(await fresh.request('/api/state',undefined,restored.cookie));
+ assert.deepEqual(afterLimit.incidents.slice(1),atLimit.incidents);
+ assert.equal(afterLimit.incidents[0].id,nextReceipt.entity);
+ assert.deepEqual(afterLimit.apiOperations,[...atLimit.apiOperations,nextReceipt]);
+ assert.deepEqual(afterLimit.apiOutbox,atLimit.apiOutbox);
+ ok(await fresh.request('/api/command',{...input,title:'synthetic-oncall-human-at-receipt-capacity'},restored.cookie));
+ console.log('PASS OC-053 retained API receipts: old and new operations replay exactly once across the former limit, changed input conflicts and human coordination continues');}finally{await fresh.close();}
  console.log('PASS OC-053 scoped API, atomic signed outbox, receipt uncertainty, replay, revocation and inactive native restore');
 } finally {release?.();await runtime.close();}
 

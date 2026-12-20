@@ -20,25 +20,26 @@ export function visibleIncidents(access: NativeAccess, id?: unknown) {
   return rows.map(row => ({...row, erasureConfirmation:`erase ${row.id}`}))
 }
 
-export function incidentListEffect(env: Bindings): NonNullable<ToolDefinition['effectPolicy']> {
-  const surfaceId = 'oncall.incidents.list'
+// Each projection has its own independently qualified surface and scope.
+export function coordinationReadEffect(env: Bindings, tool: ToolDefinition): NonNullable<ToolDefinition['effectPolicy']> {
+  const surfaceId = tool.name
   return {
     surfaces:[surfaceId],
     async prepare(_args, ctx) {
-      const access = await nativeAccess(env, ctx, 'incidents:read')
+      const access = await nativeAccess(env, ctx, tool.scope)
       if (access.client || !ctx.consent) throw new ToolRefusal('effect_evidence_unavailable')
       return {surfaceId, surface:'business-tool', operation:'ordinary', complete:true,
         effects:[{kind:'internal'}], evidence:{workspaceRevision:access.state.revision}}
     },
-    async execute(_args, ctx, fence) {
-      const access = await nativeAccess(env, ctx, 'incidents:read')
+    async execute(args, ctx, fence) {
+      const access = await nativeAccess(env, ctx, tool.scope)
       if (access.client || access.state.revision !== fence.plan.evidence.workspaceRevision) throw new ToolRefusal('revision_conflict')
-      const data = visibleIncidents(access)
+      const response = await tool.run(args, ctx)
       const guarded = sponsorFence(ctx, fence)
       guarded.sql += ` AND (${access.guard.sql}) AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?)`
       guarded.values.push(...access.guard.values, access.state.revision)
       await requireFence(env.DB, guarded)
-      return {result:{data, ...pagingConfiguration(env)}}
+      return response
     },
   }
 }

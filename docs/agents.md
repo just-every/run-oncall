@@ -10,12 +10,27 @@ Open Agents (`/agents`) to inspect decisions, pending approvals, reviews and Pau
 | --- | --- |
 | Read service, runbook, recent changes, incidents and coverage | Current authorized records, with outside text treated as untrusted data |
 | Declare, update, acknowledge, resolve and add notes | An attributed coordination timeline; acknowledgment names an active responder and retains the machine actor |
+| Draft or accept a resolved incident review | The timeline records the agent and sponsor, any approvers and each accepted assessment. |
 | Create follow-ups and submit evidence | The saved policy decides at every priority. Evidence can complete the record or leave it awaiting a person. |
 | Create schedules, review exact changes and apply overrides | Native revisions, coverage review digests, now/next coverage and retained history; no page is sent |
 | Dispatch an already authorized signed response event | The frozen minimal body goes to the approved recipient; authenticated acceptance and uncertainty remain distinct |
 | Read and narrow native access | Current administrators can manage existing native membership and public teams, revoke clients/endpoints and use native privacy erasure under company policy |
 
-The MCP endpoint is `/mcp`. Discovery and protected-resource metadata describe the current registry. Both supported protocol versions expose the same tools: `2026-07-28` and `2025-11-25`. Tools and scoped resource reads expose the coordination journey. This installation declares tools, events, resources, policy, pause, audit and idempotency. Specialist prompts and subscriptions remain undeclared and refuse with `capability_not_declared`. Native authorization, short-lived owner-bound tokens, approval and consent checks remain mandatory. Existing `/api/v1` clients use the same policy admission and retain their native service and action scopes, operation keys and ETags.
+The MCP endpoint is `/mcp`. Discovery and protected-resource metadata describe the current registry. Both supported protocol versions expose the same tools: `2026-07-28` and `2025-11-25`. Tools and scoped resource reads expose the coordination journey. This installation declares tools, events, resources, policy, pause, audit and idempotency. Specialist prompts and subscriptions remain undeclared and refuse with `capability_not_declared`. Use the agent’s own current credential. Honor its scope, consent, expiry, Stop and the company’s review or approval choices. Existing `/api/v1` clients use the same policy admission and retain their native service and action scopes, operation keys and ETags.
+
+## Coordinate and review an incident
+
+Start with `tools/list`. Read the service and incident with the agent’s own grant. A read, including an owner-sponsored read, never authorizes a write. With the effect catalogue, discovery requires the current policy and a matching receiver qualification for each surface. Internal coordination does not cover paging, deadlines or dispatch. An unverified downstream audience can block an edit that would enqueue an event.
+
+1. Use `oncall.responders.list` with `responders:read` to find eligible IDs. With `incidents:write`, call `oncall.incidents.acknowledge` with an active `member` or use `oncall.incidents.update` with `change` set to `reassign` and a reason. Assignment records responsibility. It supplies neither responder opt-in nor proof of personal reach.
+2. Append an attributed timeline entry with `oncall.notes.add`. Use `oncall.incidents.update` with `change` set to `transition`, `state` set to `recovered`, a summary and an HTTP(S) evidence link. Then use `oncall.incidents.resolve` with a summary. Use each returned incident revision for the next change and a new idempotency key per edit. Evidence links remain unfetched. Record follow-ups under their own saved completion policies.
+3. Call `oncall.reviews.read` with `incidents:read` and the resolved incident’s `id`. Inspect assertions, observations, changes and missing evidence. With `incidents:write`, pass `data.incidentRevision` and `data.workspaceRevision` as shown below. Set `accept` to false for a draft. Reload material after every edit and after any revision conflict.
+
+   ```json
+   {"name":"oncall.reviews.update","arguments":{"incident":"incident-id","revision":9,"materialWorkspaceRevision":42,"text":"Rollback restored service","rootCause":"Incompatible build","impact":"Elevated error rate","accept":true,"idempotency_key":"assessment-1"}}
+   ```
+
+4. Read back `accepted` and the matching snapshot in `assertions` with the read tool or `oncall://incidents/{id}/review-material`. Under the original catalogue a draft uses standard and sensitive. Accepting or replacing a current acceptance uses commitment and sensitive. The company can permit, review, hold or block the call. A pending approval changes nothing. Approval records the approver separately from the agent who made the assessment. Earlier snapshots remain on the timeline. This decision cannot accept a human-review follow-up.
 
 ## Record follow-up evidence
 
@@ -136,6 +151,8 @@ These reads compute standard and add sensitive only for retained personal or inc
 ## People and credentials
 
 A Business installer can claim its configured owner through `POST /auth/owner-claim` with the application's origin, its signed claim token and the supplied `displayName`. The claim provisions the owner's workspace and first content. Subsequent agent calls use the agent's own credential. In a local checkout, `rer setup --answers` can also prepare teammates' private workspace logins before anyone visits.
+
+Before any Business team settings arrive, a paired installation can advertise `Rer-Agent-Sponsor-Binding: v1` on adoption of a signed, owner-confirmed policy. Business must verify the claimed owner and submit the matching signed binding at `/api/rer/agent-sponsor-binding`. The owner-status read alone grants nothing. This binding permits only the agent’s existing `services:read`, `responders:read`, `incidents:read` and `actions:read` scopes while the same linked owner remains an active administrator. Pause, a changed policy sequence, loss of owner custody or arrival of Business settings ends the binding. Bindings stay out of archives.
 
 Business supplies signed owner and teammate person IDs. The company can include `peopleLinks` under `company` in its setup answers. Each entry names one signed Business `businessId` and one existing Oncall `memberId`. The next signed roster revision links eligible, role-compatible local accounts without an owner session. The owner can also use Business people (`/agents/people`) to choose a mapping. Matching an email address is insufficient. Oncall creates no invitation or password from a Business roster. A local role promotion does not make someone a Business policy editor.
 
@@ -307,7 +324,8 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 
 | Tool | Scope | Possible risk classes | Computed class checks |
 | --- | --- | --- | --- |
-| `oncall.reviews.read` | `incidents:read` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`review-material`); `sensitive`: `tests/agent-door.mjs` (`review-material`) |
+| `oncall.reviews.read` | `incidents:read` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`review-material`, `review-refresh`); `sensitive`: `tests/agent-door.mjs` (`review-material`, `review-refresh`) |
+| `oncall.reviews.update` | `incidents:write` | `standard`, `commitment`, `sensitive` | `standard`: `tests/agent-door.mjs` (`review-draft`); `commitment`: `tests/agent-door.mjs` (`review-accept`); `sensitive`: `tests/agent-door.mjs` (`review-draft`, `review-accept`) |
 
 ### Schedules
 
@@ -378,7 +396,7 @@ Resolving a recovered incident is a `commitment`, including when company policy 
 
 Approvals show the saved target, proposed change, native revision and exact summary. A changed revision or coverage digest requires a fresh review. The actual approver is recorded separately from the agent preparer. An agent confirmation is never a person's decision. Review offers Undo only when a real native reversal exists.
 
-This checkout uses published rer 0.2.90. Completed schedule updates and overrides retain native receipt custody in the same transaction as the change. An exact retry rechecks current native authority and company policy before Base returns its saved approval receipt. A new key cannot reuse a consumed native revision or review digest. A subsequent schedule, membership, erasure or workspace change requires fresh review. Installation-bound replay receipts and private relay custody are excluded from portable exports; agent audit, call, review and event history is retained. Portable restore pauses the receiving agent door, clears admission leases and expires pending or in-flight approvals before publication. A signed-in owner must resume the door, and restored approvals cannot authorize execution. Local erasure clears retained schedule receipts.
+Completed schedule updates and overrides retain native receipt custody in the same transaction as the change. An exact retry rechecks current native authority and company policy before Base returns its saved approval receipt. A new key cannot reuse a consumed native revision or review digest. A subsequent schedule, membership, erasure or workspace change requires fresh review. Installation-bound replay receipts and private relay custody are excluded from portable exports; agent audit, call, review and event history is retained. Portable restore pauses the receiving agent door, clears admission leases and expires pending or in-flight approvals before publication. A signed-in owner must resume the door, and restored approvals cannot authorize execution. Local erasure clears retained schedule receipts.
 
 Minimal response events contain operation, type, service, incident, revision, state and time. Endpoint credentials are never returned through tools or resources. Uncertain transport is not receiver receipt and is never automatically resent. Native quotas and outbox custody remain in force.
 

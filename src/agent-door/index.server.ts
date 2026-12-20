@@ -3,7 +3,7 @@ import { agentPage } from './presentation/pages'
 import { createAgentDoor, type ToolDefinition, type ToolContext } from '../modules/agent-door/index.ts'
 import { ownerClaimConfig, type Bindings } from '../auth.server'
 import { effectAuthority } from './effect-authority'
-import { oncallPeople } from './people'
+import { oncallPeople, ownerReads } from './people'
 import { localCredentials, currentScopes, runNativeOperation } from './native'
 import { importTools } from './import-tools'
 import { readTools } from './read-tools'
@@ -56,6 +56,7 @@ export function oncallAgentDoor(env: Bindings) {
       const identity = await subjectErasureIdentity(kind, args.id)
       return !!await env.DB.prepare('SELECT 1 FROM oc_erasure_fences WHERE id=?').bind(identity).first()
     } },
+    ownerSponsor: claim ? ownerReads(env, claim.expectedEmail) : undefined,
     nativeInstallerTokenFormat:true,
     requireLocalPolicy:true,
     receiverQualification:receiverQualification(env),
@@ -63,7 +64,7 @@ export function oncallAgentDoor(env: Bindings) {
     presentSummary: (tool, summary) => presentCoordinationSummary(env.DB, tool, summary),
     people: oncallPeople(env), tools: oncallTools(env), resources: oncallResources(env), notTools: oncallNotTools,
     localCredentials: request => localCredentials(env, request), currentScopes: principal => currentScopes(env, principal),
-    prompts: [{ name: 'oncall-responder', title: 'Coordinate beside the existing pager', description: 'Read a selected service and real coverage; coordinate an incident, submit follow-up evidence and inspect a minimal signed event outcome. This agent cannot page; Oncall itself pages only by text message, for rotas an administrator switched on.', clauses: ['OC-003', 'OC-004', 'OC-036', 'OC-053'], messages: () => [{ role: 'user', content: { type: 'text', text: 'Read the selected service, copied runbook, current changes and coverage first. Preserve alert generations, observed recovery and assertions separately. Name an active responder for acknowledgment; keep your agent identity. Follow the saved completion policy at every priority. Evidence submission completes an evidence-policy record only. Submit human-review follow-up evidence without accepting it. Review the exact coverage digest before applying. Dispatch only an existing authorized minimal event, inspect its authenticated receipt or uncertainty, and never resend uncertain work. Follow current company policy and native scopes. No paging tool, remediation executor, invitations, private teams or money-moving capability exists.' } }] }],
+    prompts: [{ name: 'oncall-responder', title: 'Coordinate beside the existing pager', description: 'Read a selected service and real coverage; coordinate an incident, update its review, submit follow-up evidence and inspect a minimal signed event outcome. This agent cannot page; Oncall itself pages only by text message, for rotas an administrator switched on.', clauses: ['OC-003', 'OC-004', 'OC-036', 'OC-053'], messages: () => [{ role: 'user', content: { type: 'text', text: 'Read the selected service, copied runbook, current changes and coverage first. Preserve alert generations, observed recovery and assertions separately. Name an active responder for acknowledgment; keep your agent identity. Follow the saved completion policy at every priority. Evidence submission completes an evidence-policy record only. Leave human-review follow-ups for a person. After resolution, read the current review material. Use both revisions to draft or explicitly accept a review under company policy. Keep agent decisions distinct from human assertions. Review the exact coverage digest before applying. Dispatch only an existing authorized minimal event, inspect its authenticated receipt or uncertainty, and never resend uncertain work. Follow current company policy and native scopes. No paging tool, remediation executor, invitations, private teams or money-moving capability exists.' } }] }],
   })
 }
 

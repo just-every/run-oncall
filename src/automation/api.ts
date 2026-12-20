@@ -170,6 +170,13 @@ export function installVersionedApi(api:any,deps:Deps) {
   }
   return fail('Unknown API family',404);
  }
+ api.get('/api/v1/incidents/:id/review-material',async(c:any)=>{
+  await context(c,'incidents:read');
+  const answer=await invokeRestRead(c.env,c.req.raw,'reviews',c.req.param('id'));
+  const refused=restRefusal(answer);if(refused)return refused;
+  await readFence(c);
+  return c.json((answer.result as {data:unknown}).data);
+ });
  for(const family of ['services','schedules','incidents','actions','analytics','integrations','responders']) {
   api.get('/api/v1/'+family,async(c:any)=>{
    const {state,client}=await context(c,family+':read');const refused=restRefusal(await invokeRestRead(c.env,c.req.raw,family));if(refused)return refused;let rows=(await records(c,family,state,client)).sort((a:any,b:any)=>a.id.localeCompare(b.id));
@@ -212,7 +219,6 @@ export function installVersionedApi(api:any,deps:Deps) {
    else if(schedule.revision!==0)fail('Record not found in this client scope',404);
   }
   if(Array.isArray(input.dependencies)&&input.dependencies.some((s:string)=>!client.services.includes(s)))fail('Cross-service reference refused',404);
-  if((state.apiOperations?.length??0)>=1000)fail('API operation history capacity reached',429);
   const operation:Operation={id:crypto.randomUUID(),client:client.id,key:keyHash,request,service,resource:family,entity:'',revision:family==='schedules'?Number(schedule.revision)+1:1,at:new Date().toISOString()};
   const answer=await invokeRestMutation(c.env,c.req.raw,family,input,operation),refused=restRefusal(answer);if(refused)return refused;
   // persistNative records the original wire fingerprint with the native effect.

@@ -444,7 +444,7 @@ export function command(state:State,actor:Member,input:any,at=new Date().toISOSt
       }
       actor={...actor,id:actor.agent.client??actor.agent.agent.id};
     }
-    if(!['service','declare','manual-page','snooze','cancel-deadline','transition','reassign','assign-role','action','complete',...(actor.agent?['note',...(!actor.agent.client&&state.members.some(m=>m.id===actor.agent!.sponsor&&m.active&&m.role==='admin')?['member']:[])]:[])].includes(input.type))fail('Machine action is not authorized',403);
+    if(!['service','declare','manual-page','snooze','cancel-deadline','transition','reassign','assign-role','action','complete',...(actor.agent?['note','review',...(!actor.agent.client&&state.members.some(m=>m.id===actor.agent!.sponsor&&m.active&&m.role==='admin')?['member']:[])]:[])].includes(input.type))fail('Machine action is not authorized',403);
     if(input.type==='complete') {
       const action=state.incidents.find(i=>i.id===input.incident)?.actions.find(a=>a.id===input.action);
       if(!actor.agent&&action?.completionPolicy!=='evidence')fail('Human review requires a current human session',403);
@@ -687,10 +687,10 @@ function applyCommand(
   if (reviewResult !== null) {
     incident.revision++;
     const accepted = input.type === 'review' && input.accept === true ? incident.reviewAcceptance : null;
-    // Drafts retain their revision and permanent audit, while the incident
-    // timeline records the explicit human acceptance of a review.
-    if (input.type !== 'review' || accepted) {
-      const entry = stamp(actor.id, input.type, reviewResult, at);
+    // Agent drafts also identify their author. Only acceptance carries a snapshot.
+    if (input.type !== 'review' || accepted || actor.agent) {
+      const kind = input.type === 'review' && !accepted ? 'review-draft' : input.type;
+      const entry = stamp(actor.id, kind, reviewResult, at);
       if (input.type === 'complete') entry.actionId = input.action;
       if (accepted) entry.review = {rootCause:accepted.rootCause,impact:accepted.impact,review:incident.review,materialRevision:accepted.materialRevision,workspaceRevision:accepted.workspaceRevision};
       incident.timeline.push(entry);

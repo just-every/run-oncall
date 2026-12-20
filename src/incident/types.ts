@@ -39,7 +39,7 @@ export const memberName = (state: State, id: string | null | undefined) => {
 export const timelineHeading = (kind: string) => ({
   declared: 'Incident declared', transition: 'Status changed', note: 'Note added',
   action: 'Follow-up created', complete: 'Follow-up evidence submitted',
-  'accept-action': 'Follow-up accepted', review: 'Review accepted', runbook: 'Runbook updated',
+  'accept-action': 'Follow-up accepted', review: 'Review accepted', 'review-draft': 'Review draft updated', runbook: 'Runbook updated',
   'on-call-assigned': 'On-call assignment', reassign: 'People updated', 'assign-role': 'People updated',
   'set-priority': 'Priority changed', 'set-urgency': 'Urgency changed', 'set-severity': 'Severity changed',
   'incident-deadline': 'Deadline', 'deadline-cancelled': 'Deadline cancelled', 'deadline-fired': 'Deadline reached',

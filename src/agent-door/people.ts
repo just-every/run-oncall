@@ -2,6 +2,9 @@ import type { Bindings } from '../auth.server.ts'
 import type { Member } from '../family/response-operations/domain.ts'
 import { nativeMember } from '../native-member.ts'
 import { sessionCookieDigest } from '../session-token.ts'
+import { ownerClaimStatus } from '../owner-claim-status'
+import { IMPORT_DOOR_KEY } from '../move-in/door-key'
+import type { OwnerSponsorOptions } from '../modules/agent-door/owner-sponsor'
 import type { PeopleAdapter, Person } from '../modules/agent-door/types.ts'
 
 export interface ClaimedOncallOwner {
@@ -13,15 +16,33 @@ export interface ClaimedOncallOwner {
 }
 
 /** Ownership comes from the claimed OA identity and its explicit native link. */
-export function claimedOncallOwner(env: Bindings): Promise<ClaimedOncallOwner | null> {
-  return env.DB.prepare(`SELECT m.id,m.data,o.id AS operatorId,o.version AS operatorVersion,o.email
+const claimedOwnerSql = `SELECT m.id,m.data,o.id AS operatorId,o.version AS operatorVersion,o.email
     FROM oa_bootstrap b JOIN oa_operators o ON o.id=b.claim_id
     JOIN operator_members l ON l.operator_id=o.id JOIN oc_members m ON m.id=l.member_id
     WHERE b.singleton=1 AND o.role='owner' AND o.status='active'
     AND json_extract(m.data,'$.id')=m.id
     AND json_extract(m.data,'$.active')=1 AND json_extract(m.data,'$.role')='admin'
     AND COALESCE(json_extract(m.data,'$.machine'),0)=0
-    AND COALESCE(json_extract(m.data,'$.erased'),0)=0`).first<ClaimedOncallOwner>()
+    AND COALESCE(json_extract(m.data,'$.erased'),0)=0`
+
+export function claimedOncallOwner(env: Bindings): Promise<ClaimedOncallOwner | null> {
+  return env.DB.prepare(claimedOwnerSql).first<ClaimedOncallOwner>()
+}
+
+/** A signed owner binding on a fresh installation can only narrow read grants.
+ * Restored owners with a remapped member ID must use the ordinary team link. */
+export function ownerReads(env: Bindings, email: string): OwnerSponsorOptions {
+  const sql = claimedOwnerSql + ' AND o.id=m.id AND o.email=? COLLATE NOCASE'
+  return {
+    status: request => ownerClaimStatus(request, env), doorKey: IMPORT_DOOR_KEY,
+    nativeOwner: { sql, params: [email] },
+    scopes: ['incidents:read', 'actions:read', 'responders:read', 'services:read'],
+    async person(id, guard) {
+      const row = await env.DB.prepare(sql + ' AND m.id=? AND EXISTS(' + guard.sql + ')')
+        .bind(email, id, ...guard.params).first<ClaimedOncallOwner>()
+      return row ? asPerson(id, row.data, row.email) : null
+    },
+  }
 }
 
 const roles = new Set(['admin', 'responder', 'viewer', 'stakeholder'])

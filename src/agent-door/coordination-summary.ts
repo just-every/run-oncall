@@ -23,7 +23,11 @@ export function coordinationSummary(operation: string, args: Record<string, unkn
   } else if (args.change === 'snooze') lines.push(`Snooze for ${args.minutes} minutes; paging remains OFF.`);
   else if (args.change === 'cancel-deadline') lines.push('Cancel pending re-trigger deadlines; paging remains OFF.');
   else if (args.change === 'expire-deadline') lines.push('Record the due re-trigger deadline; paging remains OFF.');
-  else if (operation === 'actions.create') {
+  else if (operation === 'reviews.update') {
+    lines.push(args.accept === true || args.accept === 'true' ? 'Accept the incident review as an agent commitment.' : 'Save a review draft and clear any current acceptance.');
+    lines.push(`Incident revision ${args.materialRevision}, workspace revision ${args.materialWorkspaceRevision}.`,
+      `Root cause: ${args.rootCause}`, `Impact: ${args.impact}`);
+  } else if (operation === 'actions.create') {
     lines.push(`Create follow-up “${args.title}” for ${person(args.owner)}, due ${args.due}.`);
     if (args.priority) lines.push(`Priority ${args.priority}.`);
     lines.push(args.completionPolicy === 'evidence' ? 'Submitting evidence completes this record.' : 'Completion requires human review.');
@@ -40,9 +44,9 @@ export function coordinationSummary(operation: string, args: Record<string, unkn
 /** Project existing saved summaries too, without changing their approval hash. */
 export async function presentCoordinationSummary(db: D1Database, tool: string, summary: ApprovalDisplaySummary): Promise<ApprovalSummary | undefined> {
   const operation = tool.replace(/^oncall\./, '');
-  if (!['incidents.declare', 'incidents.update', 'incidents.acknowledge', 'incidents.resolve', 'notes.add', 'actions.create', 'actions.submit'].includes(operation) || !('items' in summary)) return;
+  if (!['incidents.declare', 'incidents.update', 'incidents.acknowledge', 'incidents.resolve', 'notes.add', 'reviews.update', 'actions.create', 'actions.submit'].includes(operation) || !('items' in summary)) return;
   const args: Record<string, unknown> = {};
-  const keys = new Set(['state','summary','text','reason','description','evidence','service','title','severity','urgency','priority','users','policy','member','role','minutes','owner','due','completionPolicy','action']);
+  const keys = new Set(['state','summary','text','reason','description','evidence','service','title','severity','urgency','priority','users','policy','member','role','minutes','owner','due','completionPolicy','action','rootCause','impact','accept','materialRevision','materialWorkspaceRevision']);
   for (const item of summary.items ?? []) {
     const at = item.indexOf(': '), key = item.slice(0, at), value = item.slice(at + 2);
     if (at < 0 || !keys.has(key)) continue;

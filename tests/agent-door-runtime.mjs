@@ -51,7 +51,7 @@ export function assertAgentReadUnchanged(before,after){
 }
 
 /** Real emitted Worker, native D1 and native owner lifecycle; only paid egress is replaced. */
-export async function agentRuntime({deployment={},clock, pagingRecorder, allowNativeWebhook=false, businessId='northline-response', ownerId=randomUUID(), buildRoot, migrations}={}){
+export async function agentRuntime({applySettings=true,deployment={},clock, pagingRecorder, allowNativeWebhook=false, businessId='northline-response', ownerId=randomUUID(), buildRoot, migrations}={}){
  let platformTime=clock;
  const pair=await webcrypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
  const kid=randomUUID(),publicKeys={[kid]:await webcrypto.subtle.exportKey('jwk',pair.publicKey)};
@@ -162,7 +162,7 @@ export async function agentRuntime({deployment={},clock, pagingRecorder, allowNa
   }
   const mcpWithToken=(token,method,params={})=>mcp(method,params,{},token);
   const tool=(name,args,overrides,bearer)=>mcp('tools/call',{name,arguments:args},overrides,bearer);
-  await settings();
+  if(applySettings)await settings();
   return {...runtime,nativeRequest:runtime.request,get db(){return runtime.db},get mf(){return runtime.mf},request,http,memberSession,agentHttp,cookie,context,settings,adopt,renewPolicy,mcp,mcpWithToken,tool,completeResource,discardToolResponse,fixtures,async time(at){await runtime.time(at);platformTime=at}};
  }catch(error){await runtime.close();throw error}
 }

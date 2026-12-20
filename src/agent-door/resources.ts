@@ -65,10 +65,15 @@ export function scopedState(access: NativeAccess): State {
 }
 
 function resource(env: Bindings, path: string, name: string, permission: string, read: Reader, admin = false): ResourceDefinition {
+  const effectSurface = ({
+    'incidents/{id}': 'oncall.resources.read.incident',
+    'incidents/{id}/review-material': 'oncall.resources.read.review',
+    'actions/{id}': 'oncall.resources.read.action',
+  } as Record<string,string>)[path]
   const template = `oncall://${path}`
   const [prefix, suffix] = template.split(/\{(?:id|period)\}/)
   return {
-    uriTemplate: template, name, mimeType: 'application/json', scope: permission,
+    uriTemplate: template, name, effectSurface, mimeType: 'application/json', scope: permission,
     classes: ['standard', 'sensitive'], classify,
     async read(uri: string, ctx: ResourceContext) {
       if (!uri.startsWith(prefix) || !uri.endsWith(suffix)) return null
@@ -157,7 +162,7 @@ export function oncallResources(env: Bindings): ResourceDefinition[] {
     }),
     resource(env, 'incidents/{id}/review-material', 'Incident review material', 'incidents:read', (access, id) => {
       const incident = visibleIncident(access.state, id, access.services)
-      return incident ? { service: incident.service, json: reviewMaterial(scopedState(access), id) } : null
+      return incident ? { service: incident.service, json: reviewMaterial(scopedState(access), id, new Date(observedAt).toISOString()) } : null
     }),
     resource(env, 'services/{id}/changes', 'Recent service changes', 'services:read', (access, id) => {
       if (!access.services.includes(id) || !access.state.services.some(row => row.id === id)) return null

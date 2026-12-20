@@ -3,6 +3,7 @@ import { command, fail, type Incident } from '../family/response-operations/doma
 import { defineTool, ToolRefusal, type JsonSchema, type ToolContext, type ToolDefinition } from '../modules/agent-door/index.ts'
 import { nativeAccess, nativeActor, nativeAudit, nativeCall, persistNative } from './native'
 import { eventReceivers } from '../automation/model'
+import { receiverSponsor } from './receiver-sponsor'
 import { type EffectFence, sponsorFence } from './effect-authority'
 import { protectedRecords } from './resources'
 import { pagingSnapshot } from '../paging-store'
@@ -46,6 +47,10 @@ const operations: Operation[] = [
   { name: 'notes.add', title: 'Add an incident note', description: 'Append a literal agent-attributed note at the current incident revision.', scope: 'incidents:write', clauses: ['OC-004', 'OC-008'],
     properties: { incident: string(100), revision, text: string() }, required: ['incident', 'revision', 'text'],
     input: a => ({ type: 'note', incident: a.incident, revision: a.revision, text: a.text }) },
+  { name: 'reviews.update', title: 'Write or accept an incident review', description: 'Use oncall.reviews.read on a resolved incident. Pass incidentRevision as revision and workspaceRevision as materialWorkspaceRevision. Supply all three fields. Set accept false to save a draft or true for an attributed commitment. Earlier acceptances remain on the timeline. No follow-up is accepted.', scope: 'incidents:write', clauses: ['OC-036', 'OC-053'],
+    properties: { incident: string(100), revision, materialWorkspaceRevision: revision, text: string(10000), rootCause: string(), impact: string(), accept: { type: 'boolean' } },
+    required: ['incident', 'revision', 'materialWorkspaceRevision', 'text', 'rootCause', 'impact', 'accept'],
+    input: a => ({ type: 'review', incident: a.incident, revision: a.revision, materialRevision: a.revision, materialWorkspaceRevision: a.materialWorkspaceRevision, text: a.text, rootCause: a.rootCause, impact: a.impact, accept: a.accept }) },
   { name: 'actions.create', title: 'Create a follow-up', description: 'Create an owned, due-dated native follow-up. Choose evidence or human-review (default) at any priority, including P1. No production action runs.', scope: 'actions:write', clauses: ['OC-005', 'OC-053'],
     properties: { incident: string(100), revision, title: string(500), owner: string(100), due: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }, priority: { enum: ['P1', 'P2', 'P3'] }, completionPolicy: { enum: ['evidence', 'human-review'] }, escalationRecipient: string(100) }, required: ['incident', 'revision', 'title', 'owner', 'due'],
     input: a => ({ type: 'action', incident: a.incident, revision: a.revision, title: a.title, owner: a.owner, due: a.due, priority: a.priority, completionPolicy: a.completionPolicy, escalationRecipient: a.escalationRecipient }) },
@@ -65,8 +70,27 @@ function resolutionEvidence(args:Args, access:Awaited<ReturnType<typeof nativeAc
     service:incident.service,before:'recovered',after:'resolved',receivers:[],automaticObligations:[]}
 }
 
+// Only incident record edits with a known internal audience can participate in
+// effect policy. Never enroll paging, deadline or responder-request execution.
+function coordinationEvidence(name:string, args:Args, current:Awaited<ReturnType<typeof nativeAccess>>, incident?:Incident) {
+  if (name === 'incidents.resolve') return resolutionEvidence(args, current, incident)
+  const service = incident?.service ?? String(args.service)
+  const edit = name === 'incidents.update' ? String(args.change) : name
+  const publishes = ['incidents.declare','incidents.acknowledge','actions.create','actions.submit','reassign','assign-role'].includes(edit)
+  const recordOnly = ['notes.add','reviews.update','transition'].includes(edit)
+  if (current.client || args.native_operation !== undefined || !(publishes || recordOnly) ||
+      publishes && eventReceivers(current.state,service).length ||
+      name === 'incidents.acknowledge' && current.state.services.find(row=>row.id===service)?.ackTimeouts?.at(-1)?.minutes ||
+      incident?.manualPage || incident?.deadlines?.some(row=>row.state==='pending') ||
+      incident?.responderRequests?.length)
+    throw new ToolRefusal('effect_evidence_unavailable')
+  return {workspaceRevision:current.state.revision,service,incident:incident?.id??null,incidentRevision:incident?.revision??null,
+    receivers:[],automaticObligations:[]}
+}
+
 export function coordinationTools(env: Bindings): ToolDefinition[] {
   return operations.map(operation => {
+    const surfaceId = `oncall.${operation.name}.internal`
     const access = async (args: Args, ctx: ToolContext) => {
       const current = await nativeAccess(env, ctx, operation.scope)
       const manualPage = operation.name === 'incidents.update' && args.change === 'manual-page'
@@ -89,14 +113,24 @@ export function coordinationTools(env: Bindings): ToolDefinition[] {
       return { current, incident, manual }
     }
     const run = (args:Args, ctx:ToolContext, fence?:EffectFence) => nativeCall(async () => {
-        if(operation.name==='incidents.update'&&args.change==='expire-deadline')return expireAgentDeadline(env,args,ctx)
+        if(!fence&&operation.name==='incidents.update'&&args.change==='expire-deadline')return expireAgentDeadline(env,args,ctx)
         const { current, incident } = await access(args, ctx)
         if (fence) {
           fence=sponsorFence(ctx,fence)
-          const evidence=resolutionEvidence(args, current, incident)
+          const evidence=coordinationEvidence(operation.name, args, current, incident)
           if (fence.plan.evidence.workspaceRevision!==evidence.workspaceRevision) throw new ToolRefusal('revision_conflict')
           current.guard.sql+=' AND ('+fence.sql+')'
           current.guard.values.push(...fence.values)
+        } else if (ctx.consent && ctx.decidedPolicy?.source === 'business') {
+          // Recheck the sponsoring link and Stop in the same transaction, including
+          // when a signed-in approver resumes a previously held Business call.
+          await receiverSponsor(env, current)
+          current.guard.sql += ` AND EXISTS(SELECT 1 FROM bs_settings WHERE singleton=1 AND stopped=0 AND owner_id IS NOT NULL)
+            AND EXISTS(SELECT 1 FROM agent_door_state WHERE id=1 AND json_extract(envelope,'$.revision')=?
+              AND json_extract(envelope,'$.paused')=0 AND json_extract(envelope,'$.exp')>?
+              AND NOT EXISTS(SELECT 1 FROM json_each(envelope,'$.revoked.agents') WHERE value=?)
+              AND NOT EXISTS(SELECT 1 FROM json_each(envelope,'$.revoked.consents') WHERE value=?))`
+          current.guard.values.push(ctx.decidedPolicy.revision,ctx.now()/1000,ctx.agent.id,ctx.consent)
         }
         const currentRevision = incident?.revision ?? current.state.revision
         if ((incident||args.revision!==undefined)&&args.revision !== currentRevision) throw new ToolRefusal('revision_conflict', 'Native revision changed; reload before applying', { current_revision: currentRevision })
@@ -130,7 +164,11 @@ export function coordinationTools(env: Bindings): ToolDefinition[] {
       })
     return defineTool({
       name: `oncall.${operation.name}`, title: operation.title, description: operation.description,
-      scope: operation.scope, readOnly: false, classes: operation.name === 'incidents.resolve' ? ['commitment', 'sensitive'] : operation.name === 'incidents.declare' ? ['standard'] : operation.name === 'incidents.update' ? ['standard', 'sensitive', 'live'] : ['standard', 'sensitive'], clauses: operation.clauses, untrusted: true,
+      scope: operation.scope, readOnly: false, clauses: operation.clauses, untrusted: true,
+      classes: operation.name === 'reviews.update' ? ['standard', 'commitment', 'sensitive']
+        : operation.name === 'incidents.resolve' ? ['commitment', 'sensitive']
+        : operation.name === 'incidents.declare' ? ['standard']
+        : operation.name === 'incidents.update' ? ['standard', 'sensitive', 'live'] : ['standard', 'sensitive'],
       inputSchema: { type: 'object', additionalProperties: false, properties: operation.properties, required: operation.required },
       outputSchema: { type: 'object', properties: { id: string(100), revision: { type: 'integer', minimum: 1 } }, required: ['id', 'revision'] },
       classify: (args, ctx, completed) => nativeCall(async () => {
@@ -138,18 +176,24 @@ export function coordinationTools(env: Bindings): ToolDefinition[] {
         const deadlineChange = operation.name === 'incidents.update' && ['snooze', 'cancel-deadline', 'expire-deadline'].includes(String(args.change))
         // Completed facts come only from Base's exact committed call; native
         // sponsorship and service scope still gate the replay above.
-        if (deadlineChange && completed) return [...completed]
+        if ((deadlineChange || operation.name === 'reviews.update') && completed) return [...completed]
         const deadlineService = deadlineChange ? await deadlineUpdateService(env, args, ctx) : null
-        const count = protectedRecords(incident) + Number(typeof args.evidence === 'string' && !!args.evidence)
-        // Resolution is a binding coordination decision for one native incident.
+        const count = protectedRecords(incident) + Number(operation.name === 'reviews.update') + Number(typeof args.evidence === 'string' && !!args.evidence)
+        // Resolution and changing review acceptance bind one native incident.
         // It moves no money: XXX denotes no currency, never a caller's valuation.
-        const primary = operation.name === 'incidents.resolve'
+        const primary = operation.name === 'incidents.resolve' ||
+          operation.name === 'reviews.update' && (args.accept || incident?.reviewAcceptance)
           ? { class: 'commitment' as const, facts: { measure: 0, currency: 'XXX', counterparty: 'internal' as const } }
           : { class: 'standard' as const, facts: { measure: 1 } }
         return [primary, ...(count ? [{ class: 'sensitive' as const, facts: { measure: count, kind: 'personal_or_incident_evidence' } }] : []), ...(manual || deadlineService ? [{ class: 'live' as const, facts: { measure: 1, service: manual ? manual.services.join(', ') : deadlineService! } }] : [])]
       }),
       target: (args, ctx) => nativeCall(async () => {
         const { current, incident } = await access(args, ctx)
+        if (operation.name === 'reviews.update') {
+          if (incident?.state !== 'resolved' || incident.mergedInto || incident.revision !== args.revision ||
+              current.state.revision !== args.materialWorkspaceRevision)
+            throw new ToolRefusal('revision_conflict', 'Reload the current incident review material')
+        }
         if (operation.name === 'actions.submit') {
           // Resolve the scoped follow-up before disclosing its parent revision.
           // Base skips this admission resolver for exact completed-result retries;
@@ -181,15 +225,15 @@ export function coordinationTools(env: Bindings): ToolDefinition[] {
         return { target: { id: target.id, name: 'title' in target ? target.title : target.name }, items: [operation.title, ...(deadlineSummary ? [deadlineSummary, `Paging revision ${deadlinePaging}`] : []), manual ? `Native revision ${current.state.revision}:${manual.pagingRevision}` : `Revision ${args.revision}`, ...(action ? [action.title] : []), ...Object.entries(operation.input(args)).filter(([key, value]) => !['type', 'incident', 'revision'].includes(key) && value !== undefined).map(([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`)] }
       }),
       run,
-      ...(operation.name==='incidents.resolve'?{effectPolicy:{
-        surfaces:['oncall.incidents.resolve.internal'],
+      effectPolicy:{
+        surfaces:[surfaceId],
         prepare:async(args:Args,ctx:ToolContext)=>{
           const {current,incident}=await access(args,ctx)
-          return {surfaceId:'oncall.incidents.resolve.internal',surface:'business-tool' as const,operation:'ordinary' as const,
-            complete:true as const,effects:[{kind:'agreement',action:'internal-resolution'},{kind:'delivery',customerRecipients:0}],
-            evidence:resolutionEvidence(args,current,incident)}
+          return {surfaceId,surface:'business-tool' as const,operation:'ordinary' as const,
+            complete:true as const,effects:[operation.name==='incidents.resolve'?{kind:'agreement',action:'internal-resolution'}:{kind:'internal'},{kind:'delivery',customerRecipients:0}],
+            evidence:coordinationEvidence(operation.name,args,current,incident)}
         },execute:run,
-      }}:{}),
+      },
     })
   })
 }

@@ -22,10 +22,10 @@ const isNativeCustody=(source:{id:string;name:string})=>source.id.startsWith('na
 /** The 1 MB authored profile measures human-authored records only. Machine-ingested
  * records (events, alerts, receipts, their audit rows including rate notices, and
  * native custody sources) are charged to intake accounting, and received mail to
- * its own allocation, so no sender can make a human write fail. The outbox keeps
- * its own bounds. */
+ * its own allocation, so no sender can make a human write fail. Delivery history and idempotency receipts retain their own
+ * field and identity checks without consuming authored space. */
 export function authoredWorkspace(state:State) {
- const {apiOutbox,events,alerts,intakeReceipts,emailReceipts,emailQuarantine,emailSamples,...workspace}=state;
+ const {apiOutbox,apiOperations,events,alerts,intakeReceipts,emailReceipts,emailQuarantine,emailSamples,...workspace}=state;
  const incidents=state.incidents.map(incident=>{
   const timeline=incident.timeline.filter(entry=>!entry.actor.startsWith('source:'));
   if(incident.automaticDeclaration)return {id:incident.id,timeline,actions:incident.actions};

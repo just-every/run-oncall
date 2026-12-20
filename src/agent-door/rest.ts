@@ -37,10 +37,11 @@ export async function invokeRestRead(env: Bindings, request: Request, family: st
   const tool = family === 'services' ? id ? 'services.read' : 'services.list'
     : family === 'incidents' ? id ? 'incidents.read' : 'incidents.list'
     : family === 'schedules' ? 'schedules.read'
+    : family === 'reviews' ? 'reviews.read'
     : family === 'actions' ? 'actions.list'
     : family === 'responders' ? 'responders.list'
     : family === 'analytics' ? 'analytics.read' : 'integrations.read'
-  return door.invoke(`oncall.${tool}`, id && ['services', 'incidents', 'schedules'].includes(family) ? { id } : {}, who)
+  return door.invoke(`oncall.${tool}`, id && ['services', 'incidents', 'schedules', 'reviews'].includes(family) ? { id } : {}, who)
 }
 
 export async function invokeRestReceipt(env: Bindings, request: Request, family: string, key: string): Promise<CallResult> {
@@ -68,6 +69,15 @@ export function restMutation(family: string, input: Args, keyHash: string): { na
   }
   if (family !== 'incidents') fail('Unknown API family', 404)
   const common = select(input, ['incident', 'revision'])
+  if (input.type === 'note') return { name: 'oncall.notes.add', args: { ...common, text: input.text } }
+  if (input.type === 'review') {
+    if (!Number.isSafeInteger(input.materialWorkspaceRevision) || Number(input.materialWorkspaceRevision) < 0)
+      fail('Read the current review material before editing', 409)
+    // API admission advances the workspace exactly once to record lastUsed.
+    // Any intervening change still conflicts, including a source-only change.
+    return { name: 'oncall.reviews.update', args: { ...common, ...select(input, ['text','rootCause','impact','accept']),
+      materialWorkspaceRevision: Number(input.materialWorkspaceRevision) + 1 } }
+  }
   if (input.type === 'declare') return { name: 'oncall.incidents.declare', args: select(input, ['service', 'revision', 'title', 'summary', 'severity', 'alerts']) }
   if (input.type === 'transition' && input.state === 'acknowledged') return { name: 'oncall.incidents.acknowledge', args: { ...common, ...select(input, ['member', 'summary']) } }
   if (input.type === 'transition' && input.state === 'resolved') return { name: 'oncall.incidents.resolve', args: { ...common, ...select(input, ['summary']) } }

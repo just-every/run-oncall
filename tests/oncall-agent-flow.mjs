@@ -1008,6 +1008,8 @@ await (await import('./oncall-agent-triage.mjs')).triageReads();
 await agedReplayRetention();
 await agedActionSubmitRetention();
 await (await import('./oncall-agent-action-policy.mjs')).actionCompletionPolicy();
+await (await import('./oncall-agent-review.mjs')).incidentReviews();
+await (await import('./oncall-agent-owner-reads.mjs')).ownerReads();
 await agedResolutionReplay('autonomous',autonomousPolicy());
 await agedResolutionReplay('held',heldPolicy());
 

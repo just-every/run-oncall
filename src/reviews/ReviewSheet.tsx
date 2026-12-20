@@ -15,6 +15,9 @@ export function ReviewSheet({incident,state,canEdit,command,onOpenIncident,onSav
   const navigate=useNavigate(), sheet=useRef<HTMLDivElement>(null), failures=useActionFailure();
   const [material,setMaterial]=useState<Material|null>(null),[confirm,setConfirm]=useState(false),[accepting,setAccepting]=useState(false),[menu,setMenu]=useState(false);
   const canAccept=canEdit&&incident.state==='resolved'&&!incident.reviewAcceptance;
+  const acceptance=incident.reviewAcceptance;
+  const reviewer=acceptance && (incident.timeline.findLast(entry=>entry.review&&entry.actor===acceptance.by&&entry.at===acceptance.at)?.metadata?.agent?.label
+    ??state.members.find(member=>member.id===acceptance.by)?.name??'Former member');
   const snapshot=(i:Incident)=>({values:{text:i.review,rootCause:i.rootCause??i.reviewAcceptance?.rootCause??'',impact:i.impact??i.reviewAcceptance?.impact??''},revision:i.revision});
   const save=useAutosave({keepSaved:true,storageKey:'review:'+draftScope+':'+incident.id,snapshot:snapshot(incident),read:async()=>{const state:State=await request('/api/state');return snapshot(state.incidents.find(i=>i.id===incident.id)!);},write:async change=>{
     const result:Incident=await autosaveRequest('/api/command',{type:'review',incident:incident.id,revision:change.revision,field:change.field==='text'?'review':change.field,to:change.to});onSaved(result);return snapshot(result);
@@ -52,7 +55,7 @@ export function ReviewSheet({incident,state,canEdit,command,onOpenIncident,onSav
       <FailureLine failure={failures.failure}/>
       {(['text','rootCause','impact'] as const).map(field=><div key={field} className="review-edit"><label className="field"><span>{field==='text'?'Review':field==='rootCause'?'Root cause':'Impact'} <SavedState state={save.states[field]}/></span><textarea aria-label={field==='text'?'Review':field==='rootCause'?'Root cause':'Impact'} rows={field==='text'?4:3} maxLength={field==='text'?10000:3000} value={save.values[field]} readOnly={!canEdit||incident.state!=='resolved'} disabled={accepting} onChange={e=>{setConfirm(false);save.change(field,e.target.value,'text');}} onBlur={()=>save.blur(field)}/></label><SaveFeedback state={save.states[field]} retry={()=>save.retry(field)} useMine={()=>save.useMine(field)}/></div>)}
       {incident.state!=='resolved'&&<p>Resolve the incident before writing its review.</p>}
-      {incident.reviewAcceptance&&<p className="review-meta">Accepted by {state.members.find(m=>m.id===incident.reviewAcceptance!.by)?.name??'Former member'} · {shortTime(incident.reviewAcceptance.at)}</p>}
+      {acceptance&&<p className="review-meta">Accepted by {reviewer} · {shortTime(acceptance.at)}</p>}
       {accepting&&<p role="status">Wait for review acceptance to finish.</p>}
       {!canEdit&&<p>A responder or administrator can write and accept this review.</p>}
       {canAccept&&!accepting&&!Object.values(save.values).every(v=>v.trim())&&<p>Complete Review, Root cause and Impact to accept this review.</p>}

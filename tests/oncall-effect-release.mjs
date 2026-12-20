@@ -5,11 +5,19 @@ import {createHash,randomUUID} from 'node:crypto'
 const sha=value=>createHash('sha256').update(value).digest('hex')
 export const fixtureDeployment={RER_DEPLOY_SOURCE:sha('oncall-test-version').slice(0,40),
   RER_DEPLOY_FINGERPRINT:sha('oncall-test-worker'),RER_VERSION:{id:randomUUID()}}
-export async function localRelease(w) {
+export async function localRelease(w,coordination=false) {
   const bindings=new Map()
   const owner=await w.db.prepare("SELECT claim_id FROM oa_bootstrap WHERE singleton=1").first('claim_id')
   const imports=['uploads','plan','apply','reconcile','account-preview','undo'].map(action=>'imports.pagerduty.'+action+'.paused')
-  const modes=[
+  const modes=coordination ? [
+    ['incidents:read',['incidents.list','incidents.read','reviews.read','resources.read.incident','resources.read.review']],
+    ['incidents:write',['incidents.declare.internal','incidents.update.internal','incidents.acknowledge.internal',
+      'notes.add.internal','incidents.resolve.internal','reviews.update.internal']],
+    ['services:read',['services.list','services.read']],
+    ['responders:read',['responders.list']],
+    ['actions:read',['actions.read','actions.list','resources.read.action']],
+    ['actions:write',['actions.create.internal','actions.submit.internal']],
+  ] : [
     ['incidents:read',['incidents.list']],
     ['drills:read drills:write',['drills.inspect.suppressed','drills.prepare.suppressed','drills.enable.suppressed','drills.retire.unused','drills.acknowledge.suppressed']],
     ['incidents:write',['incidents.resolve.internal']],
@@ -27,7 +35,8 @@ export async function localRelease(w) {
   }
   const authority={epoch:bindings.size,bindings:[...bindings.values()].map(row=>row.id)}
   return {authority,claim(name){
-    const scope=name.startsWith('drills.')?'drills:read drills:write':name==='incidents.list'?'incidents:read':
+    const scope=coordination ? modes.find(([,names])=>names.includes(name)||names.includes(name+'.internal'))[0] :
+      name.startsWith('drills.')?'drills:read drills:write':name==='incidents.list'?'incidents:read':
       name==='imports.pagerduty'?'imports:write':name==='account-adopt'?'access:write imports:write':'incidents:write'
     return {scope,receiver:{...bindings.get(scope),binding_epoch:authority.epoch}}
   },async withdraw(scope){

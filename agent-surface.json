@@ -784,6 +784,20 @@
       ]
     },
     {
+      "name": "oncall.reviews.update",
+      "scope": "incidents:write",
+      "readOnly": false,
+      "classes": [
+        "standard",
+        "commitment",
+        "sensitive"
+      ],
+      "clauses": [
+        "OC-036",
+        "OC-053"
+      ]
+    },
+    {
       "name": "oncall.schedules.coverage",
       "scope": "schedules:read",
       "readOnly": true,
@@ -2235,6 +2249,155 @@
         "id": {
           "$from": "declare",
           "pointer": "/id"
+        }
+      }
+    },
+    {
+      "id": "review-draft",
+      "tool": "oncall.reviews.update",
+      "args": {
+        "incident": {
+          "$from": "declare",
+          "pointer": "/id"
+        },
+        "revision": {
+          "$from": "review-material",
+          "pointer": "/data/incidentRevision"
+        },
+        "materialWorkspaceRevision": {
+          "$from": "review-material",
+          "pointer": "/data/workspaceRevision"
+        },
+        "text": "Recorded recovery after rollback",
+        "rootCause": "Incompatible deployment",
+        "impact": "Elevated error rate",
+        "accept": false
+      },
+      "expect": [
+        {
+          "class": "standard"
+        },
+        {
+          "class": "sensitive"
+        }
+      ],
+      "target": {
+        "kind": "incident",
+        "id": {
+          "$from": "declare",
+          "pointer": "/id"
+        }
+      },
+      "inject": {
+        "class": "standard",
+        "by": "human"
+      },
+      "resource": {
+        "uriTemplate": "oncall://incidents/{id}",
+        "state": {
+          "id": {
+            "$from": "review-draft",
+            "pointer": "/id"
+          },
+          "revision": {
+            "$from": "review-draft",
+            "pointer": "/revision"
+          },
+          "timeline": {
+            "$from": "review-draft",
+            "pointer": "/timeline"
+          },
+          "review": {
+            "$from": "review-draft",
+            "pointer": "/review"
+          }
+        }
+      }
+    },
+    {
+      "id": "review-refresh",
+      "tool": "oncall.reviews.read",
+      "args": {
+        "id": {
+          "$from": "declare",
+          "pointer": "/id"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard"
+        },
+        {
+          "class": "sensitive"
+        }
+      ],
+      "target": {
+        "kind": "incident",
+        "id": {
+          "$from": "declare",
+          "pointer": "/id"
+        }
+      }
+    },
+    {
+      "id": "review-accept",
+      "tool": "oncall.reviews.update",
+      "args": {
+        "incident": {
+          "$from": "declare",
+          "pointer": "/id"
+        },
+        "revision": {
+          "$from": "review-refresh",
+          "pointer": "/data/incidentRevision"
+        },
+        "materialWorkspaceRevision": {
+          "$from": "review-refresh",
+          "pointer": "/data/workspaceRevision"
+        },
+        "text": "Recorded recovery after rollback",
+        "rootCause": "Incompatible deployment",
+        "impact": "Elevated error rate",
+        "accept": true
+      },
+      "expect": [
+        {
+          "class": "commitment"
+        },
+        {
+          "class": "sensitive"
+        }
+      ],
+      "target": {
+        "kind": "incident",
+        "id": {
+          "$from": "declare",
+          "pointer": "/id"
+        }
+      },
+      "inject": {
+        "class": "standard",
+        "by": "human"
+      },
+      "resource": {
+        "uriTemplate": "oncall://incidents/{id}",
+        "state": {
+          "id": {
+            "$from": "review-accept",
+            "pointer": "/id"
+          },
+          "revision": {
+            "$from": "review-accept",
+            "pointer": "/revision"
+          },
+          "timeline": {
+            "$from": "review-accept",
+            "pointer": "/timeline"
+          },
+          "review": {
+            "$from": "review-accept",
+            "pointer": "/review"
+          }
         }
       }
     },

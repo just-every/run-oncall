@@ -26,6 +26,8 @@ For a resolved incident, write a human-assessed root cause, impact and review, t
 
 Editing an accepted assessment saves a draft and clears its current acceptance. The earlier accepted root cause, impact and review stay in the immutable timeline. Accept the correction explicitly against newly loaded incident and workspace revisions; the next acceptance records the current human actor and appends another snapshot. A revoked reviewer can neither read the private material nor correct or accept it.
 
+[Authorized agents](agents.md#coordinate-and-review-an-incident) can draft or explicitly accept a review under company policy. A correction preserves prior snapshots. Generated material identifies agent assertions, and the timeline records who acted, for whom and who approved the call. An agent’s recovery claim remains separate from measured human recovery. Incident review never completes a follow-up.
+
 ## Follow required improvements
 
 Follow-ups have P1/P2/P3 priority, owner, a UTC calendar due date, a manual escalation contact and completion policy. They sort open first, then priority and due date. The due date runs through its full UTC day; overdue begins at 00:00 UTC the next day. Existing records retain their original evidence-completion behavior and are labeled legacy when attribution or policy was not recorded.
@@ -44,6 +46,8 @@ Automatic reminders, overdue escalation, recurring review and Jira/Linear/GitHub
 Explicit incident erasure retains an anonymous declaration case (random independent ID, service and declaration time only). The report and CSV include it with all durations unknown, without a drilldown or original incident identity. Erased responder load remains under “Erased member”; missing coverage produces no invented rate. Current archive/checkpoint restore must retain these cases. Earlier erasures cannot be reconstructed.
 
 ## Reversing the change safely
+
+Before undoing delegated reviews, pause agents, stop writers and verify an archive and a full installation backup on an isolated copy. Check all accepted snapshots and API receipts, including retained incidents and revoked clients. The earlier reader can reject agent acceptances and more than 1,000 receipts. Disable the new write offers in a forward change while retaining compatible validation, readback, migration 0190 and the receipt history. Do not rewrite actors, reopen completed follow-ups, convert approvals or roll back live data to an earlier backup.
 
 Version 0.5.77 rejects archives containing **any** P1 follow-up with `completionPolicy: "evidence"`, open or complete. It also rejects new submission events with a follow-up ID at any priority. Before reverting, pause agents, stop other writers and keep a verified backup of the current installation plus its protected archive. Inspect every incident's `actions`, including resolved and merged incidents. Test restoration on an isolated compatible build and compare policies, evidence, attribution, pending work and timeline history.
 

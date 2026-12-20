@@ -35,7 +35,7 @@ export async function runNativeOperation<T>(env:Bindings,tool:string,args:Record
   return withNativeOperation(env,operation,run)
 }
 
-export type NativePrincipal = Pick<ToolContext, 'person' | 'agent' | 'scopes' | 'clientId'>
+export type NativePrincipal = Pick<ToolContext, 'person' | 'agent' | 'scopes' | 'clientId' | 'ownerSponsorGuard'>
 export type NativeAccess = { state: State; member: Member; client?: Client; services: string[]; principal: NativePrincipal & {consent?: string}; guard: { sql: string; values: (string | number | null)[] } }
 const denied = (code = 'not_found'): never => { throw new ToolRefusal(code) }
 
@@ -59,6 +59,11 @@ export async function nativeAccess(env: Bindings, ctx: NativePrincipal, permissi
   const services = client?.services ?? state.services.map(row => row.id)
   if (service !== undefined && (typeof service !== 'string' || !services.includes(service) || !state.services.some(row => row.id === service))) return denied()
   const guard = { sql: "EXISTS(SELECT 1 FROM oc_members WHERE id=? AND json_extract(data,'$.active')=1 AND json_extract(data,'$.role')=?)", values: [member.id, member.role] as (string | number | null)[] }
+  if (ctx.ownerSponsorGuard) {
+    if (!permission.endsWith(':read')) return denied('insufficient_scope')
+    guard.sql += ' AND EXISTS(' + ctx.ownerSponsorGuard.sql + ')'
+    guard.values.push(...ctx.ownerSponsorGuard.params)
+  }
   if (client) {
     guard.sql += " AND EXISTS(SELECT 1 FROM oc_api_clients WHERE id=? AND json_extract(data,'$.active')=1 AND json_extract(data,'$.revision')=? AND json_extract(data,'$.owner')=?) AND EXISTS(SELECT 1 FROM oc_api_credentials WHERE client=?)"
     guard.values.push(client.id, client.revision, member.id, client.id)
@@ -79,7 +84,6 @@ export async function persistNative(env: Bindings, access: NativeAccess, extra: 
     if (!operation.entity) throw new Error('Native operation has no target')
     operation.revision=access.state.incidents.find(row=>row.id===operation.entity)?.revision??operation.revision
     ;(access.state.apiOperations??=[]).push({...operation})
-    if(access.state.apiOperations.length>1000)throw new ToolRefusal('capacity_exceeded')
   }
   const durable = (access.state.apiOutbox ?? []).filter(item => access.state.incidents.some(incident => incident.timeline.some(entry => entry.id === item.entry && entry.metadata?.agent?.agent.id === access.principal.agent.id)))
   const who=JSON.stringify({person:{id:access.member.id},agent:access.principal.agent,scopes:access.principal.scopes,clientId:access.principal.clientId,consent:access.principal.consent})
