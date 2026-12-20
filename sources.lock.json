@@ -1756,7 +1756,7 @@
       "executable": false
     },
     "scripts/installer/archive-policy.mjs": {
-      "sha256": "e6b54dcdfa5261b430a9331626dde69a99afb5890c1011dd5ed8fad7876c4ce5",
+      "sha256": "6ccf801f8bf5d38309034d96233b33a945e42c2eec078efa5d02c8559cbbd7b7",
       "executable": false
     },
     "scripts/installer/audit-archive.mjs": {
@@ -7672,7 +7672,7 @@
       "executable": false
     },
     "tests/oncall-agent-checklist-portable.mjs": {
-      "sha256": "33450c65ad6c9ed50b818c88cedd69263f27a2164112aa1d78ca3983423ad7e9",
+      "sha256": "616ae81a4dd32af27fc680095531fe4c8a6f0b83b4172e42066ac3f8906bcbbb",
       "executable": false
     },
     "tests/oncall-agent-checklist.mjs": {

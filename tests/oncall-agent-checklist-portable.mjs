@@ -7,7 +7,7 @@ import {createPortability,readArchive} from '../src/modules/portability/index.mj
 import policy from '../scripts/installer/archive-policy.mjs';
 
 const source = await agentRuntime();
-let archive, saved, rule, publisher, published, declared;
+let archive, saved, rule, publisher, published, declared, grouping, child;
 try {
   const {command, current, record, json} = await setup(source);
   assert.equal((await source.adopt()).status,200);
@@ -28,6 +28,28 @@ try {
     checklist:[{id:'region',text:'Identify the region'}],reason:'Prepare future incidents'})).result.structuredContent.template;
   declared = await command({type:'declare',service,title:'Portable declaration',summary:'Synthetic',severity:'info'});
   assert.equal(declared.template.delegation,publisher.id);
+  // This service has no other delegation that could cause it to be rewritten.
+  const isolated = 'warehouse';
+  const owner = (await json('/api/workspace')).member.id;
+  await command({type:'service',id:isolated,name:'Warehouse',environment:'production',owner,runbook:[],pager:''});
+  grouping = await command({type:'grouping-delegate',service:isolated,agent:source.context.agentId,
+    workspaceRevision:(await json('/api/state')).revision});
+  const key = randomUUID();
+  await json('/api/sources',{id:'scanner',key,scopes:[isolated]});
+  const response = await source.request(source.origin+'/api/ingress/scanner',{method:'POST',
+    headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+    body:JSON.stringify({source:'scanner',eventId:randomUUID(),key:'scanner',generation:'a',service:isolated,
+      environment:'production',intent:'trigger',severity:'warning',title:'Scanner delays',observedAt:new Date().toISOString(),evidence:''})});
+  assert.equal(response.status,201);
+  const event = await response.json();
+  const alert = (await json('/api/state')).alerts.find(row=>row.events.includes(event.id));
+  const parent = await command({type:'declare',service:isolated,title:'Inventory',summary:'Delayed',severity:'warning',alerts:[alert.id]});
+  const correction = await source.tool('oncall.incidents.split',{service:isolated,incident:parent.id,revision:parent.revision,
+    delegation:grouping.id,alerts:[{id:alert.id,revision:alert.revision??1}],title:'Scanning',summary:'Scanners offline',
+    reason:'Separate hardware fault',idempotency_key:randomUUID()});
+  assert.equal(correction.result.isError,false);
+  child = (await json('/api/state')).incidents.find(row=>row.id===correction.result.structuredContent.target.id);
+  assert.equal(child.splitFrom.incident,parent.id);
   const {exports} = await createPortability({db:source.db,policy});
   const id = await exports.create();
   let status = await exports.status(id);
@@ -56,6 +78,9 @@ try {
   assert.equal(service.templateDelegation,undefined);
   assert.deepEqual(service.incidentTemplates,[published]);
   assert.deepEqual(await row('oc_incidents',declared.id),declared);
+  assert.deepEqual(await row('oc_incidents',child.id),child);
+  assert.deepEqual(await row('oc_audit',grouping.id),grouping);
+  assert.equal((await row('oc_services',child.service)).groupingDelegation,undefined);
   assert.deepEqual(await destination.outboundRequests(),[]);
-  console.log('PASS portable export to empty installation, audit and edits retained, checklist and publication grants inactive after restart');
+  console.log('PASS portable export to empty installation, audit and edits retained, checklist, grouping and publication grants inactive after restart');
 } finally { await destination.close(); }
