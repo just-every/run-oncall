@@ -1,3 +1,35 @@
+# 0.5.77 · 2026-12-20
+
+- A Business can now page the verified owner and a second responder by email. The owner must allow the exact team address in the same Business, the recipient must confirm it, and the recipient must separately opt in to immediate high-urgency pages. The sponsor’s statement leaves the new rule held. See [Business email and consent](docs/paging.md#business-email-and-consent).
+- Use **Notify everyone** on one direct escalation level for simultaneous coverage. A primary and backup rota pages in sequence. An agent can check both levels with `oncall.policies.read_rota`. Saving an unreachable person by exception gives no permission to page.
+- `oncall.incidents.read` now reports local page outcomes and the number of distinct members whose pages the sender accepted. Page evidence omits destinations. A missing Business receipt leaves the handoff unknown. Oncall receives no inbox or handset confirmations. Check acknowledgment separately. See [Check pages for one incident](docs/agents.md#check-pages-for-one-incident).
+- Migration `0189_page_consent.sql` stores mailbox choices locally. This release leaves paging off by default. Keep your existing pager primary. Texts and stock Business sign-in mail remain owner-only.
+
+### Upgrade from 0.5.76
+
+Upgrade from v0.5.76 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session. Stop if the view is unavailable or incomplete. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the serving installation database directly. Require two zero counts in one fresh read immediately before the change. Stop on missing or conflicting evidence.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
+
+Before upgrading a Business sender, confirm that its relay supports `POST /api/managed-mail/reach`. Oncall checks each exact recipient immediately before each Business email page, including the owner. It requires a fresh HTTP 200 with only `{"reachable":true}`. A missing route blocks even owner pages. The relay checks permission again at submission. Keep `MAIL_RECIPIENTS=owner` for owner-only sign-in. With `MAIL_PROVIDER=rer`, paging now reports email mode `team` and can include opted-in responders.
+
+Keep the project pin at rer 0.2.233 and use an installed launcher at 0.2.238 or later. For hosted D1, record the serving Worker and bindings and take a Time Travel bookmark immediately before the change. Apply `migrations/core/0189_page_consent.sql` once after 0188. Preserve earlier migrations. No existing rule or import grants mailbox consent. Stage agent additions with `enabled: false`. Requesting an opt-in sends mail and needs separate authorization. Editing the member or rule set retires that member’s choices. The recipient can stop pages with the private link.
+
+For agents, handle `paging` values `CONFIGURED` and `OFF` separately from historical `pageEvidence`. Use the existing `incidents:read` scope. Neither sender configuration nor a recorded acceptance establishes delivery.
+
+### Return to owner-only Business paging
+
+Before reverting Oncall or withdrawing relay reach, pause dependent paging and new intake, check for idle runs and deliveries as above, and reconcile queued, in-flight and uncertain handoffs with the relay. Preserve queue keys and bodies. Never replay accepted or uncertain work. Remove reader dependencies on the new fields. Restore the v0.5.76 Worker with `MAIL_RECIPIENTS=owner` on the same stores before withdrawing reach. Keep 0189, the migration ledger and all later history. Do not rewind D1. Keep paging paused during the return. Before upgrading again, retire prior choices and require fresh opt-ins.
+
 # 0.5.76 · 2026-12-17
 
 - Oncall now declares its PagerDuty and Opsgenie move-ins in `importers.json`, so a Business plan or an agent that replaces either tool finds **Settings → Move in** (a saved file or a read-only key) and the [Move in guide](docs/move-in.md).
