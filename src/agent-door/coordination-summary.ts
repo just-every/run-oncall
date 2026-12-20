@@ -51,7 +51,8 @@ export function coordinationSummary(operation: string, args: Record<string, unkn
 export async function presentCoordinationSummary(db: D1Database, tool: string, summary: ApprovalDisplaySummary): Promise<ApprovalSummary | undefined> {
   const operation = tool.replace(/^oncall\./, '');
   if (!['incidents.declare', 'incidents.update', 'incidents.acknowledge', 'incidents.resolve', 'notes.add', 'reviews.update', 'actions.create', 'actions.submit'].includes(operation) || !('items' in summary)) return;
-  const args: Record<string, unknown> = {};
+  if (summary.items?.[0] === 'Return the current link only') return {target:summary.target, items:summary.items};
+  const args: Record<string, unknown> = {};;
   const keys = new Set(['item','done','state','summary','text','reason','description','evidence','service','incidentType','title','severity','urgency','priority','users','policy','member','role','minutes','owner','due','completionPolicy','action','rootCause','impact','accept','materialRevision','materialWorkspaceRevision']);
   for (const item of summary.items ?? []) {
     const at = item.indexOf(': '), key = item.slice(0, at), value = item.slice(at + 2);

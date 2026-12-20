@@ -1,3 +1,4 @@
+import { existingDeclaration } from './grouping-tools'
 import type { Bindings } from '../auth.server'
 import { checklistTarget } from '../incident-workflows/template'
 import { command, fail, type Incident } from '../family/response-operations/domain'
@@ -34,7 +35,7 @@ type Operation = {
   input(args: Args): Record<string, unknown>
 }
 const operations: Operation[] = [
-  { name: 'incidents.declare', title: 'Declare an incident', description: 'Declare native coordination with a copied runbook and the current frozen template. Optionally choose incidentType from oncall.templates.read. Inspect template.version on the result. Paging remains off. Revision is the current workspace revision.', scope: 'incidents:write', clauses: ['OC-004', 'OC-050', 'OC-056'],
+  { name: 'incidents.declare', title: 'Declare an incident', description: 'Declare native coordination with a copied runbook and the current frozen template. Optionally choose incidentType from oncall.templates.read. Inspect template.version on the result. Paging remains off. Revision is the current workspace revision. Already linked alerts return the existing incident reference with incidents:read. Inspect mixed links with incidents.grouping.', scope: 'incidents:write', clauses: ['OC-004', 'OC-050', 'OC-056'],
     properties: { service: string(100), revision, incidentType: string(100), title: string(300), summary: string(), severity: { enum: ['critical', 'warning', 'info'] }, alerts: { type: 'array', items: string(100), maxItems: 200, uniqueItems: true } }, required: ['service', 'title', 'summary', 'severity'],
     input: a => ({ type: 'declare', service: a.service, incidentType: a.incidentType, title: a.title, summary: a.summary, severity: a.severity, alerts: a.alerts ?? [] }) },
   { name: 'incidents.update', title: 'Update an incident', description: 'Complete or reopen a frozen response checklist item (template-check, item ID and boolean done) only with your sponsoring commander’s incident or continuing service designation. Record progress only. Reassign responsibility, change a coordination role, record mitigation or recovery, record a manual page, snooze, cancel pending deadlines, or explicitly expire a due deadline at the current revision. Paging remains OFF.', scope: 'incidents:write', clauses: ['OC-004', 'OC-027', 'OC-050', 'OC-058'],
@@ -93,7 +94,7 @@ function coordinationEvidence(name:string, args:Args, current:Awaited<ReturnType
 export function coordinationTools(env: Bindings): ToolDefinition[] {
   return operations.map(operation => {
     const surfaceId = `oncall.${operation.name}.internal`
-    const access = async (args: Args, ctx: ToolContext) => {
+    const access = async (args: Args, ctx: ToolContext, replay = false) => {
       const current = await nativeAccess(env, ctx, operation.scope)
       const manualPage = operation.name === 'incidents.update' && args.change === 'manual-page'
       const incident = manualPage || args.incident === undefined ? undefined : current.state.incidents.find(row => row.id === args.incident)
@@ -112,11 +113,12 @@ export function coordinationTools(env: Bindings): ToolDefinition[] {
         if (services.some(id => !current.services.includes(id))) fail('Record not found in this client scope', 404)
         manual = { pagingRevision: snapshot.revision, services }
       }
-      return { current, incident, manual }
+      const existing = operation.name === 'incidents.declare' ? existingDeclaration(current, args, replay) : undefined
+      return { current, incident, manual, existing }
     }
     const run = (args:Args, ctx:ToolContext, fence?:EffectFence) => nativeCall(async () => {
         if(!fence&&operation.name==='incidents.update'&&args.change==='expire-deadline')return expireAgentDeadline(env,args,ctx)
-        const { current, incident } = await access(args, ctx)
+        const { current, incident, existing } = await access(args, ctx)
         if (fence) {
           fence=sponsorFence(ctx,fence)
           const evidence=coordinationEvidence(operation.name, args, current, incident)
@@ -128,6 +130,13 @@ export function coordinationTools(env: Bindings): ToolDefinition[] {
         }
         const currentRevision = incident?.revision ?? current.state.revision
         if ((incident||args.revision!==undefined)&&args.revision !== currentRevision) throw new ToolRefusal('revision_conflict', 'Native revision changed; reload before applying', { current_revision: currentRevision })
+        if (existing) {
+          const guard = await env.DB.prepare(`SELECT 1 FROM workspace_control WHERE id=1 AND revision=? AND (${current.guard.sql})`)
+            .bind(current.state.revision, ...current.guard.values).first()
+          if (!guard) throw new ToolRefusal('revision_conflict')
+          return {result:{outcome:'already_linked', id:existing.id, revision:existing.revision},
+            resources:[{uri:'oncall://incidents/' + existing.id, name:'Existing incident'}]}
+        }
         const actor = nativeActor(current, ctx)
         actor.agent = { ...actor.agent!, approvers: ctx.approvers.map(({ id, name }) => ({ id, name })) }
         const nativeInput=operation.input(args)
@@ -166,7 +175,7 @@ export function coordinationTools(env: Bindings): ToolDefinition[] {
       inputSchema: { type: 'object', additionalProperties: false, properties: operation.properties, required: operation.required },
       outputSchema: { type: 'object', properties: { id: string(100), revision: { type: 'integer', minimum: 1 } }, required: ['id', 'revision'] },
       classify: (args, ctx, completed) => nativeCall(async () => {
-        const { incident, manual } = await access(args, ctx)
+        const { incident, manual } = await access(args, ctx, !!completed)
         const deadlineChange = operation.name === 'incidents.update' && ['snooze', 'cancel-deadline', 'expire-deadline'].includes(String(args.change))
         // Completed facts come only from Base's exact committed call; native
         // sponsorship and service scope still gate the replay above.
@@ -182,7 +191,7 @@ export function coordinationTools(env: Bindings): ToolDefinition[] {
         return [primary, ...(count ? [{ class: 'sensitive' as const, facts: { measure: count, kind: 'personal_or_incident_evidence' } }] : []), ...(manual || deadlineService ? [{ class: 'live' as const, facts: { measure: 1, service: manual ? manual.services.join(', ') : deadlineService! } }] : [])]
       }),
       target: (args, ctx) => nativeCall(async () => {
-        const { current, incident } = await access(args, ctx)
+        const { current, incident, existing } = await access(args, ctx)
         if (operation.name === 'incidents.update' && args.change === 'template-check') {
           if (!incident) throw new ToolRefusal('not_found')
           if (args.revision !== incident.revision) throw new ToolRefusal('revision_conflict', 'Reload the current checklist', { current_revision: incident.revision })
@@ -201,12 +210,15 @@ export function coordinationTools(env: Bindings): ToolDefinition[] {
           if (args.revision !== incident.revision) throw new ToolRefusal('revision_conflict', 'Native revision changed; reload before applying', { current_revision: incident.revision })
         }
         if (incident) return { kind: 'incident', id: incident.id }
+        if (existing) return {kind:'incident', id:existing.id}
         const service = current.state.services.find(row => row.id === args.service)!
         return { kind: 'service', id: service.id }
       }),
       revision: (args, ctx) => nativeCall(async () => { const { current, incident } = await access(args, ctx); return incident?.revision ?? current.state.revision }),
       summary: (args, ctx) => nativeCall(async () => {
-        const { current, incident, manual } = await access(args, ctx)
+        const { current, incident, manual, existing } = await access(args, ctx)
+        if (existing) return {target:{id:existing.id, name:'Existing incident'},
+          items:['Return the current link only', existing.id, 'Revision ' + existing.revision]}
         // Fresh preparation checks the scoped incident before creating an approval.
         // Replays skip summary; approval execution checks drift at the write guard.
         if (operation.name === 'incidents.resolve' && incident && !ctx.approvers.length && args.revision !== incident.revision) {

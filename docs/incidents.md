@@ -130,6 +130,12 @@ A service’s versioned response policy defaults to alert-only and silent recove
 
 Incident workflows retain the target ID when related incidents merge; source IDs become aliases, and their original roles, runbooks, checklists and timelines remain visible with who merged, when and why. Open follow-ups keep their original source custody and remain editable from the target’s retained-source panel, without duplicating a remediation obligation. Splitting selected alert groups creates a separate incident in the same response state and records both sides of the decision. Each declaration keeps its service template version, severity wording, impact prompt, incident type and response checklist. Publishing a new version leaves existing incidents unchanged. All versions and item changes are retained within the workspace storage limit.
 
+### Delegate alert grouping
+
+As an administrator, open **Settings → Services → select the service → Alert grouping delegation**. Choose **Delegate alert grouping**. Enter the ID of an admitted agent you sponsor, or choose your service account. Use an agent ID only. Select **Authorize grouping**. The agent needs both `incidents:read` and `grouping:write`. For a new local client, choose **Correct alert grouping through MCP**. Existing clients and grants receive no grouping permission automatically.
+
+Only one designation is current per service. **Change grouping agent** replaces it. **Withdraw grouping access** ends it immediately. Withdrawing access, revoking the client, removing the administrator's authority or restoring a checkpoint requires a fresh designation for future changes. Older pending requests cannot use a replacement designation. Read both timelines before correcting a grouping. An authorized person can still merge or split manually. A [compensating change](agents.md#correct-alert-grouping) keeps the original decision and reason visible.
+
 ### Delegate template publication
 
 As a current administrator, open **Settings → Services → select the service → Incident template → Delegate template publication**. Enter the ID of an admitted agent you sponsor, or select your active service account with **Incident templates → Read and change** for this service. Never enter a credential. Choose **Authorize publisher**. This designates one publisher for this service. It works even before the first template exists. [The agent guide](agents.md#publish-a-template-for-future-incidents) explains reading the current version and publishing under company policy.

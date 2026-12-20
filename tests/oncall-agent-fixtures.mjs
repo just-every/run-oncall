@@ -41,9 +41,11 @@ export default async function prepare({ phase, request, origin, cookie }) {
     key: source, generation: source, intent, severity: 'warning', title: 'Synthetic alert classification',
     observedAt: new Date().toISOString(), evidence: '',
   }, { bearer: sourceKey, status: 201 });
-  if (phase === 'initial') return { clients };
+  const prepared = await prepareGroupingFixture(http, phase, source);
+  clients.grouping = prepared.client;
+  if (phase === 'initial') return {clients};
 
-  const values = { drill: { verifier: createHash('sha256').update(randomBytes(32).toString('hex')).digest('hex') }, manualPage: { operationId: randomUUID() } };
+  const values = { grouping:prepared.records, drill: { verifier: createHash('sha256').update(randomBytes(32).toString('hex')).digest('hex') }, manualPage: { operationId: randomUUID() } };
   const eraseClient = (await http('/api/automation/clients', { name: `Synthetic erasure client ${phase}`,
     key: `synthetic-oncall-erasure-client-${phase}-credential`, services: ['agent-service'], permissions: ['incidents:read'] }, { status: 201 })).body;
   values.eraseClient = { id: eraseClient.id, confirmation: 'erase ' + eraseClient.id };
@@ -94,6 +96,29 @@ export default async function prepare({ phase, request, origin, cookie }) {
   values.accountUpload = { name: 'pagerduty-fixture.json', totalBytes: bytes.length, totalChunks: 1, index: 0,
     bundleSha256: checksum, chunkSha256: checksum, base64: bytes.toString('base64') };
   return { values, clients };
+}
+
+export async function prepareGroupingFixture(http, phase, source) {
+  const groupingService = 'agent-foreign-service';
+  const groupingKey = randomBytes(32).toString('hex');
+  const grouping = (await http('/api/automation/clients', {name:'Grouping ' + phase, key:groupingKey,
+    services:[groupingService], permissions:['incidents:read','grouping:write']}, {status:201})).body;
+  const client = {token:groupingKey, clientId:grouping.id,
+    agent:{id:'oncall-client:' + grouping.id, name:grouping.name, specialist:'oncall-responder'}};
+  if (phase === 'initial') return {client};
+  const before = (await http('/api/state')).body;
+  const alert = before.alerts.find(row => row.source === source);
+  await http('/api/command', {type:'grouping-delegate', service:groupingService,
+    agent:client.agent.id, workspaceRevision:before.revision});
+  const declare = async (title, alerts) => (await http('/api/command', {type:'declare', service:groupingService,
+    title, summary:'Synthetic recovered signal', severity:'warning', alerts})).body;
+  let target = await declare('Keep ' + phase, []);
+  for (const state of ['acknowledged','recovered']) {
+    target = (await http('/api/command',{type:'transition',incident:target.id,revision:target.revision,
+      state,summary:'Retain evidence',...(state==='recovered'?{evidence:'https://evidence.example.invalid/grouping'}:{})})).body;
+  }
+  const linked = await declare('Retain ' + phase, [alert.id]);
+  return {client, records:{target:target.id, revision:target.revision, source:linked.id, alert:alert.id}};
 }
 
 /** A real human's native recovery gives resolution a retained evidence record. */

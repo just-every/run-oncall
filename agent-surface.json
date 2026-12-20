@@ -375,6 +375,17 @@
       ]
     },
     {
+      "name": "oncall.incidents.grouping",
+      "scope": "incidents:read",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "OC-050"
+      ]
+    },
+    {
       "name": "oncall.incidents.list",
       "scope": "incidents:read",
       "readOnly": true,
@@ -385,6 +396,18 @@
       "clauses": [
         "OC-003",
         "OC-053"
+      ]
+    },
+    {
+      "name": "oncall.incidents.merge",
+      "scope": "grouping:write",
+      "readOnly": false,
+      "classes": [
+        "standard",
+        "sensitive"
+      ],
+      "clauses": [
+        "OC-050"
       ]
     },
     {
@@ -424,6 +447,18 @@
       "clauses": [
         "OC-004",
         "OC-056"
+      ]
+    },
+    {
+      "name": "oncall.incidents.split",
+      "scope": "grouping:write",
+      "readOnly": false,
+      "classes": [
+        "standard",
+        "sensitive"
+      ],
+      "clauses": [
+        "OC-050"
       ]
     },
     {
@@ -4474,6 +4509,159 @@
           "class": "sensitive"
         }
       ]
+    },
+    {
+      "id": "grouping-inspect",
+      "tool": "oncall.incidents.grouping",
+      "client": "grouping",
+      "args": {
+        "service": "agent-foreign-service",
+        "alert": {
+          "$fixture": "grouping",
+          "pointer": "/alert"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ],
+      "target": {
+        "kind": "incident",
+        "id": {
+          "$fixture": "grouping",
+          "pointer": "/source"
+        }
+      }
+    },
+    {
+      "id": "grouping-merge",
+      "tool": "oncall.incidents.merge",
+      "client": "grouping",
+      "args": {
+        "service": "agent-foreign-service",
+        "delegation": {
+          "$from": "grouping-inspect",
+          "pointer": "/delegation"
+        },
+        "alerts": {
+          "$from": "grouping-inspect",
+          "pointer": "/alerts"
+        },
+        "incident": {
+          "$fixture": "grouping",
+          "pointer": "/target"
+        },
+        "reason": "Correct synthetic alert grouping",
+        "revision": {
+          "$fixture": "grouping",
+          "pointer": "/revision"
+        },
+        "source": {
+          "$from": "grouping-inspect",
+          "pointer": "/incident"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        },
+        {
+          "class": "sensitive"
+        }
+      ],
+      "target": {
+        "kind": "incident",
+        "id": {
+          "$fixture": "grouping",
+          "pointer": "/target"
+        }
+      },
+      "resource": {
+        "uriTemplate": "oncall://incidents/{id}",
+        "state": {
+          "id": {
+            "$from": "grouping-merge",
+            "pointer": "/target/id"
+          },
+          "revision": {
+            "$from": "grouping-merge",
+            "pointer": "/target/revision"
+          }
+        }
+      },
+      "eventWitness": {
+        "type": "incidents.merge",
+        "resourceScope": "incidents:read"
+      }
+    },
+    {
+      "id": "grouping-split",
+      "tool": "oncall.incidents.split",
+      "client": "grouping",
+      "args": {
+        "service": "agent-foreign-service",
+        "delegation": {
+          "$from": "grouping-inspect",
+          "pointer": "/delegation"
+        },
+        "alerts": {
+          "$from": "grouping-inspect",
+          "pointer": "/alerts"
+        },
+        "incident": {
+          "$fixture": "grouping",
+          "pointer": "/target"
+        },
+        "reason": "Correct synthetic alert grouping",
+        "revision": {
+          "$from": "grouping-merge",
+          "pointer": "/target/revision"
+        },
+        "title": "Separate synthetic signal",
+        "summary": "Independent impact"
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        },
+        {
+          "class": "sensitive"
+        }
+      ],
+      "target": {
+        "kind": "incident",
+        "id": {
+          "$fixture": "grouping",
+          "pointer": "/target"
+        }
+      },
+      "resource": {
+        "uriTemplate": "oncall://incidents/{id}",
+        "state": {
+          "id": {
+            "$from": "grouping-split",
+            "pointer": "/target/id"
+          },
+          "revision": {
+            "$from": "grouping-split",
+            "pointer": "/target/revision"
+          }
+        }
+      },
+      "eventWitness": {
+        "type": "incidents.split",
+        "resourceScope": "incidents:read"
+      }
     }
   ],
   "verification": {

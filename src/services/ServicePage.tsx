@@ -3,6 +3,7 @@ import type {Member, Service, State} from '../family/response-operations/domain'
 import {ResponsePolicy} from '../response-policy/ResponsePolicy';
 import {standingDecision} from '../incident-workflows/checklist-standing';
 import {ChecklistAccess} from '../incident/ChecklistAccess';
+import {GroupingAccess} from '../incident-workflows/GroupingAccess';
 import {ServiceTemplateSettings} from '../incident-workflows/TemplateSettings';
 import {UrgencyPolicy} from '../urgency/UrgencyPolicy';
 import {CorrelationSettings, WorkflowSettings} from '../orchestration/Settings';
@@ -36,6 +37,7 @@ export function ServicePage({service, state, actor, admin, busy, command, run, r
     <div className="service-policies" ref={policies}>
       <ResponsePolicy service={service} state={state} admin={admin} busy={busy} run={run} refresh={refresh}/>
       <details><summary>Incident template</summary><ServiceTemplateSettings state={state} service={service} member={actor} busy={busy} send={command} refresh={refresh}/></details>
+      {admin && <GroupingAccess state={state} service={service} member={actor} busy={busy} send={command}/>}
       {(admin || actor.role === 'responder' && standingDecision(state, service, actor.id)) && <details>
         <summary>Continuing checklist delegation</summary>
         <ChecklistAccess state={state} service={service} actor={actor} busy={busy} submit={command}/>

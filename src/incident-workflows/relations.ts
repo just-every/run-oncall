@@ -1,3 +1,4 @@
+import { groupingHistory, prepareGrouping } from './grouping.ts';
 import { checklistDecision } from './checklist-standing.ts';
 import { authority, fail, text, type Alert, type Entry, type Incident, type Member, type State } from '../family/response-operations/domain.ts';
 import type { IncidentRelations, RelatedIncident, RetainedTimelineEntry } from './types-relations.ts';
@@ -61,8 +62,12 @@ function editable(state: State, id: unknown, revision: unknown): RelatedIncident
 /** Validate every input and prepare every allocation before changing any held object. */
 export function relationCommand(state: State, actor: Member, input: any, at: string): Incident | null {
   if (!['merge-incidents', 'split-incident'].includes(input.type)) return null;
-  if (actor.machine) fail('Incident merge and split require a current human responder', 403);
   authority(state, actor);
+  if (actor.machine) {
+    const prepared = prepareGrouping(state, actor, input);
+    if (Date.parse(at) < Date.parse(prepared.decision.at)) fail('Grouping predates delegation');
+    input = prepared.command;
+  }
   const fields = input.type === 'merge-incidents' ? ['type', 'incident', 'revision', 'sources', 'reason'] :
     ['type', 'incident', 'revision', 'alerts', 'title', 'summary', 'reason'];
   if (!exact(input, fields)) fail('Invalid incident relation command fields');
@@ -158,13 +163,27 @@ export function incidentAlertLinkAllowed(state: State, incident: Incident, alert
 const exact = (value: any, keys: string[]) => value && typeof value === 'object' && !Array.isArray(value) &&
   Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 function attribution(state: State, value: any, incident: Incident) {
-  if (!state.members.some(member => member.id === value.by) || typeof value.at !== 'string' ||
+  if (typeof value.at !== 'string' ||
     !Number.isFinite(Date.parse(value.at)) || Date.parse(value.at) < Date.parse(incident.createdAt) ||
     text(value.reason, 'Incident relation reason', 3000) !== value.reason) fail('Invalid incident relation attribution');
 }
 
 /** Call after ordinary incident shapes/entries are checked during archive validation. */
 export function validateIncidentRelations(state: State): void {
+  const receipts = groupingHistory(state);
+  function verify(source: Incident, target: Incident, left?: Entry, right?: Entry, audit?: Entry) {
+    if (!left || !right || !audit || !sameValue(left.metadata?.agent, audit.metadata?.agent) ||
+        !sameValue(right.metadata?.agent, audit.metadata?.agent)) fail('Missing attributed grouping explanation');
+    if (!audit.metadata?.agent) {
+      if (!state.members.some(row => row.id === audit.actor)) fail('Unknown grouping author');
+      return;
+    }
+    const saved = audit.grouping;
+    if (!saved || !audit.operationId || !left.metadata?.agent || left.operationId !== audit.operationId ||
+        right.operationId !== audit.operationId || receipts.get(audit.operationId) !== source.service ||
+        source.service !== target.service || saved.sourceRevision > source.revision || saved.targetRevision > target.revision)
+      fail('Invalid grouping attribution');
+  }
   const claimedSources = new Set<string>();
   const linkedAlerts = new Map<string, string>();
   for (const incident of state.incidents as RelatedIncident[]) {
@@ -188,8 +207,8 @@ export function validateIncidentRelations(state: State): void {
         Date.parse(merge.at) < Date.parse(target.createdAt)) fail('Invalid incident alias target');
       const description = mergeText(incident, target, merge.reason);
       const matches = (row: Entry) => row.kind === 'merge' && row.actor === merge.by && row.at === merge.at && row.text === description;
-      if (!incident.timeline.some(matches) || !target.timeline.some(matches) ||
-        !state.audit.some(row => row.kind === 'merge-incidents' && row.actor === merge.by && row.at === merge.at && row.text === description)) fail('Missing attributed merge explanation');
+      verify(incident, target, incident.timeline.find(matches), target.timeline.find(matches),
+        state.audit.find(row => row.kind === 'merge-incidents' && row.actor === merge.by && row.at === merge.at && row.text === description));
     }
     if (incident.splitFrom !== undefined) {
       const split = incident.splitFrom;
@@ -210,9 +229,10 @@ export function validateIncidentRelations(state: State): void {
       const description = splitText(source, incident, split.alerts, split.reason);
       const first = incident.timeline[0];
       if (!first || first.kind !== 'split' || first.actor !== split.by || first.at !== split.at ||
-        !first.text.startsWith(description + '\nImpact: ') || !first.lifecycle || first.lifecycle.from !== null ||
-        !source.timeline.some(row => row.kind === 'split' && row.actor === split.by && row.at === split.at && row.text === description) ||
-        !state.audit.some(row => row.kind === 'split-incident' && row.actor === split.by && row.at === split.at && row.text === description)) fail('Missing attributed split explanation');
+        !first.text.startsWith(description + '\nImpact: ') || !first.lifecycle || first.lifecycle.from !== null) fail('Missing attributed split explanation');
+      verify(source, incident,
+        source.timeline.find(row => row.kind === 'split' && row.actor === split.by && row.at === split.at && row.text === description), first,
+        state.audit.find(row => row.kind === 'split-incident' && row.actor === split.by && row.at === split.at && row.text === description));
     }
     if (incident.alerts.some(id => {
       const alert = state.alerts.find(row => row.id === id);

@@ -5,7 +5,7 @@ import {createHash,randomUUID} from 'node:crypto'
 const sha=value=>createHash('sha256').update(value).digest('hex')
 export const fixtureDeployment={RER_DEPLOY_SOURCE:sha('oncall-test-version').slice(0,40),
   RER_DEPLOY_FINGERPRINT:sha('oncall-test-worker'),RER_VERSION:{id:randomUUID()}}
-export async function localRelease(w,coordination=false) {
+export async function localRelease(w,coordination=false,additional=[]) {
   const bindings=new Map()
   const owner=await w.db.prepare("SELECT claim_id FROM oa_bootstrap WHERE singleton=1").first('claim_id')
   const imports=['uploads','plan','apply','reconcile','account-preview','undo'].map(action=>'imports.pagerduty.'+action+'.paused')
@@ -24,6 +24,7 @@ export async function localRelease(w,coordination=false) {
     ['imports:write',imports],
     ['access:write imports:write',imports],
   ]
+  modes.push(...additional)
   for (const [scope,names] of modes) {
     const statement={id:randomUUID(),source_sha:fixtureDeployment.RER_DEPLOY_SOURCE,fingerprint:fixtureDeployment.RER_DEPLOY_FINGERPRINT,
       version_id:fixtureDeployment.RER_VERSION.id,deployment_id:randomUUID(),account_id:'fixture-account',script:'oncall-fixture',

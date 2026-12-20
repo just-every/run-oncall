@@ -1008,6 +1008,7 @@ await (await import('./oncall-agent-triage.mjs')).triageReads();
 await agedReplayRetention();
 await agedActionSubmitRetention();
 await (await import('./oncall-agent-templates.mjs')).templateJourneys();
+await (await import('./oncall-agent-grouping.mjs')).groupingJourneys();
 const checklist = await import('./oncall-agent-checklist.mjs');
 await checklist.checklistDelegation();
 await checklist.checklistHistory();

@@ -1,4 +1,4 @@
-import { removeTemplateAccess } from './incident-workflows/template-access.ts'
+import { removeServiceDelegation } from './incident-workflows/template-access.ts'
 import { removeStanding } from './incident-workflows/checklist-standing.ts'
 import type {DirectLevel} from './schedule-coordination/direct'
 import {eraseOnCallMember} from './family/response-operations/on-call-notifications/model';
@@ -132,7 +132,7 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
     }
     for (const entry of state.audit) if (entry.checklistAgent === 'oncall-client:' + targetId) {
       if (entry.kind === 'checklist-standing') removeStanding(state,entry)
-      removeTemplateAccess(state,entry)
+      removeServiceDelegation(state,entry)
       entry.checklistAgent = label
     }
     eraseCredential('oc_agent_operations','client',[targetId])
@@ -254,7 +254,7 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
    for(const alert of state.alerts)eraseOnCallMember(alert,id);remember('oc_alerts')
    for(const entry of state.audit)if(entry.actor===id){
     if(entry.kind==='checklist-standing')removeStanding(state,entry)
-    removeTemplateAccess(state,entry)
+    removeServiceDelegation(state,entry)
    }
    member.name='Erased member';member.active=false;member.erased=true;remember('oc_members')
    for(const entry of [...state.audit,...state.incidents.flatMap(row=>row.timeline)]){

@@ -107,7 +107,7 @@ export function nativeAudit(env: Bindings, ctx: ToolContext, kind: string, id: s
 
 export async function nativeCall<T>(run: () => Promise<T> | T): Promise<T> {
   try { return await run() } catch (error) {
-    if (error instanceof Fault) throw new ToolRefusal(error.status === 409 ? 'revision_conflict' : error.status === 404 ? 'not_found' : error.status === 403 ? 'native_authority_required' : error.status===401?'unauthenticated':error.status===429?'rate_or_capacity_limit':error.status===413?'request_too_large':error.status===503?'storage_unavailable':'native_request_invalid', error.message)
+    if (error instanceof Fault) throw new ToolRefusal(error.status === 409 ? 'revision_conflict' : error.status === 404 ? 'not_found' : error.status === 403 ? 'native_authority_required' : error.status===401?'unauthenticated':error.status===429?'rate_or_capacity_limit':error.status===413?'request_too_large':error.status===503?'storage_unavailable':'native_request_invalid', error.message, error.conflictFields)
     throw error
   }
 }

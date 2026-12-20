@@ -6,27 +6,34 @@ export function templateDecision(state: State, service: Service) {
     entry.checklistService === service.id && entry.checklistAgent);
 }
 
-export function removeTemplateAccess(state: State, entry: Entry) {
-  if (entry.kind !== 'template-delegate') return;
+export function removeServiceDelegation(state: State, entry: Entry) {
+  if (entry.kind !== 'template-delegate' && entry.kind !== 'grouping-delegate') return;
   const service = state.services.find(row => row.id === entry.checklistService);
-  if (service?.templateDelegation === entry.id) delete service.templateDelegation;
+  const field = entry.kind === 'grouping-delegate' ? 'groupingDelegation' : 'templateDelegation';
+  if (service?.[field] === entry.id) delete service[field];
 }
 
 const delegationText = (service: string, agent: string | null) =>
   `Service ${service}: ${agent ? 'Delegated' : 'Withdrew'} incident template publication for future declarations`;
 
-export function designatePublisher(state: State, admin: Member, service: Service, agent: string | null, at: string) {
+export const groupingText = (service: string, agent: string | null) =>
+  `Service ${service}: ${agent ? 'Delegated' : 'Withdrew'} alert grouping`;
+
+export function designateServiceAgent(state: State, admin: Member, service: Service, kind: 'grouping-delegate' | 'template-delegate', agent: string | null, at: string) {
+  const grouping = kind === 'grouping-delegate';
+  const field = grouping ? 'groupingDelegation' : 'templateDelegation';
   if (agent?.startsWith('oncall-client:')) {
     const client = state.apiClients?.find(row => 'oncall-client:' + row.id === agent);
-    if (!client?.active || client.owner !== admin.id || !client.permissions.includes('templates:write') ||
-        !client.services.includes(service.id)) fail('Choose a sponsored template publisher for this service', 403);
+    if (!client?.active || client.owner !== admin.id || !client.permissions.includes(grouping ? 'grouping:write' : 'templates:write') ||
+        grouping && !client.permissions.includes('incidents:read') ||
+        !client.services.includes(service.id)) fail('Choose a sponsored agent with the required permissions for this service', 403);
   }
-  if (!agent && !service.templateDelegation) fail('No template delegation to withdraw', 409);
-  const entry: Entry = {id: crypto.randomUUID(), actor: admin.id, at, kind: 'template-delegate',
-    checklistService: service.id, checklistAgent: agent, text: delegationText(service.id, agent)};
+  if (!agent && !service[field]) fail('No service delegation to withdraw', 409);
+  const entry: Entry = {id: crypto.randomUUID(), actor: admin.id, at, kind,
+    checklistService: service.id, checklistAgent: agent, text: (grouping ? groupingText : delegationText)(service.id, agent)};
   state.audit.push(entry);
-  if (agent) service.templateDelegation = entry.id;
-  else delete service.templateDelegation;
+  if (agent) service[field] = entry.id;
+  else delete service[field];
   return entry;
 }
 

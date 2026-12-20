@@ -10,6 +10,7 @@ Open Agents (`/agents`) to inspect decisions, pending approvals, reviews and Pau
 | --- | --- |
 | Read service, runbook, recent changes, incidents and coverage | Current authorized records, with outside text treated as untrusted data |
 | Read and publish a service incident template | A designated agent can publish a new version for future declarations under company policy. |
+| Correct alert grouping | A designated agent can inspect, merge and split within one service, retaining both timelines. |
 | Declare, update, acknowledge, resolve and add notes | An attributed coordination timeline; acknowledgment names an active responder and retains the machine actor |
 | Draft or accept a resolved incident review | The timeline records the agent and sponsor, any approvers and each accepted assessment. |
 | Create follow-ups and submit evidence | The saved policy decides at every priority. Evidence can complete the record or leave it awaiting a person. |
@@ -32,6 +33,29 @@ Start with `tools/list`. Read the service and incident with the agent’s own gr
    ```
 
 4. Read back `accepted` and the matching snapshot in `assertions` with the read tool or `oncall://incidents/{id}/review-material`. Under the original catalogue a draft uses standard and sensitive. Accepting or replacing a current acceptance uses commitment and sensitive. The company can permit, review, hold or block the call. A pending approval changes nothing. Approval records the approver separately from the agent who made the assessment. Earlier snapshots remain on the timeline. This decision cannot accept a human-review follow-up.
+
+## Correct alert grouping
+
+Use `incidents:read` to inspect links. Changes also require `grouping:write` and a [service designation](incidents.md#delegate-alert-grouping) from your current administrator sponsor. Ordinary incident write permission alone cannot move alerts. Company policy, Pause and Stop still apply. Reads are standard. Writes are standard and add sensitive when the affected incidents or moved observations contain protected evidence.
+
+1. Find IDs with `oncall.alerts.list` or `oncall.incidents.list`. Call `oncall.incidents.grouping` with `service` and either `alert` or `incident`. A null `incident` means unlinked. An `alias` identifies a retained source. The result gives the current incident reference, state, alert references and your `delegation` if authorized. Inspect both original timelines and the frozen checklist with `oncall.incidents.read`.
+2. To combine two open incidents, call `oncall.incidents.merge`. Use the target ID and revision, the full `source` reference and **every** current alert reference on that source. For example, replace these synthetic values with your inspected records.
+
+```json
+{"service":"inventory","delegation":"decision-id","incident":"keep-id","revision":4,"source":{"id":"source-id","revision":2},"alerts":[{"id":"alert-id","revision":3}],"reason":"Same interruption","idempotency_key":"combine-101"}
+```
+
+3. To separate a group, call `oncall.incidents.split` with the current source ID and revision and only the selected alerts. Review the current grouping again after a merge.
+
+```json
+{"service":"inventory","delegation":"decision-id","incident":"keep-id","revision":5,"alerts":[{"id":"alert-id","revision":3}],"title":"Independent timeout","summary":"Only inventory reads affected","reason":"Separate failure confirmed","idempotency_key":"separate-102"}
+```
+
+Both changes accept 1–200 distinct alerts. Mixed-service lineage and unassigned alerts are ineligible. Read `outcome`, `source`, `target`, `moved` and `operation` on success. Follow both incident links or read by ID. A merge retains the source as an alias. A split creates a new ID with copied roles, frozen template and progress. Follow-ups, prior coordination and delivery history stay with their original records. Neither operation runs a checklist, sends a notification, pages anyone or fires a deadline.
+
+A pending approval changes nothing. After response loss retry the identical call and key. The receipt reports the original revisions even after later edits. For `revision_conflict`, inspect the indicated record and all links again, then use a new key for a reviewed change. To correct a mistake, split the moved alerts or merge the child back after a fresh review. History and aliases remain.
+
+With declaration permission, declaring alerts already together returns `already_linked` and the existing ID and revision if you can read them. A mixture of linked and unlinked alerts or different current incidents needs review. Declare only the unlinked alerts separately.
 
 ## Publish a template for future incidents
 
@@ -296,10 +320,13 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 | --- | --- | --- | --- |
 | `oncall.incidents.acknowledge` | `incidents:write` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`acknowledge`, `sensitive-acknowledge`); `sensitive`: `tests/agent-door.mjs` (`sensitive-acknowledge`) |
 | `oncall.incidents.declare` | `incidents:write` | `standard` | `standard`: `tests/agent-door.mjs` (`declare`, `second-declare`) |
+| `oncall.incidents.grouping` | `incidents:read` | `standard` | `standard`: `tests/agent-door.mjs` (`grouping-inspect`) |
 | `oncall.incidents.list` | `incidents:read` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`incidents-list`); `sensitive`: `tests/agent-door.mjs` (`incidents-list`) |
+| `oncall.incidents.merge` | `grouping:write` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`grouping-merge`); `sensitive`: `tests/agent-door.mjs` (`grouping-merge`) |
 | `oncall.incidents.read` | `incidents:read` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`incident-read`, `erase-read`); `sensitive`: `tests/agent-door.mjs` (`incident-read`, `erase-read`) |
 | `oncall.incidents.receipt` | `incidents:write` | `standard` | `standard`: `tests/agent-door.mjs` (`incidents-receipt`) |
 | `oncall.incidents.resolve` | `incidents:write` | `commitment`, `sensitive` | `commitment`: `tests/agent-door.mjs` (`resolve`); `sensitive`: `tests/agent-door.mjs` (`resolve`) |
+| `oncall.incidents.split` | `grouping:write` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`grouping-split`); `sensitive`: `tests/agent-door.mjs` (`grouping-split`) |
 | `oncall.incidents.update` | `incidents:write` | `standard`, `sensitive`, `live` | `standard`: `tests/agent-door.mjs` (`incident-snooze`, `incident-cancel-deadline`, `manual-page`, `recover`); `sensitive`: `tests/agent-door.mjs` (`recover`); `live`: `tests/agent-door.mjs` (`incident-snooze`, `incident-cancel-deadline`, `manual-page`) |
 
 ### Integrations

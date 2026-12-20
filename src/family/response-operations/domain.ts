@@ -6,9 +6,9 @@ import {correlate,validateCorrelation,validateCorrelationDecision,validateCorrel
 import {validateAlertCoordination,type AlertCoordination} from '../../triage-alerts.ts';
 import {validateScheduleRecords,type ScheduleRecord} from '../../schedule-coordination/model.ts';
 import {identityLimit} from '../../intake/identity-bounds.ts';
-import { removeTemplateAccess } from '../../incident-workflows/template-access.ts';
+import { removeServiceDelegation } from '../../incident-workflows/template-access.ts';
 import { applyStandingOnFirstCommand, removeStanding } from '../../incident-workflows/checklist-standing.ts';
-import { templateDelegationCommand, standingChecklistCommand, publishIncidentTemplate, instantiateIncidentTemplate, checklistCommand, validateIncidentTemplateArchive } from '../../incident-workflows/template.ts';
+import { serviceDelegationCommand, standingChecklistCommand, publishIncidentTemplate, instantiateIncidentTemplate, checklistCommand, validateIncidentTemplateArchive } from '../../incident-workflows/template.ts';
 import type { IncidentTemplate, TemplateSnapshot } from '../../incident-workflows/types-template.ts';
 import { relationCommand, validateIncidentRelations, incidentAlertLinkAllowed } from '../../incident-workflows/relations.ts';
 import type { IncidentRelations } from '../../incident-workflows/relations.ts';
@@ -55,6 +55,7 @@ export type Service = {
   incidentTemplates?: IncidentTemplate[];
   checklistStanding?: string[];
   templateDelegation?: string;
+  groupingDelegation?: string;
   userAssignments?: AssignmentRule[];
   ackTimeouts?: AckTimeout[];
 };
@@ -134,6 +135,7 @@ export type Entry = {
   kind: string;
   text: string;
   operationId?: string;
+  grouping?: { delegation: string; sourceRevision: number; targetRevision: number };
   actionId?: string;
   checklistAgent?: string | null;
   checklistService?: string;
@@ -233,9 +235,11 @@ export const empty = (): State => ({
 });
 export class Fault extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  readonly conflictFields?: Record<string, unknown>;
+  constructor(status: number, message: string, conflictFields?: Record<string, unknown>) {
     super(message);
     this.status = status;
+    this.conflictFields = conflictFields;
   }
 }
 export function fail(message: string, status = 400): never {
@@ -440,6 +444,7 @@ export function admit(state: State, input: any, at = new Date().toISOString(), e
 }
 export function command(state:State,actor:Member,input:any,at=new Date().toISOString(),context:PolicyContext={policies:[],eligible:{}}) {
   if(actor.agent&&!actor.machine)fail('Invalid agent actor',403);
+  const grouping = input.type === 'merge-incidents' || input.type === 'split-incident';
   const priorEntries=actor.agent?new Set(state.incidents.flatMap(i=>i.timeline.map(e=>e.id))):null,priorAudit=state.audit.length;
   if(actor.machine) {
     machineAuthority(state,actor);
@@ -448,12 +453,12 @@ export function command(state:State,actor:Member,input:any,at=new Date().toISOSt
       const client=actor.agent.client?state.apiClients?.find(c=>c.id===actor.agent!.client):undefined;
       if(client){
         if(!client.services.includes(service))fail('Record not found in this client scope',404);
-        const permission=input.type==='service-template'?'templates:write':input.type==='service'?'services:write':['action','complete'].includes(input.type)?'actions:write':'incidents:write';
+        const permission=grouping?'grouping:write':input.type==='service-template'?'templates:write':input.type==='service'?'services:write':['action','complete'].includes(input.type)?'actions:write':'incidents:write';
         if(!client.permissions.includes(permission))fail('Token lacks the required permission',403);
       }
       actor={...actor,id:actor.agent.client??actor.agent.agent.id};
     }
-    if(!['service','declare','manual-page','snooze','cancel-deadline','transition','reassign','assign-role','action','complete',...(actor.agent?['note','review','template-check','service-template',...(!actor.agent.client&&state.members.some(m=>m.id===actor.agent!.sponsor&&m.active&&m.role==='admin')?['member']:[])]:[])].includes(input.type))fail('Machine action is not authorized',403);
+    if(!['service','declare','manual-page','snooze','cancel-deadline','transition','reassign','assign-role','action','complete',...(actor.agent?['merge-incidents','split-incident','note','review','template-check','service-template',...(!actor.agent.client&&state.members.some(m=>m.id===actor.agent!.sponsor&&m.active&&m.role==='admin')?['member']:[])]:[])].includes(input.type))fail('Machine action is not authorized',403);
     if(input.type==='complete') {
       const action=state.incidents.find(i=>i.id===input.incident)?.actions.find(a=>a.id===input.action);
       if(!actor.agent&&action?.completionPolicy!=='evidence')fail('Human review requires a current human session',403);
@@ -461,7 +466,7 @@ export function command(state:State,actor:Member,input:any,at=new Date().toISOSt
     if(input.type==='transition'&&input.state==='acknowledged'&&!state.members.some(m=>m.id===input.member&&m.active&&["admin", "responder"].includes(m.role)))fail('An explicit active responsible member is required; the client is not a human responder');
   }
   const responseRevision = isResponseChange(input.type) ? state.incidents.find(i=>i.id===input.incident)?.revision : undefined;
-  const beforeLinks = ['merge-incidents','split-incident'].includes(input.type) ? state.incidents.map(i=>({id:i.id,alerts:[...i.alerts],marker:i.sourceRecovery?structuredClone(i.sourceRecovery):undefined})) : [];
+  const beforeLinks = grouping ? state.incidents.map(i=>({id:i.id,alerts:[...i.alerts],marker:i.sourceRecovery?structuredClone(i.sourceRecovery):undefined})) : [];
   const result=['snooze','cancel-deadline','acknowledgment-timeout'].includes(input.type)?deadlineCommand(state,actor,input,at,context):['manual-page','user-assignment','request-responders','respond-request','cancel-request'].includes(input.type)?manualCommand(state,actor,input,at,context,data=>applyCommand(state,actor,data,at) as Incident):applyCommand(state,actor,input,at);
   for (const prior of beforeLinks) {
     const changed=state.incidents.find(i=>i.id===prior.id)!;
@@ -476,12 +481,22 @@ export function command(state:State,actor:Member,input:any,at=new Date().toISOSt
     if (incident.state === 'resolved') delete incident.checklistDelegation;
     if (input.type === 'assign-role' || input.type === 'transition' || input.type === 'bulk-acknowledge')
       applyStandingOnFirstCommand(state, incident);
-    afterDeadlineCommand(state,incident,actor,input,at,context);
-    finishManualRecords(incident,actor,at);
-    enqueueEvents(state,incident,input,actor);
+    if (!actor.agent || !grouping) {
+      afterDeadlineCommand(state,incident,actor,input,at,context);
+      finishManualRecords(incident,actor,at);
+      enqueueEvents(state,incident,input,actor);
+    }
     refreshIncidentRecovery(state,incident,at,undefined,actor);
   }
   if(actor.agent){
+    if (grouping && result && 'timeline' in result) {
+      const source = state.incidents.find(row => row.id === (input.type === 'merge-incidents' ? input.source.id : input.incident))!;
+      const audit = state.audit[priorAudit];
+      audit.grouping = {delegation:input.delegation, sourceRevision:source.revision, targetRevision:result.revision};
+      audit.operationId = text(input.operationId, 'Grouping operation', 100);
+      for (const row of [source, result]) for (const entry of row.timeline)
+        if (!priorEntries!.has(entry.id) && ['merge', 'split'].includes(entry.kind)) entry.operationId = audit.operationId;
+    }
     const attribution=JSON.parse(JSON.stringify(actor.agent)) as AgentAttribution;
     for(const incident of state.incidents)for(const entry of incident.timeline)if(!priorEntries!.has(entry.id))entry.metadata={...entry.metadata,agent:attribution};
     for(const entry of state.audit.slice(priorAudit))entry.metadata={...entry.metadata,agent:attribution};
@@ -494,9 +509,9 @@ function applyCommand(
   input: any,
   at = new Date().toISOString(),
 ) {
-  authority(state, actor, ["service", "service-dependencies", "service-template", "template-delegate", "policy", "member"].includes(input.type));
+  authority(state, actor, ["service", "service-dependencies", "service-template", "template-delegate", "grouping-delegate", "policy", "member"].includes(input.type));
   if (input.type === 'checklist-standing') return standingChecklistCommand(state,actor,input,at);
-  if (input.type === 'template-delegate') return templateDelegationCommand(state,actor,input,at);
+  if (input.type === 'template-delegate' || input.type === 'grouping-delegate') return serviceDelegationCommand(state,actor,input,at);
   if (input.type === 'service-template') return publishIncidentTemplate(state,actor,input,at);
   if (input.type === 'template-check' || input.type === 'checklist-delegate') return checklistCommand(state,actor,input,at);
   const related=relationCommand(state,actor,input,at);if(related)return related;
@@ -651,7 +666,7 @@ function applyCommand(
     member.role = input.role;
     member.active = Boolean(input.active);
     if (!member.active || member.role !== 'admin') {
-      for (const entry of state.audit) if (entry.actor === member.id) removeTemplateAccess(state, entry);
+      for (const entry of state.audit) if (entry.actor === member.id) removeServiceDelegation(state, entry);
     }
     if (!member.active || !['admin','responder'].includes(member.role)) {
       for (const entry of state.audit) if (entry.kind === 'checklist-standing' && entry.actor === member.id) removeStanding(state, entry);
@@ -789,12 +804,13 @@ export function validateArchive(value: any): State {
       fail("Invalid archive timestamp");
   };
   const entry = (e: any) => {
-    object(e, ["id", "at", "actor", "kind", "text"], ["operationId", "lifecycle", "review", "metadata", "actionId", "checklistAgent", "checklistService", "checklistCommands", "commander"]);
+    object(e, ["id", "at", "actor", "kind", "text"], ["operationId", "grouping", "lifecycle", "review", "metadata", "actionId", "checklistAgent", "checklistService", "checklistCommands", "commander"]);
+    if (e.grouping !== undefined && !['merge-incidents','split-incident'].includes(e.kind)) fail('Unexpected grouping receipt');
     if (e.commander !== undefined && (e.kind !== 'assign-role' || e.commander !== null && !hasMember(e.commander)))
       fail('Invalid assigned commander');
     if (e.checklistCommands !== undefined && e.kind !== 'checklist-standing') fail('Unexpected checklist command history');
-    if ((e.kind === "checklist-standing" || e.kind === "template-delegate" || e.kind === "service-template" && !!e.metadata?.agent) !== (e.checklistService !== undefined) ||
-        (e.kind === "checklist-delegate" || e.kind === "checklist-standing" || e.kind === "template-delegate") !== (e.checklistAgent !== undefined)) fail("Unexpected checklist designation");
+    if ((e.kind === "checklist-standing" || e.kind === "template-delegate" || e.kind === "grouping-delegate" || e.kind === "service-template" && !!e.metadata?.agent) !== (e.checklistService !== undefined) ||
+        (e.kind === "checklist-delegate" || e.kind === "checklist-standing" || e.kind === "template-delegate" || e.kind === "grouping-delegate") !== (e.checklistAgent !== undefined)) fail("Unexpected checklist designation");
     validateLifecycleEntry(e);
     if(e.actionId!==undefined){
       if(e.kind!=='complete')fail('Unexpected follow-up reference');
@@ -913,7 +929,7 @@ export function validateArchive(value: any): State {
   )
     fail("Duplicate member names");
   for (const s of value.services) {
-    object(s, ["id", "name", "environment", "owner", "runbook", "pager"], ["team", "ownership", "dependencies", "dependencyImport", "urgencyRules", "responsePolicies", "incidentTemplates", "templateDelegation", "checklistStanding", "userAssignments", "ackTimeouts"]);
+    object(s, ["id", "name", "environment", "owner", "runbook", "pager"], ["team", "ownership", "dependencies", "dependencyImport", "urgencyRules", "responsePolicies", "incidentTemplates", "templateDelegation", "groupingDelegation", "checklistStanding", "userAssignments", "ackTimeouts"]);
     text(s.name, "service", 200);
     text(s.environment, "environment", 100);
     if (s.owner !== "" && !hasMember(s.owner)) fail("Invalid service references");

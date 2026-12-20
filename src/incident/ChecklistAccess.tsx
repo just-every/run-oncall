@@ -13,11 +13,11 @@ type Props = {
 };
 
 export function SponsoredAgents({state, service, actor, permission, id}: Pick<Props,'state'|'service'|'actor'> & {
-  permission: 'templates:write' | 'incidents:write'; id: string;
+  permission: 'templates:write' | 'incidents:write' | 'grouping:write'; id: string;
 }) {
   const agents = new Map<string, string>();
   for (const client of state.apiClients ?? []) {
-    if (client.owner === actor.id && client.active && client.permissions.includes(permission) && client.services.includes(service.id))
+    if (client.owner === actor.id && client.active && client.permissions.includes(permission) && (permission !== 'grouping:write' || client.permissions.includes('incidents:read')) && client.services.includes(service.id))
       agents.set('oncall-client:' + client.id, client.name);
   }
   for (const entry of state.audit) {

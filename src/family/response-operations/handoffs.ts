@@ -132,7 +132,7 @@ function source(input: unknown): HandoffSource {
   return structuredClone(s);
 }
 // Live agent authority is never part of a reviewed service copy.
-function handoffService({checklistStanding, templateDelegation, ...service}: Service) { return service; }
+function handoffService({checklistStanding, templateDelegation, groupingDelegation, ...service}: Service) { return service; }
 
 export async function sourceSnapshot(state: State, incidentId: string): Promise<{ source: HandoffSource; sourceHash: string; serviceHash: string }> {
   const incident = state.incidents.find(i => i.id === incidentId);

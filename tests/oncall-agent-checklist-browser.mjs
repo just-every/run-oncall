@@ -94,9 +94,26 @@ export async function checklistBrowser() {
     await button('Withdraw template access').waitFor({state:'hidden'});
     assert.equal((await publish(2)).result._meta['com.runeditrun/error'].code,'native_authority_required');
     assert.deepEqual((await current()).template,inactive.template);
+    const grouping = async () => (await runtime.tool('oncall.incidents.grouping',
+      {service:record.service,incident:record.id})).result.structuredContent;
+    assert.equal((await grouping()).delegation,null);
+    await page.getByText('Alert grouping delegation',{exact:true}).click();
+    await page.getByText('Delegate alert grouping',{exact:true}).click();
+    await page.getByLabel('Grouping agent ID').fill(runtime.context.agentId);
+    await checkLayout();
+    const grant = await save('Authorize grouping');
+    await button('Withdraw grouping access').waitFor();
+    assert.equal((await grouping()).delegation,grant.id);
+    await page.setViewportSize({width:1440,height:1000});
+    await page.reload();
+    await page.getByText('Alert grouping delegation',{exact:true}).click();
+    await checkLayout();
+    await save('Withdraw grouping access');
+    await button('Withdraw grouping access').waitFor({state:'hidden'});
+    assert.equal((await grouping()).delegation,null);
     assert.deepEqual(errors,[]);
     assert.deepEqual(await runtime.outboundRequests(),[]);
-    console.log('PASS native scope selection, two MCP edits, sponsor readback, incident exception, separate template publication and service withdrawal at 1440 and 390');
+    console.log('PASS native scope selection, two MCP edits, sponsor readback, incident exception, separate template publication, grouping delegation and service withdrawal at 1440 and 390');
   } finally {
     await browser?.close();
     await runtime.close();

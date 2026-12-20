@@ -1,4 +1,4 @@
-import { designatePublisher, publicationHistory, requirePublisher } from './template-access.ts';
+import { designateServiceAgent, publicationHistory, requirePublisher } from './template-access.ts';
 import { assignsCommand, commandHistory, coversCommand, currentCommand, type CommandPeriod } from './checklist-command.ts';
 import { acceptsStanding, checklistDecision, standingDecision, removeStanding } from './checklist-standing.ts';
 import { sameValue } from './relations.ts';
@@ -74,14 +74,14 @@ export function validateIncidentTemplate(value: unknown): IncidentTemplate {
 export const incidentTemplateAuditText = (service: Service, template: IncidentTemplate) =>
   `Service ${service.id} incident template v${template.version}: ${template.reason}`;
 
-export function templateDelegationCommand(state: State, actor: Member, command: unknown, at: string) {
+export function serviceDelegationCommand(state: State, actor: Member, command: unknown, at: string) {
   const admin = human(state, actor, true);
   const v = fields(command, ['type', 'service', 'workspaceRevision', 'agent']);
-  if (v.type !== 'template-delegate') fail('Unknown template delegation command');
-  if (integer(v.workspaceRevision, 0) !== state.revision) fail('Reload before changing template access', 409);
+  if (v.type !== 'template-delegate' && v.type !== 'grouping-delegate') fail('Unknown delegation command');
+  if (integer(v.workspaceRevision, 0) !== state.revision) fail('Reload before changing service access', 409);
   const service = state.services.find(row => row.id === v.service);
   if (!service) fail('Unknown service', 404);
-  return designatePublisher(state, admin, service, v.agent === null ? null : bounded(v.agent, 'Agent ID', 200), date(at));
+  return designateServiceAgent(state, admin, service, v.type, v.agent === null ? null : bounded(v.agent, 'Agent ID', 200), date(at));
 }
 
 export function prepareIncidentTemplate(state: State, actor: Member, command: unknown, at: string) {
@@ -259,6 +259,7 @@ export function holdChecklistDelegations(state: State) {
   for (const service of state.services) {
     delete service.checklistStanding;
     delete service.templateDelegation;
+    delete service.groupingDelegation;
   }
   for (const incident of state.incidents) delete incident.checklistDelegation;
 }
@@ -454,7 +455,7 @@ export function validateIncidentTemplateArchive(state: State): void {
     let explicit = false;
     const advance = commandHistory(incident);
     for (const entry of incident.timeline) {
-      if (['checklist-standing', 'template-delegate', 'service-template'].includes(entry.kind)) fail('Service decision cannot be an incident entry');
+      if (['checklist-standing', 'grouping-delegate', 'template-delegate', 'service-template'].includes(entry.kind)) fail('Service decision cannot be an incident entry');
       const lead = advance(entry);
       if (lead?.entry === entry && incident.template?.checklist.length) {
         if (commands.has(entry.id)) fail('Duplicate checklist command identity');
