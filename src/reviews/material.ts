@@ -12,7 +12,7 @@ export function reviewMaterial(state:State,id:string,at=new Date().toISOString()
     classification:entry.metadata?.agent||state.apiClients?.some(client=>client.id===entry.actor)?'agent coordination record':entry.kind==='source-recovery'||entry.metadata?.event?'reported source observation':state.members.some(member=>member.id===entry.actor)?'human assertion':'native coordination record'})),
   changes:recentChanges(state,incident.service,incident.createdAt,24).items,
   followups:[...incident.actions].sort((a,b)=>Number(a.done)-Number(b.done)||(a.priority??'P2').localeCompare(b.priority??'P2')||a.due.localeCompare(b.due)),
-  accepted:incident.reviewAcceptance??null,review:incident.review,rootCause:incident.rootCause??'',impact:incident.impact??'',
+  accepted:incident.reviewAcceptance??null,review:incident.review,rootCause:incident.rootCause??incident.reviewAcceptance?.rootCause??'',impact:incident.impact??incident.reviewAcceptance?.impact??'',
   missing:['Real delivery/acknowledgement telemetry','Agent hypotheses','Chat/bridge context','Remote issue state','Automatic reminders and overdue escalation'],
  };
 }

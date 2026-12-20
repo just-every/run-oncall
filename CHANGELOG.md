@@ -1,3 +1,32 @@
+# 0.5.79 · 2026-12-20
+
+- A delegated agent can coordinate an incident, add notes, draft a review and accept it after resolution. Oncall records the agent, sponsor and any approvers. Company review and approval choices still apply. Accepting an incident review leaves follow-ups alone.
+- A signed owner binding can support scoped reads before team settings arrive. It grants no writes. Authorized API clients can continue beyond 1,000 retained operation receipts.
+- Updates Vite to 8.2.6 and Babel’s semver 6 dependencies to 6.3.2.
+
+### Upgrade from 0.5.78
+
+Upgrade from v0.5.78 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session. Stop if the view is unavailable or incomplete. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the serving installation database directly. Require two zero counts in one fresh read immediately before the change. Stop on missing or conflicting evidence.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
+
+Keep migration 0189 and apply the additive `migrations/core/0190_owner_sponsor.sql` once. Keep the serving bindings, a protected archive, a hosted D1 Time Travel bookmark where applicable, the project pin at rer 0.2.233 and the installed launcher at 0.2.238 or later. This upgrade creates no binding or issuer and activates no grant, policy, receiver or paging channel.
+
+Read [the coordination guide](docs/agents.md#coordinate-and-review-an-incident). Use `oncall.reviews.read` to get both current revisions and `oncall.reviews.update` with explicit `accept`. Keep a distinct idempotency key per edit. Leave held decisions pending. P1 evidence remains a choice and human-review follow-ups still need separate acceptance by a person. Keep PagerDuty primary. Check each distinct responder’s opt-in and exact email reach separately. Require HTTP 200 and a valid positive response. Texts remain owner-only.
+
+### Return without losing records
+
+Pause agents and other writers and verify a current backup. Ship a compatible forward change withdrawing the new coordination offers and owner binding. Retain 0189 and 0190, private sponsor history on the same installation, expanded receipt support, attribution, pending decisions and all accepted snapshots. The 0.5.78 reader can reject agent acceptances and expanded archives. Compare records after an isolated restore and restart before resuming. Never rewind the stores, transfer a binding or replay delivery.
+
 # 0.5.78 · 2026-12-20
 
 - Choose **Evidence** when creating a P1 follow-up to let an authorized agent finish the record with an HTTP(S) evidence link. Human review remains the default. Submissions awaiting a person stay open until a responder or administrator accepts them.

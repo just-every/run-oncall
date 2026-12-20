@@ -68,7 +68,7 @@ export function validateReviewFields(state:State){
    }
   }
   for(const entry of incident.timeline){
-   if(entry.review&&!member(entry.actor)&&!entry.metadata?.agent)fail('Invalid review actor');
+   if((entry.kind==='review-draft'||entry.review&&!member(entry.actor))&&!entry.metadata?.agent)fail('Invalid review actor');
    const id=entry.actionId;
    if(id!==undefined&&!incident.actions.some(action=>action.id===id))fail('Unknown follow-up reference');
   }

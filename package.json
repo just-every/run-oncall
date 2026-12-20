@@ -1,6 +1,6 @@
 {
   "name": "@just-every/oncall",
-  "version": "0.5.78",
+  "version": "0.5.79",
   "private": true,
   "type": "module",
   "engines": {

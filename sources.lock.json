@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "7da488fe1c25dde27752e287c8f5f8a5af34767308b97d840a486b7b5992ee7e",
+      "sha256": "9da8f86ddb910276f9bb23bc046841f703f8fc3e0bc945a4ba6250af57fe5cc8",
       "executable": false
     },
     "CLAUDE.md": {
@@ -196,7 +196,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "00a4b9e1dce20dab69d6e52098a909412f29fe9728a99cf22f261783710aa6c7",
+      "sha256": "bf36474b34f6bc09f475bb6bc8415929c2e7afb76eedcdcf3822ac1234a208bf",
       "executable": false
     },
     "docs/audit.md": {
@@ -860,7 +860,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "56ba928f7b22a1ed4c1ab90e75120caa05c6881304508f9143c81b8959a4dada",
+      "sha256": "6b8fbb8f1a70be630987d92d2d3d0c407c010d571d033120be8fc78c1e339059",
       "executable": false
     },
     "patches/miniflare@5.20260907.0-alpha.patch": {
@@ -960,7 +960,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "1a8019e93afa7b960c7d8cf22f6029cadc3d6c9a6ea581bf2cbb665d1acfa16c",
+      "sha256": "f5d25ef7365e700bbb93b601ddad3c64be69ad6a8f8ff9b2c279240abbda568f",
       "executable": false
     },
     "RELEASE.md": {
@@ -1840,7 +1840,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "5f0050ce8d9adeed569ba80ad439ede0bd4fae237725ca140c0f443716759e50",
+      "sha256": "d8c945cd7ca60b690c4e3a780a8d24746ee6b22b58804a186f3ca3a03ab404aa",
       "executable": false
     },
     "src/agent-door/alert-tools.ts": {
@@ -1912,7 +1912,7 @@
       "executable": false
     },
     "src/agent-door/index.server.ts": {
-      "sha256": "a73a63cb324184fec487119f7f0b820366db2153c54cb96f22e30673ca133297",
+      "sha256": "ca788241652afe073ac4a29998931903d1f14577114df5967dd7836bfc0a8e1b",
       "executable": false
     },
     "src/agent-door/management-tools.ts": {
@@ -6688,7 +6688,7 @@
       "executable": false
     },
     "src/reviews/material.ts": {
-      "sha256": "acb21beaf4e0d77a1f1b77e9afce91924b4bbbf211e1ebfb13c734272c0c605e",
+      "sha256": "994c96f30a606af5ba0a66bbf017fc53e70ad251d5b22e0d6eeec4898cceb967",
       "executable": false
     },
     "src/reviews/noise.ts": {
@@ -6704,7 +6704,7 @@
       "executable": false
     },
     "src/reviews/review-controls.ts": {
-      "sha256": "2ed6f6fcaf145ba826af3a1d0bef7907e7813c5a406ae8ce19bf82910305c247",
+      "sha256": "fced759a807019e43c5e7e7a1043219cc0e684cff1404d2ac243ae7d01ddfd1e",
       "executable": false
     },
     "src/reviews/ReviewMaterial.tsx": {
