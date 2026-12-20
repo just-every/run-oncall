@@ -19,7 +19,7 @@ export function GroupingAccess({state, service, member, busy, send}: Props) {
       <p>Choose one agent you sponsor to merge incidents and split alerts within {service.name}. Requires incident read and grouping write permissions. Company policy applies. No paging or notifications.</p>
       <Form busy={busy} label="Authorize grouping" onSubmit={({agent, wholeMerge}) => choose(agent, wholeMerge === 'on')}>
         <label className="field">Grouping agent ID<input name="agent" list="grouping-agents" required maxLength={200} autoComplete="off"/></label>
-        <label><input type="checkbox" name="wholeMerge"/> Allow whole incident merges, including sources with no alerts or more than 200 alerts</label>
+        <label className="whole-merge"><input type="checkbox" name="wholeMerge"/> Allow whole incident merges, including sources with no alerts or more than 200 alerts</label>
         <p>Otherwise a merge requires 1–200 alerts. A split always requires 1–200 selected alerts.</p>
         <SponsoredAgents id="grouping-agents" state={state} service={service} actor={member} permission="grouping:write"/>
       </Form>

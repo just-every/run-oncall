@@ -1,3 +1,34 @@
+# 0.5.85 · 2026-12-20
+
+- In **Settings → Services → Alert grouping delegation**, administrators can select **Allow whole incident merges** for a sponsored agent. This includes manually declared incidents without alerts and sources with more than 200 alerts.
+- Inspect both open incidents in the same service with `oncall.incidents.grouping`. Pass both `whole` snapshots to `oncall.incidents.merge`. A change to either incident, its links or any linked alert revision requires a fresh review.
+- Earlier designations still allow only the complete list of 1–200 source alerts. Splits still require 1–200 selected alerts. Grouping leaves paging and notifications alone.
+
+### Upgrade from 0.5.84
+
+Upgrade from v0.5.84 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session. Stop if the view is unavailable or incomplete. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the serving installation database directly. Require two zero counts in one fresh read immediately before the change. Stop on missing or conflicting evidence.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
+
+No new migration. Keep 0189 and 0190, the same stores and bindings, a protected archive, the project pin at rer 0.2.233 and the installed launcher at 0.2.238 or later. For hosted D1, record a Time Travel bookmark and serving Worker version immediately before upgrade. Keep PagerDuty primary.
+
+Leave the new option unchecked unless the service needs whole merges. The agent needs `incidents:read` and `grouping:write`. Review every link and revision on both sides. Pass `alerts: {source: from.whole, target: keep.whole}` with the current designation and both incident references. After response loss retry the identical request with the original key.
+
+### Return without losing records
+
+Pause writers and repeat the idle and backup checks above. Reconcile committed receipts. Withdraw the service designation or replace it with the option cleared. Review pending approvals. To correct links, a responder can split the moved alerts into a new incident. For a source with no alerts, record the correction and declare a separate incident if needed. Retain both timelines and the alias.
+
+After opt-in, v0.5.84 can reject the new audit history even after withdrawal. For a code rollback, ship a compatible patch retaining the new readers and validators while disabling whole designations and whole merge requests. Preserve both stores, bindings, approvals, consent, grouping decisions, operation receipts, template versions and migrations 0189 and 0190. Compare links, audit and delivery records after restart and check an isolated inactive restore. Never rewind the store, replay work or resend deliveries.
+
 # 0.5.84 · 2026-12-20
 
 - An administrator can delegate alert grouping to one sponsored agent per service in **Settings → Services → Alert grouping delegation**. The agent needs both `incidents:read` and `grouping:write`. Existing grants stay unchanged.
