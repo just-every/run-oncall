@@ -1,5 +1,5 @@
 export type PagingChannels = {
-  email: 'owner' | 'any' | null;
+  email: 'owner' | 'team' | 'any' | null;
   text: 'on' | 'owner-phone-required' | 'unavailable' | 'unverified' | 'not-configured';
   confirmAt?: string;
 };
@@ -23,6 +23,7 @@ export function textPagingLine(text: PagingChannels['text']) {
 
 export function pagingChannels(state: PagingChannels) {
   const email = state.email === 'owner' ? 'Email paging is on for the installation owner.'
+    : state.email === 'team' ? 'Business email paging requires a verified owner or a confirmed team contact who opted in.'
     : state.email === 'any' ? 'Email paging is on for on-call recipients.' : 'Email paging is off.';
   return `${email} ${textPagingLine(state.text)}`;
 }

@@ -1,44 +1,40 @@
 import {pageStarts} from '../../../paging/page-starts';
 import type {Bindings} from '../../../auth.server';
 import {ownerAddress, pagingMail} from '../../../mail.server.mjs';
-import {normalizeEmail} from '../../../modules/operator-auth/index.mjs';
+import {businessRefusal, mailbox as mailable, relayAllows} from './business-email';
 import type {MailMessage} from '../../../modules/operator-auth/index.mjs';
 import {escapeHtml} from '../../../modules/operator-auth/http.mjs';
 import type {State} from '../domain';
 import type {DuePage} from './model';
-import {memberNotificationRules} from './rules';
+import {memberNotificationRules, notificationRulesRecord} from './rules';
 import {handoff} from './handoff';
 
 type Mail = NonNullable<ReturnType<typeof pagingMail>>;
 type Attempt = {attempt: 1; id: string; statement: D1PreparedStatement; message: MailMessage | null; page: DuePage};
 
-const mailable = (value: unknown) => { try { return normalizeEmail(value); } catch { return undefined; } };
-
-// Owner-only mail pages only the active owner at OWNER_EMAIL. The owner relay
-// verifies that mailbox itself; any other sender needs the owner's own click
-// on a mailed sign-in link or a completed managed owner claim.
-async function verifiedOwner(db: D1Database, env: Bindings, ownerRelay: boolean) {
+// Owner-only non-relay providers require local proof.
+export async function verifiedOwner(db: D1Database, env: Bindings) {
   const address = ownerAddress(env);
   if (!address) return null;
   const owner = await db.prepare(`SELECT l.member_id AS member, (
-    ? OR EXISTS (SELECT 1 FROM oa_sessions s JOIN oa_tokens t ON t.id=s.source_token_id
+    EXISTS (SELECT 1 FROM oa_sessions s JOIN oa_tokens t ON t.id=s.source_token_id
       WHERE s.operator_id=o.id AND s.kind='native' AND t.operator_id=o.id AND t.operator_version=o.version
       AND t.kind='magic' AND t.consumed_at IS NOT NULL AND t.revoked_at IS NULL)
     OR EXISTS (SELECT 1 FROM oc_owner_claims c JOIN oa_sessions s ON s.id=c.session_id
       WHERE c.completed=1 AND c.operator_id=o.id AND c.email=o.email AND s.kind='oidc')
     ) AS verified
     FROM oa_operators o JOIN operator_members l ON l.operator_id=o.id
-    WHERE o.email=? AND o.role='owner' AND o.status='active'`).bind(ownerRelay ? 1 : 0, address).first<{member: string; verified: number}>();
+    WHERE o.email=? AND o.role='owner' AND o.status='active'`).bind(address).first<{member: string; verified: number}>();
   return owner && {...owner, address};
 }
 
 export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail, state: State, due: DuePage[], token: string, at: number): Promise<Attempt[]> {
   if (!due.length) return [];
-  const owner = mail.mode === 'owner' ? await verifiedOwner(db, env, mail.ownerRelay) : null;
+  const owner = mail.mode === 'owner' ? await verifiedOwner(db, env) : null;
   const members = new Map(state.members.map(member => [member.id, member]));
   const services = new Map(state.services.map(service => [service.id, service.name]));
   const titles = new Map(state.events.map(event => [event.id, event.title]));
-  return due.map(page => {
+  return Promise.all(due.map(async (page): Promise<Attempt> => {
     const {alert, run, record} = page;
     const id = 'email:' + record.id;
     const member = members.get(record.member!);
@@ -46,10 +42,12 @@ export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail,
     const refusal = mail.mode === 'owner' && owner?.member !== member?.id
       ? 'owner-only mail'
       : !member?.active || member.erased ? 'Recipient is no longer active'
-      : member.role === 'stakeholder' ? 'Recipient is no longer a responder'
+      : member.machine || !['responder','admin'].includes(member.role) ? 'Recipient is no longer a responder'
       : !currentRule(state, page, address) ? 'Notification rule or address changed since this page was queued'
       : mail.mode === 'owner' && (!owner?.verified || owner.address !== address) ? "Email rule must use the owner's verified address"
-      : !address ? 'Email rule has an invalid address' : null;
+      : !address ? 'Email rule has an invalid address'
+      : mail.mode === 'team' ? await businessRefusal(db, env, member.id, address, record.rule!.id,
+          notificationRulesRecord(state, member.id)!.revision, Date.parse(run.startedAt)) : null;
     const message = refusal ? null : pageMessage(env, id, address!, titles.get(alert.events[0])!, services.get(run.policy.service) ?? run.policy.service, run.urgency, alert.id);
     // A run advance and its mail claim share the workspace revision fence.
     // Overlapping jobs and acknowledgment therefore cannot claim the same rule twice.
@@ -59,7 +57,7 @@ export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail,
       .bind(id, alert.id, record.step, run.policy.scheduleId || null, record.member, message ? 'sending' : 'skipped',
         message ? 1 : 0, at, refusal, at, at, token);
     return {attempt: 1, id, statement, message, page};
-  });
+  }));
 }
 
 // The page's rule and its email contact are still saved, unchanged, for this member.
@@ -68,28 +66,30 @@ function currentRule(state: State, {record}: DuePage, address: string | undefine
   const {contacts, rules} = memberNotificationRules(state, record.member);
   const rule = rules.find(rule => rule.id === record.rule!.id);
   const contact = contacts.find(contact => contact.id === record.contact!.id);
-  return !!rule && !!contact && rule.contact === contact.id && rule.urgency === record.rule.urgency
+  return !!rule && !!contact && rule.contact === contact.id && rule.urgency === record.rule.urgency && rule.delayMinutes === record.rule.delayMinutes
     && contact.type === 'email' && mailable(contact.address) === address;
 }
 
 // Immediately before provider handoff: the recipient is still an active
 // responder whose saved rule still mails this exact address.
-async function stillEligible(db: D1Database, env: Bindings, mail: Mail, {page: {record}, message}: Attempt) {
+async function stillEligible(db: D1Database, env: Bindings, mail: Mail, {page: {record, run}, message}: Attempt) {
   if (mail.mode === 'owner') {
-    const owner = await verifiedOwner(db, env, mail.ownerRelay);
+    const owner = await verifiedOwner(db, env);
     if (!owner?.verified || owner.member !== record.member || owner.address !== message?.to[0]) return false;
   }
-  const row = await db.prepare(`SELECT json_extract(c.value,'$.address') AS address
+  const row = await db.prepare(`SELECT json_extract(c.value,'$.address') AS address, json_extract(n.data,'$.revision') AS revision
     FROM oc_members m JOIN oc_schedule_records n ON json_extract(n.data,'$.kind')='notification-rules' AND json_extract(n.data,'$.member')=m.id,
       json_each(n.data,'$.data.rules') r, json_each(n.data,'$.data.contacts') c
     WHERE m.id=? AND json_extract(m.data,'$.active')=1 AND COALESCE(json_extract(m.data,'$.erased'),0)=0
-    AND json_extract(m.data,'$.role')<>'stakeholder' AND json_extract(n.data,'$.active')=1
+    AND json_extract(m.data,'$.role') IN ('admin','responder') AND COALESCE(json_extract(m.data,'$.machine'),0)=0 AND json_extract(n.data,'$.active')=1
     AND COALESCE(json_extract(r.value,'$.enabled'),1)=1
-    AND json_extract(r.value,'$.id')=? AND json_extract(r.value,'$.urgency')=? AND json_extract(r.value,'$.contact')=?
+    AND json_extract(r.value,'$.delayMinutes')=? AND json_extract(r.value,'$.id')=? AND json_extract(r.value,'$.urgency')=? AND json_extract(r.value,'$.contact')=?
     AND json_extract(c.value,'$.id')=? AND json_extract(c.value,'$.type')='email'`)
-    .bind(record.member, record.rule?.id ?? '', record.rule?.urgency ?? '', record.contact?.id ?? '', record.contact?.id ?? '')
-    .first<{address: string}>();
-  return !!row && mailable(row.address) === message?.to[0];
+    .bind(record.member, record.rule?.delayMinutes ?? -1, record.rule?.id ?? '', record.rule?.urgency ?? '', record.contact?.id ?? '', record.contact?.id ?? '')
+    .first<{address: string; revision: number}>();
+  if (!row || !message || mailable(row.address) !== message.to[0]) return false;
+  return mail.mode !== 'team' || !await businessRefusal(db, env, record.member!, message.to[0], record.rule!.id,
+    row.revision, Date.parse(run.startedAt));
 }
 
 function pageMessage(env: Bindings, id: string, to: string, title: string, service: string, urgency: string, alert: string): MailMessage {
@@ -107,10 +107,17 @@ function pageMessage(env: Bindings, id: string, to: string, title: string, servi
 export async function sendClaimedEmailPage(db: D1Database, env: Bindings, mail: Mail, attempt: Attempt) {
   const {id, message} = attempt;
   if (!message) return;
+  // The relay check is read-only. Handoff rechecks local authority after
+  // the network wait and fences concurrent writes right up to invocation.
+  if (mail.mode === 'team' && !await relayAllows(env, message.to[0])) {
+    await pageStarts(env.DB).settlement().prepare("UPDATE oc_page_deliveries SET status='skipped',attempts=0,detail=?,updated_at=? WHERE id=? AND status='sending'")
+      .bind('Business email permission unavailable', Date.now(), id).run();
+    return;
+  }
   const outcome = await handoff(db, env, 'email', attempt, () => stillEligible(db, env, mail, attempt),
     transport => pagingMail(env, transport)!.sender.send(message));
   const result = 'result' in outcome ? outcome.result : null;
-  const accepted = result?.status === 'accepted';
+  const accepted = result?.status === 'accepted' && (mail.mode !== 'team' || !!result.providerMessageId);
   const detail = 'detail' in outcome ? outcome.detail : result?.status === 'uncertain'
     ? 'Mail provider outcome unknown' : 'Mail provider could not accept this page';
   await pageStarts(env.DB).settlement().prepare("UPDATE oc_page_deliveries SET status=?,provider_ref=?,detail=?,updated_at=? WHERE id=? AND status='sending' AND attempts=1")

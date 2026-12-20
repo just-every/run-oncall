@@ -1,3 +1,4 @@
+import {installMailboxChoice,installConsentRequest} from "./family/response-operations/on-call-notifications/consent";
 import { authorizedState, body, installMemberGuard, session, sessionGuard, sessionState } from './api-member';
 import { installCommand } from './command-api';
 import { installHeldKeys } from './api-keys';
@@ -276,7 +277,9 @@ installCompatibleIntake(api, changeDeps);
 installMonitoringIntake(api, changeDeps);
 api.get("/api/identity-link/administrators",restoredAdministrators);
 api.post("/api/identity-link",async c=>linkRestoredOwner(c,await body(c)));
+installMailboxChoice(api);
 installMemberGuard(api);
+installConsentRequest(api);
 installBusinessStatus(api, {...changeDeps, state: (c: any) => authorizedState(c, false, true)});
 installAutomationManagement(api, changeDeps);
 installKeyReveal(api,changeDeps);

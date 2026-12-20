@@ -15,6 +15,9 @@ const fetchSource = `
 let providerMode='normal',providerCalls=[],pkceChallenge='',pkceValid=true,revoked=false;
 globalThis.fetch=async (input,init)=>{
  const request=new Request(input,init),call={valid:false};
+ if(request.url===${JSON.stringify(new URL('reach',mailUrl).href)} && request.method==='POST' &&
+    request.headers.get('Authorization')==='Bearer '+${JSON.stringify(key)})
+   return Response.json({reachable:(await request.json()).to===${JSON.stringify(owner)}});
  providerCalls.push(call);
  if(request.url!==${JSON.stringify(mailUrl)}||request.method!=='POST'||request.headers.get('Authorization')!=='Bearer '+${JSON.stringify(key)})return new Response(null,{status:403});
  const body=await request.json();

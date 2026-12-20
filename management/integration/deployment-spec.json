@@ -573,6 +573,12 @@
       "name": "0188_receiver_results.sql",
       "sha256": "a49e88b7a081c709b57d321a311ae299d472fb6ecbfafe28b4ff43bfd1c25abc",
       "sql": "-- Local authority to activate exists only for a deliberately staged route.\nCREATE TABLE oc_receiver_stages(source TEXT PRIMARY KEY REFERENCES oc_intake_sources(id) ON DELETE CASCADE, binding TEXT NOT NULL);\nCREATE TABLE oc_receiver_results(\n  decision TEXT PRIMARY KEY, digest TEXT NOT NULL, binding TEXT NOT NULL,\n  action TEXT NOT NULL, source TEXT NOT NULL, revision INTEGER NOT NULL, expires INTEGER NOT NULL\n);\nCREATE TRIGGER oc_receiver_retire AFTER DELETE ON agent_door_calls BEGIN\n  DELETE FROM oc_receiver_results WHERE decision=OLD.decision_id;\nEND;\nCREATE TRIGGER oc_receiver_forget AFTER UPDATE OF key,digest ON agent_door_calls\nWHEN OLD.key IS NOT NEW.key OR OLD.digest IS NOT NEW.digest BEGIN\n  DELETE FROM oc_receiver_results WHERE decision=OLD.decision_id;\nEND;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0189_page_consent.sql",
+      "sha256": "10ce673209be641c6ff53d217ccf5035d48157e3a36fffa7bae58b527c96c5a7",
+      "sql": "-- Mailbox choices are installation-local. No portable archive can grant consent.\nCREATE TABLE oc_page_consent (\n  member TEXT NOT NULL,\n  rule TEXT NOT NULL,\n  digest TEXT NOT NULL UNIQUE,\n  scope TEXT NOT NULL,\n  revision INTEGER NOT NULL,\n  requested INTEGER NOT NULL,\n  accepted INTEGER,\n  PRIMARY KEY(member,rule)\n);\n-- An edit, restore, deletion or erasure retires both pending links and grants.\nCREATE TRIGGER oc_consent_change AFTER UPDATE OF data ON oc_schedule_records\nWHEN OLD.data<>NEW.data AND json_extract(OLD.data,'$.kind')='notification-rules'\nBEGIN\n  DELETE FROM oc_page_consent WHERE member=json_extract(OLD.data,'$.member');\nEND;\nCREATE TRIGGER oc_consent_delete AFTER DELETE ON oc_schedule_records\nWHEN json_extract(OLD.data,'$.kind')='notification-rules'\nBEGIN\n  DELETE FROM oc_page_consent WHERE member=json_extract(OLD.data,'$.member');\nEND;\nCREATE TRIGGER oc_consent_member AFTER UPDATE OF data ON oc_members\nWHEN OLD.data<>NEW.data\nBEGIN\n  DELETE FROM oc_page_consent WHERE member=OLD.id;\nEND;\nCREATE TRIGGER oc_consent_remove AFTER DELETE ON oc_members\nBEGIN\n  DELETE FROM oc_page_consent WHERE member=OLD.id;\nEND;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

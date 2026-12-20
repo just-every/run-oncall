@@ -1,11 +1,12 @@
+import { checkBusinessEmail } from './modules/mail/src/adapters/rer/owner.mjs'
 import { demoEffect } from './modules/demo/index.mjs'
 import { demoEffectsEnabled } from './modules/demo/effects.mjs'
 import { createMailSender, createOwnerRelaySender } from './modules/mail/index.mjs'
 import { hashToken } from './modules/operator-auth/crypto.mjs'
 import { normalizeEmail } from './modules/operator-auth/policy.mjs'
 
-// MAIL_RECIPIENTS=owner: the installation mails its owner (OWNER_EMAIL) and
-// nobody else. Unset or 'any' keeps ordinary mail; any other value turns mail off.
+// MAIL_RECIPIENTS controls sign-in mail and non-Business paging.
+// Business paging checks its own exact destination on every handoff. Unset or 'any' keeps ordinary mail; any other value turns mail off.
 export function mailRecipients(env) {
  const value = env.MAIL_RECIPIENTS?.trim() || 'any'
  return value === 'any' || value === 'owner' ? value : undefined
@@ -47,21 +48,25 @@ export function pagingMailMode(env) {
  if (env.RER_DEMO === '1' || demoEffectsEnabled()) return null
  const recipients = mailRecipients(env)
  const options = productionMailOptions(env)
- if (!recipients || !options || !env.MAIL_FROM.trim() || (recipients === 'owner' && !ownerAddress(env))) return null
+ if (!recipients || !options || !env.MAIL_FROM.trim() || ((recipients === 'owner' || options.provider === 'rer') && !ownerAddress(env))) return null
  try { createMailSender(options) } catch { return null }
- return recipients
+ return options.provider === 'rer' ? 'team' : recipients
+}
+
+export async function relayAllows(env, to) {
+ return pagingMailMode(env) === 'team' && checkBusinessEmail(productionMailOptions(env), to)
 }
 
 export function pagingMail(env, fetchPage) {
  const mode = pagingMailMode(env)
  if (!mode) return null
  const options = productionMailOptions(env)
- const sender = configuredMail(env, options, mode, {fetch: fetchPage})
- return { mode, ownerRelay: ownerRelay(options, mode), sender: mode === 'owner' ? ownerOnly(env, sender) : sender }
+ // The paging gate binds the single destination. Never rewrite it to the owner.
+ const sender = createMailSender(options, {fetch: fetchPage})
+ return { mode, sender: mode === 'owner' ? ownerOnly(env, sender) : sender }
 }
 
-// Owner-only mail through the Business relay: the relay delivers only to the
-// Business owner's platform-verified mailbox, and the sender pins OWNER_EMAIL.
+// Keep owner-only authentication on the pinned owner adapter.
 const ownerRelay = (options, recipients) => options.provider === 'rer' && recipients === 'owner'
 
 function configuredMail(env, options, recipients, dependencies) {

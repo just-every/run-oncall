@@ -1,13 +1,16 @@
 import type {Bindings} from '../../../auth.server'
 import {ownerAddress,pagingMailMode} from '../../../mail.server.mjs'
 import type {State} from '../domain.ts'
+import {businessRefusal,mailbox,relayAllows} from './business-email'
+import {textRelay} from '../../../paging/text-relay'
+import {verifiedOwner} from './email'
 import {activeOwner} from './eligibility'
 import {notificationRulesRecord,type NotificationRules} from './rules'
 
 export type Reach={member:string;ok:boolean;reason:string}
 const roles=['admin','responder']
 
-/** Whether the engine could deliver a high-urgency page to this person today. Mirrors model.ts:47-49, email.ts:46-52, eligibility.ts:50. */
+/** Whether the engine could deliver a high-urgency page to this person today. */
 export async function reach(db:D1Database,env:Bindings,state:State,id:string):Promise<Reach> {
   const no=(reason:string)=>({member:id,ok:false,reason})
   const m=state.members.find(x=>x.id===id)
@@ -23,11 +26,17 @@ export async function reach(db:D1Database,env:Bindings,state:State,id:string):Pr
     const c=data.contacts.find(x=>x.id===r.contact)
     if(!c)continue
     if(c.type==='phone'){why='phone is recorded only: no sender exists';continue}
-    if(c.type==='sms'){if(isOwner)return {member:id,ok:true,reason:'text to the owner'};why='text is for the installation owner only';continue}
+    if(c.type==='sms'){if(isOwner&&textRelay(env))return {member:id,ok:true,reason:'text to the owner'};why='text is for the installation owner only';continue}
     if(!mode){why='no mail sender configured';continue}
     if(mode==='owner'&&!(isOwner&&c.address.trim().toLowerCase()===ownerAddress(env))){why='owner-only mail: not sent to anyone else';continue}
-    if(mode==='owner'&&env.MAIL_PROVIDER!=='rer'){why='owner-only mail is verified only through the Business relay';continue}
-    if(env.MAIL_PROVIDER==='rer'&&!isOwner){why='the Business relay delivers only to the owner';continue}
+    if(mode==='owner'&&!(await verifiedOwner(db,env))?.verified){why='owner mailbox verification required';continue}
+    if(mode==='team'){
+      const address=mailbox(c.address)
+      if(!address){why='invalid email address';continue}
+      const refusal=await businessRefusal(db,env,id,address,r.id,row!.revision)
+      if(refusal){why=refusal;continue}
+      if(!await relayAllows(env,address)){why='Business email permission unavailable';continue}
+    }
     return {member:id,ok:true,reason:'email'}
   }
   return no(why)

@@ -43,7 +43,7 @@ export interface Bindings {
  SESSION_SECRET: string
  SETUP_TOKEN?: string
  MAIL_PROVIDER?: 'none' | 'development' | 'rer' | 'resend' | 'sendgrid' | 'cloudflare'
- /** 'owner': allow sign-in mail and pages only for the installation owner's address. */
+ /** 'owner': allow sign-in mail and non-Business pages only for the installation owner's address. */
  MAIL_RECIPIENTS?: string
  MAIL_RELAY_URL?: string
  MAIL_FROM?: string

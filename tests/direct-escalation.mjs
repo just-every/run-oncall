@@ -17,18 +17,20 @@ export function directAccount(repeats=0){
 
 export async function directEscalation(){
   const clock=Date.now(),token=randomUUID(),key=randomUUID(),relay='https://relay.example.invalid/api/managed-mail/send'
-  const deliveries=[],texts=[],textRelay='https://relay.example.invalid/api/managed-mail/text'
+  const links=[], deliveries=[],texts=[],textRelay='https://relay.example.invalid/api/managed-mail/text'
   const w=await automationRuntime(async request=>{
     if(request.method!=='POST'||request.headers.get('authorization')!=='Bearer '+key)return new Response(null,{status:403})
     if(request.url===textRelay){
       texts.push(await request.json())
       return Response.json({code:'managed_text_limited'},{status:429,headers:{'Retry-After':'421'}})
     }
+    if(request.url===new URL('reach',relay).href){const {to}=await request.json();return Response.json({reachable:people.some(p=>p.email===to)})}
     if(request.url!==relay)return new Response(null,{status:403})
     const {to,text}=await request.json()
-    deliveries.push({to,text})
+    if(text.includes('/email-choice#'))links.push({to,link:new URL(text.split('\n').at(-1))})
+    else deliveries.push({to,text})
     return Response.json({queued:true,accepted:true,messageId:'<'+randomUUID()+'@relay.example.invalid>'},{status:202})
-  },{clock,bindings:()=>({SETUP_TOKEN:token,MAIL_PROVIDER:'rer',MAIL_FROM:'Oncall <app@example.invalid>',MAIL_API_KEY:key,MAIL_RELAY_URL:relay,TEXT_RELAY_URL:textRelay})})
+  },{clock,bindings:()=>({SETUP_TOKEN:token,OWNER_EMAIL:people[0].email,MAIL_PROVIDER:'rer',MAIL_FROM:'Oncall <app@example.invalid>',MAIL_API_KEY:key,MAIL_RELAY_URL:relay,TEXT_RELAY_URL:textRelay})})
   const ok=(r,status=200)=>{assert.equal(r.status,status,r.value?.error??'Unexpected status');return r.value}
   const native=id=>'pagerduty:'+id
   try{
@@ -90,6 +92,12 @@ export async function directEscalation(){
     await event(0,'held')
     await tick(0)
     assert.deepEqual(await w.outboundRequests(),[])
+    for(const i of [1,2]){
+      await api('members/'+ids[i]+'/request-email-choice',{revision:1,rule:'now'},202)
+      const {to,link}=links.at(-1)
+      assert.equal(to,people[i].email)
+      ok(await w.request(link.pathname,{token:link.hash.slice(1),choice:'on'}))
+    }
     const control={action:'direct-escalation',id:policy.id,revision:policy.revision,active:true,strategies:['assign_to_everyone','assign_to_everyone']}
     const route='schedule-coordination'
     await api(route,{...control,strategies:[]},400)
@@ -113,7 +121,8 @@ export async function directEscalation(){
     await api(route,{...control,active:false,revision:enabled.revision,strategies:[]})
     await tick(20)
     assert.equal(deliveries.length,21)
-    assert.equal((await w.outboundRequests()).length,21)
+    assert.equal((await w.outboundRequests()).filter(r=>r.url===relay).length,23)
+    assert.equal((await w.outboundRequests()).filter(r=>r.url!==relay && r.url!==new URL('reach',relay).href).length,0)
     assert.ok((await api('state')).alerts.every(a=>a.onCall?.state!=='running'))
     // On the last repeated level, Retry-After lands a second past the end.
     // Completion, pause and reactivation must never revive that delivery.

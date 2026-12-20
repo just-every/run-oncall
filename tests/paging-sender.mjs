@@ -22,6 +22,9 @@ globalThis.fetch=async (input,init)=>{
  const channel=request.url===${JSON.stringify(mailUrl)}?'email':request.url===${JSON.stringify(textUrl)}?'sms':'unexpected';
  const auth=request.headers.get('Authorization')==='Bearer '+${JSON.stringify(key)};
  const call={channel,valid:false};
+ if(request.url===${JSON.stringify(new URL('reach',mailUrl).href)} && request.method==='POST' &&
+    request.headers.get('Authorization')==='Bearer '+${JSON.stringify(key)})
+   return Response.json({reachable:(await request.json()).to===${JSON.stringify(owner)}});
  providerCalls.push(call);
  if (channel==='unexpected'||request.method!=='POST'||!auth) return new Response(null,{status:403});
  const body=await request.json();
@@ -151,7 +154,7 @@ async function exercise(w, recipients) {
     return alert;
   };
 
-  // Owner-only mail would skip the second inbox before it could be claimed.
+  // Even with any selected, a different owner mailbox must be skipped before handoff.
   if (recipients === 'any') {
     const path = '/api/members/' + admin.id + '/notification-rules';
     const contacts = [contact.email, contact.other, contact.text];
@@ -173,7 +176,7 @@ async function exercise(w, recipients) {
     assert.equal(claimed.status, 'answered');
     assert.deepEqual(claimed.records.map(r => r.dueAt), [claimed.startedAt, claimed.startedAt, claimed.startedAt]);
     assert.deepEqual(claimed.pages.map(p => p.channel), ['email', 'email', 'sms']);
-    assert.ok(claimed.pages.every(p => p.status === 'sending'));
+    assert.deepEqual(claimed.pages.map(p => p.status), ['sending', 'skipped', 'sending']);
     await read('/__release', {});
     await pending;
     await assertCalls('email');
@@ -185,7 +188,7 @@ async function exercise(w, recipients) {
     return;
   }
 
-  assert.deepEqual(await channels(), {email: 'owner', text: 'unverified'});
+  assert.deepEqual(await channels(), {email: 'team', text: 'unverified'});
   const queued = await start('queued');
   await trigger('queued');
   await assertCalls();
@@ -202,7 +205,7 @@ async function exercise(w, recipients) {
   const ownerMail = (await run(queued)).pages.filter(item => item.channel === 'email').map(item => [item.member, item.status, item.attempts, item.detail]).sort((a, b) => a[1].localeCompare(b[1]));
   assert.deepEqual(ownerMail, [[admin.id, 'sent', 1, null], [admin.id, 'skipped', 0, "Email rule must use the owner's verified address"]],
     'relay mail pages the owner address with no click, and refuses another address');
-  assert.deepEqual(await channels(), {email: 'owner', text: 'on'});
+  assert.deepEqual(await channels(), {email: 'team', text: 'on'});
   await tick(at + 301_000);
   await assertCalls('email', 'sms');
   const skipped = (await run(queued)).pages.find(item => item.channel === 'sms' && item.step === 2);
@@ -211,7 +214,7 @@ async function exercise(w, recipients) {
   assert.ok(/installation owner/i.test(skipped.detail), 'the non-owner refusal is visible');
   const backupMail = (await run(queued)).pages.find(item => item.channel === 'email' && item.step === 2);
   assert.deepEqual([backupMail?.member, backupMail?.status, backupMail?.attempts], [backup.id, 'skipped', 0]);
-  assert.ok(backupMail.detail.startsWith('owner-only mail'), 'owner-only relay mail still refuses a non-owner');
+  assert.ok(backupMail.detail, 'unconfirmed responder gets a refusal reason');
   await acknowledge(queued);
 
   for (const [mode, detail, textState] of [

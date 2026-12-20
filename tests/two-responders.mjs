@@ -1,0 +1,414 @@
+// Run after building the Worker. All network exits terminate here or on loopback.
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {createServer} from 'node:http'
+import {once} from 'node:events'
+import {automationRuntime, ownerDoor} from './worker.mjs'
+import {directAccount} from './direct-escalation.mjs'
+
+// These names only match requests intercepted by Miniflare's outboundService.
+const unrestricted = 'https://api.resend.com/emails'
+const relay = 'https://relay.example.invalid/api/managed-mail/send'
+const reach = new URL('reach', relay).href
+const permitted = new Set(['jules@example.invalid'])
+let stopped=false, uncertain=false, checks=0, choiceLink, invitations=0
+const token = randomUUID(), key = randomUUID(), intake = randomUUID()
+const addresses = ['jules@example.invalid', 'tori@example.invalid']
+const start = Date.now()
+const receivers = new Map(), receipts = []
+const senders = {
+  any:{MAIL_PROVIDER:'resend', MAIL_RECIPIENTS:'any', MAIL_API_KEY:key},
+  owner:{MAIL_PROVIDER:'rer', MAIL_RECIPIENTS:'owner', MAIL_RELAY_URL:relay, MAIL_API_KEY:key},
+  off:{MAIL_PROVIDER:'none'},
+}
+let sender = senders.any, worker
+
+// Forward the submitted body according to its actual "to", never the expected
+// order. No credentials or caller-supplied URLs reach either listener.
+async function listen(address) {
+  const server = createServer(async (req, res) => {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    const {to, text} = JSON.parse(body)
+    const {status, accepted} = server.next ?? (Array.isArray(to)
+      ? {status:200, accepted:true} : {status:202, accepted:true})
+    delete server.next
+    const messageId = accepted ? '<receipt-' + receipts.length + '@example.invalid>' : null
+    receipts.push({address, to:[to].flat(), text, status, messageId, page:req.headers['idempotency-key']})
+    if (status === 429) res.setHeader('Retry-After', '10')
+    res.writeHead(status, {'Content-Type':'application/json'})
+    res.end(JSON.stringify(!accepted ? {} : Array.isArray(to) ? {id:messageId} : {messageId}))
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  receivers.set(address, server)
+}
+
+async function edge(request) {
+  if (sender===senders.owner && request.url===reach && request.method==='POST' && request.headers.get('authorization')==='Bearer '+key) {
+    checks++
+    const body=await request.json()
+    assert.deepEqual(Object.keys(body),['to'])
+    if(stopped)return Response.json({error:'private refusal'}, {status:401})
+    if(uncertain)return Response.json({reachable:'true'})
+    return Response.json({reachable:permitted.has(body.to)})
+  }
+  const expected = sender === senders.owner ? relay : unrestricted
+  if (sender === senders.off || request.url !== expected || request.method !== 'POST' ||
+      request.headers.get('authorization') !== 'Bearer ' + key) return new Response(null, {status:403})
+  const body = await request.text()
+  const {to, cc, bcc} = JSON.parse(body)
+  if(sender===senders.owner) {
+    assert.ok(!stopped && !uncertain && permitted.has(to))
+    const mail=JSON.parse(body)
+    if(mail.text.includes('/email-choice#')){
+      assert.equal(to,addresses[1])
+      choiceLink=new URL(mail.text.split('\n').at(-1))
+      invitations++
+      return Response.json({messageId:'<choice@example.invalid>'},{status:202})
+    }
+  }
+  const destinations = [to].flat()
+  const receiver = receivers.get(destinations[0])
+  if (!receiver || destinations.length !== 1 || cc || bcc) return new Response(null, {status:403})
+  const headers = {'content-type':'application/json'}
+  if (sender === senders.any) headers['idempotency-key'] = request.headers.get('idempotency-key')
+  return fetch('http://127.0.0.1:' + receiver.address().port, {
+    method:'POST', body, headers, redirect:'error', signal:AbortSignal.timeout(5000),
+  })
+}
+
+const ok = (response, expected = 200) => {
+  assert.equal(response.status, expected, response.value?.error)
+  return response.value
+}
+
+async function setup(w) {
+  const boot = await fetch(w.origin + '/auth/bootstrap', {method:'POST', redirect:'manual',
+    headers:{origin:w.origin, 'Content-Type':'application/json'}, body:JSON.stringify({token, displayName:'Jules'})})
+  assert.equal(boot.status, 303)
+  const cookie = boot.headers.getSetCookie().map(v => v.split(';')[0]).join('; ')
+  await boot.body?.cancel()
+  const api = async (path, data, status) => ok(await w.request('/api/' + path, data, cookie), status)
+  const owner = (await api('session')).member.id
+  const members = [owner, 'pagerduty:PU1']
+  const service = 'pagerduty:PS0'
+  const door = ownerDoor(w, cookie)
+  // One service, one level with two people, one extra pass after four minutes.
+  const source = directAccount(1)
+  source.users.users.length = 2
+  source.services.services.length = 1
+  const policy = source.escalation_policies.escalation_policy
+  policy.services.length = 1
+  policy.escalation_rules = [{id:'group', escalation_delay_in_minutes:4,
+    targets:source.users.users.map(({id}) => ({id, type:'user_reference'}))}]
+  const plan = ok(await door.preview('pagerduty', Buffer.from(JSON.stringify(source))))
+  const review = {planId:plan.planId, reviewedFingerprint:plan.fingerprint, peopleLinks:{PU0:owner}}
+  const {workspaceFingerprint} = ok(await door.call('pagerduty', 'account-preview', review))
+  ok(await door.apply('pagerduty', plan))
+  assert.ok(ok(await door.call('pagerduty', 'reconcile', {planId:plan.planId})).ok)
+  const [row] = ok(await door.call('pagerduty', 'account-adopt', {...review, workspaceFingerprint})).directPolicies
+  assert.equal(row.active, false)
+  assert.deepEqual(row.data.levels[0].targets.map(t => t.member), members)
+  const change = (active, revision) => api('schedule-coordination', {action:'direct-escalation',
+    id:row.id, revision, active, strategies:active ? ['assign_to_everyone'] : []})
+  await api('response/services/' + service, {baseVersion:0, defaultMode:'incident',
+    recoveredNotice:'silent', rules:[], reason:'Two responders'}, 201)
+  await api('sources', {id:'monitor', key:intake, scopes:[service]})
+  return {api, owner, members, service, change, row}
+}
+
+async function exercise(w) {
+  const {api, owner, members, service, change, row} = await setup(w)
+  const trigger = async (name, status = 201) => ok(await w.request('/api/ingress/monitor', {
+    source:'monitor', eventId:name, service, environment:'PagerDuty', key:name, generation:name,
+    intent:'trigger', title:name, severity:'critical', observedAt:new Date(start).toISOString(), evidence:'',
+  }, '', {authorization:'Bearer ' + intake}), status)
+  const tick = async () => {
+    const response = await fetch(w.origin + '/cdn-cgi/local/scheduled')
+    assert.equal(response.status, 200)
+    await response.body?.cancel()
+  }
+  const inspect = async name => {
+    const {alerts, incidents} = await api('state')
+    const matching = alerts.filter(a => a.key === name)
+    assert.equal(matching.length, 1)
+    const alert = matching[0]
+    const linked = incidents.filter(i => i.alerts.includes(alert.id))
+    assert.equal(linked.length, 1)
+    const incident = linked[0]
+    const {runs} = await api('on-call/notifications?incident=' + encodeURIComponent(incident.id))
+    return {alert, incident, runs}
+  }
+  const save = i => api('members/' + members[i] + '/notification-rules', {revision:0,
+    contacts:[{id:'work', type:'email', label:'Work', address:addresses[i], countryCode:null}],
+    rules:[{id:'now', contact:'work', urgency:'high', delayMinutes:0}]})
+  const ack = async name => {
+    const {incident} = await inspect(name)
+    assert.equal(incident.state, 'declared')
+    assert.equal(incident.commander, null)
+    await api('command', {type:'transition', incident:incident.id, revision:incident.revision,
+      state:'acknowledged', summary:'Taking responsibility'})
+    const after = await inspect(name)
+    assert.equal(after.incident.state, 'acknowledged')
+    assert.equal(after.incident.commander, owner)
+    assert.equal(after.runs[0].status, 'answered')
+  }
+  let now = start
+  const advance = async seconds => {
+    now += seconds * 1000
+    await w.time(now)
+    await tick()
+  }
+  const channels = async mode => {
+    const health = ok(await w.request('/health'))
+    assert.equal(health.storage, 'available')
+    const settings = await api('paging/channels')
+    assert.deepEqual(settings, {email:mode === 'off' ? null : mode === 'owner' ? 'team' : mode, text:'not-configured'})
+    assert.deepEqual(health.pagingChannels, settings)
+  }
+  const configure = async mode => {
+    sender = senders[mode]
+    await w.restart()
+    await w.time(now)
+    await channels(mode)
+  }
+  // Compare the incident log to independent receiver observations. A skipped
+  // destination has a reason but no attempt. A failed attempt still hit the edge.
+  const checked = new Set()
+  const check = async (name, expected) => {
+    const {alert, incident, runs} = await inspect(name)
+    assert.equal(runs.length, 1)
+    const [run] = runs
+    assert.equal(run.alert, alert.id)
+    assert.equal(run.incident, incident.id)
+    const calls = receipts.filter(r => r.text.endsWith('/alerts/' + alert.id))
+    assert.deepEqual(run.pages.map(p => [p.step, members.indexOf(p.member), p.status, p.attempts]),
+      expected.map(([step, i, status]) => [step, i, status, status === 'skipped' ? 0 : 1]))
+    const attempted = run.pages.filter(p => p.attempts)
+    assert.deepEqual(calls.map(r => [r.address, r.to, r.messageId]),
+      attempted.map(p => {
+        const address = addresses[members.indexOf(p.member)]
+        return [address, [address], p.providerRef]
+      }))
+    if (sender === senders.any) assert.deepEqual(calls.map(r => r.page), attempted.map(p => p.id))
+    for (const p of attempted) assert.equal(Boolean(p.providerRef), p.status === 'sent')
+    for (const call of calls) checked.add(call)
+    assert.equal((await w.outboundRequests()).length, receipts.length + checks + invitations, 'unexpected egress')
+    return run
+  }
+
+  const primary = [1, 0, 'sent'], both = [primary, [1, 1, 'sent']]
+  await channels('any')
+  await trigger('Paused')
+  await tick()
+  assert.deepEqual((await inspect('Paused')).runs, [])
+  assert.deepEqual(receipts, [])
+  const enabled = (await change(true, row.revision)).record
+  assert.equal(enabled.data.levels[0].strategy, 'assign_to_everyone')
+  await trigger('Empty')
+  await tick()
+  const empty = await check('Empty', [])
+  assert.deepEqual(empty.records.map(r => r.person.id), members)
+  for (const r of empty.records) assert.match(r.outcome, /No high-urgency notification rule/)
+  await ack('Empty')
+  console.log('PASS paused policy has no run, enabled policy without rules has two reasons and zero requests')
+
+  await save(0)
+  await trigger('Missing')
+  await tick()
+  const missing = await check('Missing', [primary])
+  assert.match(missing.records.find(r => r.person.id === members[1]).outcome, /No high-urgency notification rule/)
+  await ack('Missing')
+  console.log('PASS one enabled rule reaches one receiver even with two people on the policy')
+
+  // Both contacts and rules deliberately share member-local IDs.
+  await save(1)
+  const before = receipts.length
+  const first = await trigger('Together')
+  assert.deepEqual(await trigger('Together', 200), {...first, duplicate:true})
+  const pending = await inspect('Together')
+  assert.deepEqual(pending.alert.events, [first.id])
+  assert.equal(pending.incident.automaticDeclaration.event, first.id)
+  assert.deepEqual(pending.incident.alerts, [pending.alert.id])
+  assert.deepEqual(pending.incident.responders, members)
+  assert.equal(pending.runs.length, 1)
+  assert.deepEqual(pending.runs[0].records.map(r => [r.person.id, r.contact.address, r.state, r.dueAt]),
+    members.map((id, i) => [id, addresses[i], 'pending', first.acceptedAt]))
+  assert.deepEqual(pending.runs[0].pages, [])
+  assert.equal(receipts.length, before, 'intake sent nothing inline')
+  await Promise.all([tick(), tick()])
+  const together = await check('Together', both)
+  assert.deepEqual(receipts.slice(-2).map(r => r.status), [200, 200])
+  assert.equal(new Set(together.pages.map(p => p.id)).size, 2)
+  assert.equal(new Set(together.pages.map(p => p.providerRef)).size, 2)
+  await w.restart()
+  assert.deepEqual(await trigger('Together', 200), {...first, duplicate:true})
+  await tick()
+  assert.deepEqual(await check('Together', both), together)
+  await ack('Together')
+  await advance(240)
+  const answered = await check('Together', both)
+  assert.equal(answered.status, 'answered')
+  assert.deepEqual(answered.pages, together.pages)
+  console.log('Loopback evidence', JSON.stringify({event:first.id, alert:together.alert, incident:together.incident,
+    before:together.status, after:answered.status,
+    requests:receipts.slice(before).map(({address, page, status, messageId}) => ({address, page, status, messageId}))}))
+  console.log('PASS one alert reached both receivers once through replay, overlapping ticks and restart. Acknowledgment stopped repeat')
+
+  // An HTTP 200 without the expected receipt ID leaves one failed page.
+  receivers.get(addresses[1]).next = {status:200, accepted:false}
+  await trigger('Incomplete')
+  await tick()
+  await check('Incomplete', [primary, [1, 1, 'failed']])
+  assert.deepEqual(receipts.slice(-2).map(r => r.status), [200, 200])
+  await ack('Incomplete')
+  console.log('PASS two HTTP 200 responses with only one valid receipt leave one failed page')
+
+  receivers.get(addresses[0]).next = {status:429, accepted:false}
+  await trigger('Limited')
+  await tick()
+  const partial = [[1, 0, 'failed'], [1, 1, 'sent']]
+  await check('Limited', partial)
+  assert.deepEqual(receipts.slice(-2).map(r => r.status), [429, 200])
+  await advance(10)
+  await advance(229) // One second before the extra pass.
+  await check('Limited', partial)
+  await advance(1)
+  await tick()
+  await check('Limited', [...partial, [2, 0, 'sent'], [2, 1, 'sent']])
+  await ack('Limited')
+  console.log('PASS first receiver returned 429, second accepted. No email retry at 10s. New policy pass at 240s reached both')
+
+  await configure('off')
+  await trigger('Off')
+  await tick()
+  const off = await check('Off', [])
+  assert.equal(off.sender, 'none')
+  assert.deepEqual(off.records.map(r => r.contact.address), addresses)
+  await ack('Off')
+  console.log('PASS healthy storage with no sender records both contacts and sends nothing')
+
+  await configure('owner')
+  await trigger('Restricted')
+  await tick()
+  const restricted = await check('Restricted', [primary, [1, 1, 'skipped']])
+  assert.ok(restricted.pages[1].detail)
+  await ack('Restricted')
+  const choicePath='members/'+members[1]+'/request-email-choice'
+  const requestChoice = (status=202) => api(choicePath,{revision:1,rule:'now'},status)
+  await requestChoice(409)
+  assert.equal(invitations,0)
+  permitted.add(addresses[1])
+  assert.deepEqual(await requestChoice(),{requested:true})
+  const token=choiceLink.hash.slice(1)
+  assert.equal(choiceLink.origin,w.origin)
+  const choose=(choice,secret=token)=>w.request(choiceLink.pathname,{choice,token:secret})
+  const landing=await fetch(choiceLink)
+  assert.equal(landing.status,200)
+  assert.ok(!(await landing.text()).includes(token))
+  await trigger('Before consent')
+  await tick()
+  await check('Before consent',[primary,[1,1,'skipped']])
+  await ack('Before consent')
+  assert.equal((await choose('on',randomUUID())).status,409)
+  permitted.delete(addresses[1])
+  assert.equal((await choose('on')).status,409)
+  permitted.add(addresses[1])
+  assert.deepEqual((await Promise.all([choose('on'),choose('on')])).map(r=>r.status).sort(),[200,409])
+  assert.equal((await choose('on')).status,409)
+  await w.restart()
+  await w.time(now)
+  await trigger('Business')
+  await tick()
+  const business=await check('Business',both)
+  assert.equal(new Set(business.pages.map(p=>p.providerRef)).size,2)
+  assert.deepEqual(receipts.slice(-2).map(r=>r.status),[202,202])
+  await ack('Business')
+  console.log('PASS stock Business accepted distinct receipts for one incident',business.pages.map(p=>p.providerRef))
+  // The relay can still refuse a message after a positive preflight.
+  receivers.get(addresses[1]).next={status:403,accepted:false}
+  await trigger('Final refusal')
+  await tick()
+  await check('Final refusal',[primary,[1,1,'failed']])
+  await ack('Final refusal')
+  for(const name of ['Revoked','Stop','Uncertain','Opt out']){
+    await trigger(name)
+    assert.equal((await inspect(name)).runs[0].records.filter(r=>r.state==='pending').length,2)
+    if(name==='Revoked')permitted.delete(addresses[1])
+    if(name==='Stop')stopped=true
+    if(name==='Uncertain')uncertain=true
+    if(name==='Opt out')assert.deepEqual(ok(await choose('off')),{enabled:false})
+    await tick()
+    const run=await check(name,[stopped||uncertain?[1,0,'skipped']:primary,[1,1,'skipped']])
+    for(const value of [token,key,'private refusal'])assert.ok(!JSON.stringify(run).includes(value))
+    await ack(name)
+    stopped=uncertain=false
+    permitted.add(addresses[1])
+  }
+  assert.equal((await choose('on')).status,409)
+  const rulePath='members/'+members[1]+'/notification-rules'
+  const {revision,contacts,rules}=await api(rulePath)
+  assert.equal(rules[0].enabled,false)
+  await api(rulePath,{revision,contacts,rules:[{...rules[0],enabled:true}]},403)
+  const exported=JSON.stringify(await api('archive'))
+  assert.ok(!exported.includes(token)&&!exported.includes(key))
+  console.log('PASS exact mailbox consent, replay, revocation, Stop, uncertain response and opt-out after scheduling')
+  // Restore the independent provider scenario with an explicitly opted-in rule.
+  await api(choicePath,{revision,rule:'now'},202)
+  ok(await choose('on',choiceLink.hash.slice(1)))
+
+  const liveLink=choiceLink.hash.slice(1)
+  await trigger('Changed')
+  const active=await api(rulePath)
+  const changed=await api(rulePath,{revision:active.revision,contacts:[{...contacts[0],address:addresses[0]}],rules:active.rules})
+  await tick()
+  await check('Changed',[primary,[1,1,'skipped']])
+  await ack('Changed')
+  await api(choicePath,{revision:changed.revision,rule:'now'},409)
+  assert.equal((await choose('on',liveLink)).status,409)
+  const restored=await api(rulePath,{revision:changed.revision,contacts,rules:changed.rules})
+  await trigger('Restored')
+  await tick()
+  await check('Restored',[primary,[1,1,'skipped']])
+  await ack('Restored')
+  await api(choicePath,{revision:restored.revision,rule:'now'},202)
+  const expired=choiceLink.hash.slice(1)
+  await advance(86401)
+  assert.equal((await choose('on',expired)).status,409)
+  await api(choicePath,{revision:restored.revision,rule:'now'},202)
+  ok(await choose('on',choiceLink.hash.slice(1)))
+  console.log('PASS final relay refusal, destination replacement and restoration, expiry and fresh choice')
+
+  await configure('any')
+  await change(false, enabled.revision)
+  const rotation = member => ({anchorLocal:'2026-01-01T00:00', periodDays:1, members:[member], ambiguity:'earlier'})
+  const rota = await api('paging/schedules', {id:'rota', service, name:'Search', revision:0, timezone:'UTC',
+    validFrom:'2026-01-01T00:00:00.000Z', validUntil:null, primary:rotation(owner), backup:rotation(members[1]), overrides:[]})
+  await api('paging/policies', {service, scheduleId:rota.id, revision:0, secondStep:'backup',
+    primaryWaitSeconds:300, backupWaitSeconds:180, retrySeconds:10, maxAttempts:1})
+  await trigger('Early')
+  await trigger('Sequential')
+  await tick()
+  await check('Early', [primary])
+  await ack('Early')
+  await advance(299)
+  await check('Sequential', [primary])
+  await advance(1)
+  await check('Sequential', [primary, [2, 1, 'sent']])
+  await check('Early', [primary])
+  assert.equal(checked.size, receipts.length, 'every receiver request matched a page')
+  const ids = receipts.map(r => r.page).filter(Boolean)
+  assert.equal(new Set(ids).size, ids.length, 'distinct unrestricted delivery IDs')
+  console.log('PASS rota backup at 300s only for the incident still unacknowledged')
+}
+try {
+  for (const address of addresses) await listen(address)
+  worker = await automationRuntime(edge, {clock:start, bindings:() => ({
+    SETUP_TOKEN:token, OWNER_EMAIL:addresses[0], MAIL_FROM:'Oncall <app@example.invalid>', ...sender,
+  })})
+  await exercise(worker)
+} finally {
+  await Promise.all([...receivers.values()].map(server => new Promise(resolve => server.close(resolve))))
+  await worker?.close()
+}

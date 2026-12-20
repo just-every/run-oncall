@@ -270,9 +270,11 @@ For Business agent setup, pass only the printed URL as `sign_in` in `session.rep
 
 ### Mail the owner only
 
+The Business relay has a separate [recipient opt-in for team paging](paging.md#business-email-and-consent). Its owner-only sign-in setting does not restrict paging to the owner.
+
 For email pages, save a matching email rule for the owner’s verified installation address. See [Paging](paging.md#email-paging).
 
-Set `MAIL_RECIPIENTS=owner` to limit sign-in links and email pages to the installation owner (`OWNER_EMAIL`). On the sign-in page, enter the owner address and press **Email a sign-in link**. The link works once and expires in 15 minutes. Requests with other addresses receive the same response, with no link created. Invitations remain unavailable in this mode. The default, `any`, keeps ordinary mail. Any other value turns mail off. If the link does not arrive, [owner access without email](#owner-access-without-email) still works.
+With the SendGrid settings below, set `MAIL_RECIPIENTS=owner` to limit sign-in links and email pages to the installation owner (`OWNER_EMAIL`). On the sign-in page, enter the owner address and press **Email a sign-in link**. The link works once and expires in 15 minutes. Requests with other addresses receive the same response, with no link created. Invitations remain unavailable in this mode. The default, `any`, keeps ordinary mail. Any other value turns mail off. If the link does not arrive, [owner access without email](#owner-access-without-email) still works.
 
 To switch an installation you already deployed, put the four settings in the private file, one per line, with your own sender and key:
 

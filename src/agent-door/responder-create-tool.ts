@@ -28,7 +28,7 @@ async function plan(env:Bindings,ctx:ToolContext,args:Args,run=false) {
 export function responderCreateTool(env:Bindings):ToolDefinition {
   return {
     name:'oncall.responders.create',title:'Add a person to be paged',
-    description:'Create a Responder who cannot sign in (no password is created or accepted) with one email address and one immediate high-urgency page rule. Requires the sponsor’s record that this person agreed to be paged, with where they said so. Responder only; never an administrator. Text and phone channels, and anyone who has not agreed, stay with the owner. Whether a page can reach them depends on the installation’s mail sender; the result says.',
+    description:'Create a Responder who cannot sign in (no password is created or accepted) with one email address and one immediate high-urgency page rule. Requires the sponsor’s record that this person agreed to be paged, with where they said so. Responder only; never an administrator. Text and phone channels, and anyone who has not agreed, stay with the owner. Business email stays off until the person opts in through their own mailbox.',
     scope:'access:write',readOnly:false,classes:['access','sensitive'],clauses:['OC-003','OC-041','OC-053'],untrusted:true,
     inputSchema:input({id:identity,name:string,email:{type:'string',maxLength:320,pattern:'^[^\\s@]+@[^\\s@]+$'},agreement,revision:{const:0}},['id','name','email','agreement','revision']),
     outputSchema:{type:'object'},revisionType:'integer',revision:async()=>0,
@@ -37,7 +37,7 @@ export function responderCreateTool(env:Bindings):ToolDefinition {
     target:(args)=>({kind:'member',id:String(args.id)}),
     summary:(args,ctx)=>nativeCall(async()=>{const {name,email}=await plan(env,ctx,args);return {target:{id:String(args.id),name},role:'responder',items:[
       'New Responder with no password and no sign-in','Page by email at '+email+', immediately, high urgency',
-      'Agreed to be paged, per '+(args.agreement as any).evidence,'Delivery depends on the installation mail sender']}}),
+      'Agreed to be paged, per '+(args.agreement as any).evidence,'Business email requires a separate opt-in by the recipient']}}),
     run:(args,ctx)=>nativeCall(async()=>{
       const {access,name,email}=await plan(env,ctx,args,true),{state}=access,at=new Date(ctx.now()).toISOString()
       const sponsor=access.member,actor=nativeActor(access,ctx)
@@ -45,7 +45,7 @@ export function responderCreateTool(env:Bindings):ToolDefinition {
       const evidence=(args.agreement as any).evidence as string
       state.members.push(member)
       writeNotificationRules(state,sponsor,member.id,{revision:0,contacts:[{id:'email-1',type:'email',label:'Email',address:email,countryCode:null}],
-        rules:[{id:'page-1',contact:'email-1',delayMinutes:0,urgency:'high'}]},at)
+        rules:[{id:'page-1',contact:'email-1',delayMinutes:0,urgency:'high',...env.MAIL_PROVIDER==='rer'?{enabled:false}:{}}]},at)
       const audit=state.audit.at(-1)!;audit.actor=actor.id;audit.metadata={agent:actor.agent}
       // The sponsor's attestation lives in the audit log: a member field would be rejected by archive validation, copied into alert routing snapshots and survive erasure.
       state.audit.push({id:crypto.randomUUID(),at,actor:actor.id,kind:'member',text:'Added '+name+' ('+member.id+') as a Responder with no sign-in. Sponsor '+sponsor.name+' ('+sponsor.id+') attests that they agreed to be paged by email at '+email+': '+evidence,metadata:{agent:actor.agent}})

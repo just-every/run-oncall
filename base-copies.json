@@ -3469,7 +3469,7 @@
       },
       "acknowledged": {
         "src/mail.server.d.mts": {
-          "sha256": "9768d195e609b43a5b57b3451ca71c52b718252f946c829e11d2d5f34cddfe7e",
+          "sha256": "2dcae478d0f0f69b29fa80f2028c223c49775caedc82214c6d3c1ef925913cce",
           "mode": "100644"
         }
       }
@@ -5076,7 +5076,8 @@
       ],
       "adapted": {
         "src/modules/mail/package.json": "c2efb501cbc148c2aee4d5e1107ebdba81469006",
-        "src/modules/mail/pnpm-lock.yaml": "c2efb501cbc148c2aee4d5e1107ebdba81469006"
+        "src/modules/mail/pnpm-lock.yaml": "c2efb501cbc148c2aee4d5e1107ebdba81469006",
+        "src/modules/mail/src/adapters/rer/owner.mjs": "a612d6791c213810c7d8fdbb278da911de4364b4"
       },
       "acknowledged": {
         "src/modules/mail/package.json": {
@@ -5085,6 +5086,10 @@
         },
         "src/modules/mail/pnpm-lock.yaml": {
           "sha256": "65eea51d3f37f0ee7a4fadbda7c9d6d177fd6bfa1df844aa50a5afacfcf872a5",
+          "mode": "100644"
+        },
+        "src/modules/mail/src/adapters/rer/owner.mjs": {
+          "sha256": "2c1a323d132069be12a04135b96da7785408b8b26e0d0789961792b4613dddf4",
           "mode": "100644"
         }
       }

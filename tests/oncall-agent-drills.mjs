@@ -10,6 +10,7 @@ export async function drillJourney() {
     bindings:{MAIL_PROVIDER:'rer', MAIL_RECIPIENTS:'owner',MAIL_API_KEY:synthetic(),MAIL_FROM:'Oncall <oncall@example.test>',
       MAIL_RELAY_URL:mail,TEXT_RELAY_URL:sms},
     async fetch(request) {
+      if(request.url===new URL('reach',mail).href)return Response.json({reachable:(await request.json()).to===w.context.person.email})
       assert.ok([mail,sms].includes(request.url),'Only the local paging recorder may receive requests')
       edge.push({url:request.url,body:await request.json()})
       return Response.json({accepted:true,queued:true,textId:'text-test',messageId:'<test@relay.example.test>'},{status:202})

@@ -1,3 +1,6 @@
+import {activeOwner} from './eligibility';
+import {ownerAddress, pagingMailMode} from '../../../mail.server.mjs';
+import {consentScope, mailbox} from './business-email';
 import {fail,type State} from '../domain.ts';
 import {setAuditSubject} from '../../../audit-store.ts';
 import {notificationRulesView,writeNotificationRules} from './rules.ts';
@@ -11,9 +14,22 @@ type Dependencies = {
   save: (db: D1Database, state: State, revision: number, guard: {sql: string; values: (string | number | null)[]}) => Promise<void>;
   guard: (c: any) => {sql: string; values: (string | number | null)[]};
 };
-function ruleResponse(c: any, view: ReturnType<typeof notificationRulesView>) {
+async function ruleResponse(c: any, view: ReturnType<typeof notificationRulesView>) {
   const {email,text} = pagingInputs(c.env);
-  return c.json({...view, paging:email||text?'ON':'OFF', label:email||text?'Paging notification rules':'Recorded destinations only: never verified and never used for delivery'});
+  let emailChoices:Record<string,boolean>|undefined;
+  if (view.active && pagingMailMode(c.env)==='team' &&
+    (await c.env.DB.prepare(activeOwner).bind(ownerAddress(c.env)).first('member_id'))!==view.member) {
+    emailChoices=Object.create(null) as Record<string,boolean>;
+    const grants=await c.env.DB.prepare('SELECT rule,scope FROM oc_page_consent WHERE member=? AND revision=? AND accepted IS NOT NULL')
+      .bind(view.member,view.revision).all();
+    for(const r of view.rules){
+      const address=mailbox(view.contacts.find(contact=>contact.id===r.contact && contact.type==='email')?.address);
+      if(!address || r.urgency!=='high' || r.delayMinutes!==0)continue;
+      const scope=await consentScope(c.env,address);
+      emailChoices[r.id]=grants.results.some((g:{rule:string;scope:string})=>g.rule===r.id && g.scope===scope);
+    }
+  }
+  return c.json({...view, emailChoices, paging:email||text?'ON':'OFF', label:email||text?'Paging notification rules':'Recorded destinations only: never verified and never used for delivery'});
 }
 
 /** Contacts, notification rules and the provider outcomes held for each run. */

@@ -4,6 +4,7 @@ import {agentRuntime} from './agent-door-runtime.mjs'
 import {heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs'
 
 const relayMail='https://relay.example.test/api/managed-mail/send',relayText='https://relay.example.test/api/managed-mail/text',resend='https://api.resend.com/emails'
+const reach=new URL('reach',relayMail).href
 const code=reply=>reply.result?._meta?.['com.runeditrun/error']?.code??reply.body?.error?.data?.code
 const saved=reply=>{assert.equal(reply.result?.isError,false,code(reply));return reply.result.structuredContent}
 const refused=(reply,expected)=>{assert.equal(code(reply),expected,JSON.stringify(reply.result?.content?.[0]?.text??reply.body));assert.equal(reply.result?.structuredContent,undefined)}
@@ -12,21 +13,30 @@ const asList=to=>[to].flat().filter(Boolean).map(String)
 /**
  * A company's agent manager, through the agent door with a native admin sponsor, adds a person to be paged,
  * attaches a service and saves a two-level escalation. The only substitute is the mail edge, kept as a ledger.
- * `owner` is the stock Business sender (mail to the owner only); `any` is an installation with its own provider.
+ * `owner` is the stock Business sender (also checks each team destination); `any` is an installation with its own provider.
  */
 export async function peopleJourney() {
   for (const mode of ['owner','any'])await scenario(mode)
 }
 
 async function scenario(mode) {
+  let allowed=false, link
   const ledger=[],stamp=Date.now(),key=randomBytes(32).toString('hex')
   const bindings=mode==='owner'
     ?{MAIL_PROVIDER:'rer',MAIL_RECIPIENTS:'owner',MAIL_API_KEY:key,MAIL_FROM:'Oncall <oncall@example.test>',MAIL_RELAY_URL:relayMail,TEXT_RELAY_URL:relayText}
     :{MAIL_PROVIDER:'resend',MAIL_RECIPIENTS:'any',MAIL_API_KEY:key,MAIL_FROM:'Oncall <oncall@example.test>'}
   const w=await agentRuntime({clock:stamp,pagingRecorder:{bindings,async fetch(request) {
+    if(request.url===reach){
+      assert.equal(request.headers.get('Authorization'),'Bearer '+key)
+      const {to}=await request.json()
+      return Response.json({reachable:to===w.context.person.email || (allowed && to==='riley.second@example.invalid')})
+    }
     assert.ok([relayMail,resend].includes(request.url),'Only the mail edge may receive requests: '+request.url)
     const body=await request.json()
-    ledger.push({url:request.url,to:asList(body.to)})
+    if(body.text.includes('/email-choice#')){
+      assert.equal(body.to,'riley.second@example.invalid')
+      link=new URL(body.text.split('\n').at(-1))
+    }else ledger.push({url:request.url,to:asList(body.to)})
     return request.url===resend?Response.json({id:'synthetic-resend-id'}):Response.json({accepted:true,queued:true,messageId:'<test@relay.example.test>'},{status:202})
   }}})
   try {
@@ -104,13 +114,47 @@ async function scenario(mode) {
       refused(await call('oncall.policies.save_rota',{...policy,acceptUnreachable:[owner.id]}),'responder_unreachable')
       assert.deepEqual(await policies(),[],'A refused save leaves no policy')
     }
-    const rota=saved(await call('oncall.policies.save_rota',mode==='owner'?{...policy,acceptUnreachable:[person.id]}:policy))
+    if(mode==='owner'){
+      const ask='/api/members/'+person.id+'/request-email-choice', request={rule:'page-1',revision:1}
+      await json(ask,request,409)
+      assert.equal(link,undefined)
+      allowed=true
+      refused(await call('oncall.policies.add_notifications',{member:person.id,revision:1,texting:false,contacts:[],
+        rules:[{id:'also',contact:'email-1',urgency:'high',delayMinutes:1,enabled:true}]}),'native_authority_required')
+      refused(await call('oncall.policies.save_rota',policy),'responder_unreachable')
+      const path='/api/members/'+person.id+'/notification-rules'
+      const {contacts,rules,revision}=await json(path)
+      assert.equal(rules[0].enabled,false)
+      await json(path,{contacts,revision,rules:[{...rules[0],enabled:true}]},403)
+      assert.deepEqual(await json(ask,request,202),{requested:true})
+      const choice=await w.request(w.origin+link.pathname,{method:'POST',headers:{Origin:w.origin,'Content-Type':'application/json'},
+        body:JSON.stringify({token:link.hash.slice(1),choice:'on'})})
+      assert.equal(choice.status,200)
+      assert.equal(choice.headers.has('set-cookie'),false)
+      assert.deepEqual(await choice.json(),{enabled:true})
+      assert.equal((await json(path)).rules[0].enabled,true)
+      assert.equal(await credentials(),beforeCredentials)
+      assert.equal(ledger.length,0)
+      allowed=false
+    }
+    let rota=saved(await call('oncall.policies.save_rota',mode==='owner'?{...policy,acceptUnreachable:[person.id]}:policy))
     assert.deepEqual(rota.levels.map(level=>level.role),['primary','backup'])
     assert.deepEqual(rota.accepted,mode==='owner'?[person.id]:[])
     assert.equal((await policies()).length,1)
     assert.deepEqual(saved(await call('oncall.policies.read_rota',{service:service.id})).policy,rota.policy)
     assert.equal((await rows("SELECT 1 FROM oc_audit WHERE json_extract(data,'$.kind')='paging-policy'")).length,1)
 
+    if(mode==='owner'){
+      const live=async()=>saved(await call('oncall.policies.read_rota',{service:service.id})).levels.flatMap(l=>l.people.map(p=>p.ok))
+      assert.deepEqual(await live(),[true,false])
+      allowed=true
+      rota=saved(await call('oncall.policies.save_rota',{...policy,revision:rota.policy.revision}))
+      assert.deepEqual(rota.accepted,[])
+      assert.deepEqual(await live(),[true,true])
+      allowed=false
+      assert.deepEqual(await live(),[true,false])
+      allowed=true
+    }
     // An alert pages level one, then the second person after the primary wait.
     const source={id:'probe-monitor',key:randomBytes(32).toString('hex')}
     await json('/api/sources',{id:source.id,key:source.key,scopes:[service.id]})
@@ -125,13 +169,9 @@ async function scenario(mode) {
     const second=run.records.filter(r=>r.step===2&&r.person.id===person.id)
     assert.ok(second.length,'The second person has a page record at the backup step')
     const page=(run.pages??[]).find(p=>p.member===person.id)
-    if(mode==='any') {
-      assert.ok(ledger.some(m=>m.to.includes(person.email)),'Their mail reached the edge')
-      assert.equal(page?.status,'sent')
-    } else {
-      assert.ok(ledger.length&&ledger.every(m=>m.to.every(address=>address===ownerEmail)),'Only the owner is mailed')
-      assert.match(String(page?.detail),/owner-only mail/)
-    }
+    assert.deepEqual(ledger.map(m=>m.to),[[ownerEmail],[person.email]])
+    assert.equal(page?.status,'sent')
+    allowed=false
 
     // The approval shows what the sponsor must know before a person is added or a policy is saved.
     assert.equal((await w.adopt(heldPolicy())).status,200)
@@ -148,9 +188,9 @@ async function scenario(mode) {
     assert.ok(policyText.includes('Riley Second')&&policyText.includes(mode==='owner'?'cannot be paged':'reachable'),'The approval lists each level and whether it can be reached')
     assert.equal((await policies())[0].primaryWaitSeconds,60,'A held save changes nothing until approved')
     assert.equal((await w.adopt()).status,200)
-    assert.equal((await w.outboundRequests()).every(r=>r.url===relayMail||r.url===resend),true)
+    assert.equal((await w.outboundRequests()).every(r=>r.url===relayMail||r.url===resend||r.url===reach),true)
     console.log('PROBE ONCALL-PEOPLE '+mode+': agent creates a no-password Responder with recorded agreement, a service and a two-level rota escalation; '+
-      (mode==='owner'?'owner-only mail refuses the save until the unreachable person is named, then pages only the owner and records the second person as skipped':'any-recipient mail saves and mails the second person')+
+      (mode==='owner'?'the Business relay requires a mailbox opt-in, rechecks both levels and pages both':'any-recipient mail saves and mails the second person')+
       '; held approvals show agreement evidence and who each level reaches')
   } finally { await w.close() }
 }

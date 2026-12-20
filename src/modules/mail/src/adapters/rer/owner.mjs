@@ -1,7 +1,24 @@
 import { createMailSender } from '../../sender.mjs';
 import { MailValidationError } from '../../core/errors.mjs';
-import { parseAddress } from '../../core/validation.mjs';
-import { sendResult } from '../../core/transport.mjs';
+import { parseAddress, validateConfig } from '../../core/validation.mjs';
+import { requestProvider, sendResult } from '../../core/transport.mjs';
+
+// Business paging asks about one exact mailbox. The relay credential selects
+// the Business. This does not widen the owner-only authentication adapter.
+export async function checkBusinessEmail(config, to) {
+  try {
+    validateConfig(config);
+    if (config.provider !== 'rer' || parseAddress(to).email.toLowerCase() !== to) return false;
+    const response = await requestProvider(new URL('reach', config.relayUrl), {
+      method: 'POST', redirect: 'error',
+      headers: {Authorization: 'Bearer ' + config.apiKey, 'Content-Type': 'application/json'},
+      body: JSON.stringify({to}),
+    }, {timeoutMilliseconds: 5000});
+    if (response?.status !== 200 || !/^application\/json(?:;|$)/i.test(response.headers.get('content-type') ?? '')) return false;
+    const body = await response.json();
+    return body?.reachable === true && Object.keys(body).length === 1;
+  } catch { return false; }
+}
 
 /** Owner-only Business relay. The owner and relay URL come from trusted deployment settings. */
 export function createOwnerRelaySender({ ownerEmail, relayUrl, apiKey }, dependencies) {

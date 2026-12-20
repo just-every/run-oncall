@@ -85,7 +85,12 @@ export function rotaPolicyTools(env:Bindings):ToolDefinition[] {
       const policy=snapshot.archive.policies.find(x=>policyServices(x).includes(String(args.service)))
       if(!policy)throw new ToolRefusal('not_found')
       const schedule=snapshot.archive.schedules.find(x=>x.id===policy.scheduleId)!
-      return {result:{policy,levels:(await levelsOf(env,access.state,schedule)).map(l=>({...l,people:l.people.map(x=>({...x,name:name(access.state,x.member)}))}))}}
+      const levels=await levelsOf(env,access.state,schedule)
+      // A relay round trip may cross a rule edit, revoked sponsor or rota change.
+      if(!await env.DB.prepare('SELECT 1 WHERE '+access.guard.sql+
+        ' AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)')
+        .bind(...access.guard.values,access.state.revision,snapshot.revision).first())throw new ToolRefusal('revision_conflict')
+      return {result:{policy,levels:levels.map(l=>({...l,people:l.people.map(x=>({...x,name:name(access.state,x.member)}))}))}}
     }),
   }]
 }
