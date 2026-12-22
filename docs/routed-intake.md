@@ -1,6 +1,6 @@
 # Routed intake keys
 
-A routed key lets an existing PagerDuty v1/v2, Opsgenie or Splunk On-Call sender use one credential for several services. Oncall records alerts and coordinates the response beside your existing pager. **Paging stays OFF.** Keep the existing pager authoritative.
+A routed key lets an existing PagerDuty v1/v2, Opsgenie or Splunk On-Call sender use one credential for several services. Oncall records alerts and coordinates the response beside your existing pager. Adding a key leaves [paging](paging.md) unchanged: when it is configured, an alert routed to a service can page. Keep the existing pager authoritative.
 
 ## Create the key
 
@@ -91,7 +91,7 @@ A routed key chooses the service first (OC-083). Correlation then uses source ev
 
 The explanation identifies the original event, its service-rule version, the current service-rule version, the group and the reason for joining. Routed receipts also retain the preceding routing-rule version. Maintenance and OC-057 urgency continue to use admission time. Only an explicitly published, explained urgency rule can lower a new admission; an already-open high-urgency alert is not silently lowered by a later low decision. Ordered replay uses a private copy and compares historical/proposed grouping and urgency with no storage, permanent-audit, incident or provider effects.
 
-A flapping count of 0 disables holding. A count of 2–100 holds a retrigger after the preceding generations in the source/key window have recovered. Concurrent unrecovered generations are not classified as flapping. Held active generations appear as one visible source signal with the reason and retained generation evidence. This is a local suppression state, with paging OFF and no sender or timer. Disabling the rule releases the next admitted observation; it never rewrites the prior hold. General durable orchestration workflows and their OC-041 crash/lease outcomes remain unbuilt.
+A flapping count of 0 disables holding. A count of 2–100 holds a retrigger after the preceding generations in the source/key window have recovered. Concurrent unrecovered generations are not classified as flapping. Held active generations appear as one visible source signal with the reason and retained generation evidence. This is a local suppression state: a held alert pages nobody and has no timer. Disabling the rule releases the next admitted observation; it never rewrites the prior hold. General durable orchestration workflows and their OC-041 crash/lease outcomes remain unbuilt.
 
 Erasing an original integration clears surviving group references visibly, preserves independent signals and retains an existing local hold for review. Native, checkpoint and portable archives keep the explanations; their erasure journals still fence older copies. Independent standby reconciliation remains OC-028 and OC-040's Gap.
 
@@ -130,7 +130,7 @@ Under a service's **Settings · approved workflows**, an administrator chooses a
 
 An eligible, routed, alert-only generation without an existing incident records one reassignment and one durable workflow in the existing triage progress area. Duplicate events and later observations of that generation create no additional run. Suppressed signals and generations covered by an automatic incident-declaration policy do not launch this workflow. The run retains the service rule version, approved workflow version and launch-time checklist version.
 
-The approving administrator explicitly resumes the saved run to declare the incident, then resumes again to record a responder request. Each step commits with its permanent audit entry. Notification is a **recorded obligation**: paging is OFF and no sender or timer runs. Restart never advances a pending run.
+The approving administrator explicitly resumes the saved run to declare the incident, then resumes again to record a responder request. Each step commits with its permanent audit entry. Notification is a **recorded obligation**: the workflow messages nobody and runs no timer. Restart never advances a pending run.
 
 Each resume reserves a bounded execution lease with a durable uncertain outcome before applying its step. If execution stops, the administrator must explicitly clear the expired lease, inspect the interrupted result and approve another resume. Concurrent actions on one revision return 409. Active or uncertain execution refuses erasure of its referenced subject until the expired lease is cleared.
 

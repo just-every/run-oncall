@@ -2,6 +2,7 @@ import {shortTime,browserZone} from './time';
 import type { ReactNode } from 'react';
 import type { Action, Incident } from '../family/response-operations/domain';
 import type { ResponseDuration } from './report';
+import { acknowledgedText } from './acknowledger';
 
 export const incidentStateLabel = (value: string) => ({declared:'Declared',acknowledged:'Acknowledged',mitigating:'Mitigating',recovered:'Recovered',resolved:'Resolved',erased:'Erased incident',active:'Active'}[value] ?? value);
 export const severityLabel = (value: string) => ({critical:'Critical',warning:'Warning',info:'Information'}[value] ?? value);
@@ -32,6 +33,7 @@ export function DurationSource({value,zone=browserZone()}: {value: ResponseDurat
   return <div className="response-source">
     <strong>{value.status === 'unknown' ? 'Unknown duration' : value.status === 'censored' ? `At least ${duration(value.seconds)} · censored` : `${duration(value.seconds)} · measured`}</strong>
     <p>{value.reason.replace(/\bgeneratedAt\b/g, 'the report time').replace(/\bseconds is a lower bound\b/g, 'the duration is a lower bound')}</p>
+    {value.acknowledgedBy && <p>{acknowledgedText(value.acknowledgedBy)}</p>}
     <p className="review-meta">Source time: {value.sourceAt ? shortTime(value.sourceAt,zone) : 'Unavailable'}<br />
       Record: {value.sourceKind === 'structured' ? 'Recorded timeline entry' : value.sourceKind === 'legacy-derived' ? 'Earlier timeline entry' : value.sourceKind === 'source-event' ? 'Source event' : 'Unavailable'}</p>
     {value.evidence && <EvidenceLink url={value.evidence}>Recorded attestation</EvidenceLink>}

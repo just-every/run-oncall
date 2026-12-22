@@ -30,7 +30,7 @@ Stakeholders are a separate, admin-assigned local member role. They can read onl
 
 ## Contact methods and notification rules
 
-Under **Settings → Team**, expand **Contact methods and notification rules** on a person’s card. Workspace members can read the recorded email, phone and SMS destinations, rule urgency and delay. The person and administrators can add, edit or remove them, then choose **Save notification rules**. A stale revision is refused; reload before trying again. These are unverified records: paging stays OFF and nothing is sent. Stakeholders cannot read these details.
+Under **Settings → Team**, expand **Contact methods and notification rules** on a person’s card. Workspace members can read the recorded email, phone and SMS destinations, rule urgency and delay. The person and administrators can add, edit or remove them, then choose **Save notification rules**. A stale revision is refused; reload before trying again. Oncall does not verify them. Saving sends nothing; a later alert can use an enabled email or text rule when [paging](paging.md) is configured. Phone numbers are recorded only. Stakeholders cannot read these details.
 
 ## Import from Backstage
 
