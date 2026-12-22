@@ -1,3 +1,54 @@
+# 0.5.86 · 2026-12-22
+
+An agent can now open an alert source, page the person on call about an incident, see who was paged and report the week.
+
+- **Page the person on call.** `oncall.incidents.page` takes a declared incident and messages the primary, then the backup if nobody acknowledges. The answer names who is paged and when, or says why nobody is. Asking twice sends once. Responders have the same button on the incident. Declaring an incident still messages nobody.
+- **Open an alert source.** `oncall.integrations.create_source` lets one sender post alerts for one service. The agent makes the key and passes only its SHA-256 digest. An administrator rotates or revokes the source in **Settings → Integrations**.
+- **Ask a teammate to opt in.** `oncall.policies.request_email_choice` mails the private opt-in link, at most once every 24 hours and never after the person stops pages. Only the recipient can turn pages on.
+- **See who was paged.** `oncall.alerts.list` and `oncall.incidents.read` name the person for each page. `oncall.triage.list` counts open alerts beside the incidents.
+- **Report the week.** `oncall.analytics.read` with `view: "pages"` lists each alert and each page somebody asked for, who was paged, who answered, how fast, and which alerts kept coming back.
+- **Evidence in the page.** The email includes the evidence link its source sent. An event with an unusable link, such as a relative path, keeps its title and severity, and the answer says the link was left out.
+- **Refusals say why.** When Oncall itself refuses a call, the answer carries a plain `reason`. A missing record and one outside the grant still answer alike.
+
+What the new tools need:
+
+| Tool | Grant | Policy classes |
+| --- | --- | --- |
+| `oncall.incidents.page` | `incidents:write` | external |
+| `oncall.integrations.create_source` | `endpoints:write`, administrator sponsor | access, live |
+| `oncall.policies.request_email_choice` | `policies:write`, administrator sponsor | external, sensitive |
+
+Existing grants stay as they are, and company policy decides each call. A company on the `rer-agent-classes/2` effect catalogue cannot use these three tools yet.
+
+A page needs a mail sender, a saved rota and escalation on the service, and an enabled notification rule for each person. A page accepted by the mail sender is not proof that it was delivered or read.
+
+### Upgrade from 0.5.85
+
+Upgrade from v0.5.85 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session. Stop if the view is unavailable or incomplete. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the serving installation database directly. Require two zero counts in one fresh read immediately before the change. Stop on missing or conflicting evidence.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
+
+No new migration. Keep 0189 and 0190, the same stores and bindings, a protected archive, the project pin at rer 0.2.233 and the installed launcher at 0.2.238 or later. For hosted D1, record a Time Travel bookmark and serving Worker version immediately before upgrade. Keep PagerDuty primary.
+
+Refresh tool discovery after the upgrade. The approval text for declaring an incident and for changing a rota is now more exact, so a request of either kind opened before the upgrade can answer `approval_evidence_changed`. Nothing runs in that case. Make the call again with a new idempotency key.
+
+Pages an agent asks for use the saved rota. Before relying on them, check who can be reached with `oncall.policies.read_rota`.
+
+### Return to 0.5.85
+
+Use the same stores and bindings. No data change is needed. First let running pages finish, or acknowledge their incidents, and repeat the two zero counts above. The earlier version would carry on sending an agent's page without checking its permission again.
+
+A source an agent opened keeps accepting alerts after the return. If it is unwanted, revoke it in **Settings → Integrations**. People who turned email pages on stay opted in. Keep incidents, pages, approvals and receipts. Never rewind the store, replay work or resend a page.
+
 # 0.5.85 · 2026-12-20
 
 - In **Settings → Services → Alert grouping delegation**, administrators can select **Allow whole incident merges** for a sponsored agent. This includes manually declared incidents without alerts and sources with more than 200 alerts.
