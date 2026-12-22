@@ -34,6 +34,8 @@ function marks(incident: Incident): Mark[] {
       ? [{entry, from: match[1], to: match[2], kind: 'legacy-derived'}] : [];
   });
 }
+/** Who took the incident: the person a machine named when it recorded the acknowledgment, otherwise whoever made the entry. */
+export const acknowledgedBy = (entry: Entry) => (entry as LifecycleEntry & {lifecycle?: {member?: string | null}}).lifecycle?.member ?? entry.actor;
 /** The first explicit acknowledgement entry, the one acknowledgement time is measured to. */
 export const firstAcknowledgement = (incident: Incident) => marks(incident).find(m => m.to === 'acknowledged')?.entry;
 function value(status: ResponseDuration['status'], seconds: number | null, mark: Mark | undefined, reason: string): ResponseDuration {
@@ -152,7 +154,7 @@ export function responseReport(state: State, input: {from?: string; to?: string;
       source: 'Structured lifecycle metadata or explicitly legacy-derived transition entries; sourceAt retains original timezone text',
     },
     limitations: [
-      'Real page volume, real delivery/missed delivery and escalation latency are unavailable; synthetic paging is never real delivery evidence.',
+      'Page volume, delivery and escalation latency are not part of this report. Each alert keeps its own page log, and agents can read the pages view of oncall.analytics.read. Neither is delivery evidence.',
       'Reassignment latency and after-hours interruptions are unavailable. Coverage hours are scheduled from current schedules, not worked hours (see the load basis).',
       'Imported-history provenance is unavailable; timeline source kind describes representation, not native versus imported origin.',
       'Source-reported recovery is what the monitoring sources reported, as accepted by Oncall; neither it nor a human attestation is independent verification of recovery.',

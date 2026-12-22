@@ -85,6 +85,11 @@ export async function analyticsReads(){
     fixture.incidents[1].id,fixture.alerts[1].id,fixture.unrouted.id,...fixture.secrets,full.token,scoped.token])
     assert.ok(!JSON.stringify(local.data).includes(forbidden),'Scoped figures disclose no foreign record, hours, custody or credential');
    assert.deepEqual(local.initialDecision.classes.map(row=>row.class),['standard','sensitive']);
+   const pages=await read({view:'pages',from:fixture.from,to:fixture.to},scoped.token),pagesWire=JSON.stringify(pages.data);
+   assert.ok(pages.data.alerts.length&&pages.data.alerts.every(row=>row.service===fixture.local));
+   assert.deepEqual(pages.data.alerts.map(row=>[row.answered?.member,row.answered?.name]),[[fixture.owner.id,fixture.owner.name]],'The page report names who answered');
+   for(const forbidden of [fixture.foreign,fixture.foreignMember.name,fixture.incidents[1].id,fixture.alerts[1].id,...fixture.secrets])assert.ok(!pagesWire.includes(forbidden));
+   assert.equal(code(await tool('oncall.analytics.read',{view:'pages',service:fixture.foreign},{},scoped.token)),'not_found');
    const incidents=await complete('oncall.incidents.list',{},scoped.token);
    assert.equal(local.initialDecision.disposition,incidents.initialDecision.disposition);
    assert.equal(local.initialDecision.disposition,label==='held'?'approval':'autonomous');

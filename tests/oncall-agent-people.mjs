@@ -41,7 +41,7 @@ async function scenario(mode) {
   }}})
   try {
     const json=async(path,input,status=200)=>{const r=await w.http(path,input);assert.equal(r.status,status,path+' '+await r.clone().text());return r.json()}
-    const call=(name,args,overrides)=>w.tool(name,{...args,...(name.endsWith('read_rota')?{}:{idempotency_key:randomUUID()})},overrides)
+    const call=(name,args,overrides)=>w.tool(name,{...args,...(/read(_rota)?$/.test(name)?{}:{idempotency_key:randomUUID()})},overrides)
     const rows=async(sql,...values)=>(await w.db.prepare(sql).bind(...values).all()).results
     assert.equal((await w.adopt()).status,200)
     const owner=(await json('/api/workspace')).member,ownerEmail=w.context.person.email
@@ -187,6 +187,11 @@ async function scenario(mode) {
     const page=(run.pages??[]).find(p=>p.member===person.id)
     assert.deepEqual(ledger.map(m=>m.to),[[ownerEmail],[person.email]])
     assert.equal(page?.status,'sent')
+    // The period report names the same two people the mail edge saw.
+    const paged=saved(await call('oncall.analytics.read',{view:'pages',service:service.id})).data
+    assert.deepEqual(paged.alerts[0].pages.map(p=>[p.member,p.handoff]),[[owner.id,'accepted'],[person.id,'accepted']])
+    assert.deepEqual(paged.people.map(p=>[p.member,p.pages]).sort(),[[owner.id,1],[person.id,1]].sort())
+    assert.equal(paged.alerts[0].outcome,'unanswered')
     for(const mail of ledger){
       assert.ok(mail.text.startsWith('Synthetic checkout failure\n'),'The page keeps the sender’s title')
       assert.ok(mail.text.endsWith('\nEvidence: '+evidence)&&mail.html.includes('href="'+evidence.replace('&','&amp;')+'"'),'Each page carries the evidence link')

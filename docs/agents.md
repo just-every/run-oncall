@@ -277,9 +277,13 @@ On the single read, check `pageEvidence.handoff` for the linked alerts. Compare 
 
 Totals include all retained local email and relay text rows for currently linked alerts. The newest 50 appear in `pages`, with the remaining count in `omittedPages`. Zero rows means no local page record. A scheduled rule may still be waiting. Archives omit this log.
 
+Each row in `pages` names the paged `member`. For a whole week, or for alerts that never became an incident, use the pages view below.
+
 ## Read analytics
 
 Use `oncall.analytics.read` with `analytics:read`. With no arguments it returns the existing per-service incident, open and unfinished follow-up counts. Set `view` to `response` for the native response report, scheduled load and alert noise. Optional `from`, `to` and `at` timestamps use the native report rules; `at` cannot be later than now. An optional `service` must be in the caller's current grants. Incidents, alerts and schedules are scoped before any totals or responder hours are computed. Service-less unrouted alerts are excluded. Scheduled hours do not establish worked hours or delivered interruptions.
+
+Set `view` to `pages` to report a week to its owner. It takes optional `from`, `to` and `service`, and covers every alert that opened or paged someone in the range, with or without an incident. `alerts` holds each alert's pages (who, when, which step and the sender's result) and `answered`, with the person and the seconds from the first trigger. `people` counts accepted pages and answers per person. `repeats` lists the alerts that came back, with their pages and how many nobody answered. The report lists the oldest 200 alerts; `omittedAlerts` counts the rest, and the totals include them. Times are UTC, so use the rota's time zone to tell night from day. An accepted page is not proof that it arrived or woke anyone. The [working-week exercise](../tests/working-week.mjs) runs a full week this way.
 
 Set `view` to `readiness`, with no other filters, to read release and deployment identity, the release matrix, workspace signals, the US installation checklist and the pager-coverage statement. This view is available only when current grants cover every workspace service; a narrower caller receives no report or counts. Unavailable measurements remain explicitly unavailable and the report retains `complete: false`. Neither a healthy report nor local configuration establishes paging readiness.
 

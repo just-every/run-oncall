@@ -4,10 +4,14 @@ import { ToolRefusal, type ToolContext } from '../modules/agent-door/index'
 import { nativeAccess } from './native'
 import { pagingConfiguration, visibleIncidents } from './incident-list'
 
-type Page = Pick<Delivery, 'alert' | 'member' | 'step' | 'status' | 'attempts' | 'nextAttempt' | 'updatedAt'> &
+export type Page = Pick<Delivery, 'alert' | 'member' | 'step' | 'status' | 'attempts' | 'nextAttempt' | 'updatedAt'> &
   { channel: 'email' | 'sms'; uncertain: number }
 
-function handoff(page: Page) {
+export const pageColumns = `alert, member, step, status, attempts, next_attempt AS nextAttempt, updated_at AS updatedAt,
+        CASE WHEN id GLOB 'email:*' THEN 'email' ELSE 'sms' END AS channel,
+        detail IN ('Mail provider outcome unknown', 'Text relay outcome unknown') AS uncertain`
+
+export function handoff(page: Page) {
   if (page.status === 'sent') return 'accepted'
   if (page.status === 'failed' && page.uncertain) return 'unknown'
   return page.status
@@ -26,7 +30,7 @@ function summarize(incident: string, rows: Page[]) {
   const pages = rows.slice(0, 50).map(row => {
     const outcome = handoff(row)
     return {
-      alert: row.alert, step: row.step, channel: row.channel, attempts: row.attempts,
+      alert: row.alert, member: row.member, step: row.step, channel: row.channel, attempts: row.attempts,
       handoff: outcome, delivery: outcome === 'skipped' ? 'not_applicable' : 'unknown',
       updatedAt: new Date(row.updatedAt).toISOString(),
       ...(outcome === 'retry' ? { retryAt: new Date(row.nextAttempt).toISOString() } : {}),
@@ -52,9 +56,7 @@ export async function readIncident(env: Bindings, ctx: ToolContext, id: unknown)
   const [guard, deliveries] = await env.DB.batch<Page>([
     env.DB.prepare(`SELECT 1 FROM workspace_control WHERE id=1 AND revision=? AND (${access.guard.sql})`)
       .bind(access.state.revision, ...access.guard.values),
-    env.DB.prepare(`SELECT alert, member, step, status, attempts, next_attempt AS nextAttempt, updated_at AS updatedAt,
-        CASE WHEN id GLOB 'email:*' THEN 'email' ELSE 'sms' END AS channel,
-        detail IN ('Mail provider outcome unknown', 'Text relay outcome unknown') AS uncertain
+    env.DB.prepare(`SELECT ${pageColumns}
       FROM oc_page_deliveries WHERE alert IN (SELECT value FROM json_each(?))
         AND (id GLOB 'email:*' OR id GLOB 'sms:*')
       ORDER BY updated_at DESC, rowid DESC`).bind(JSON.stringify(alerts)),

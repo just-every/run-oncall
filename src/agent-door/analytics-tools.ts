@@ -4,7 +4,9 @@ import { pagingSnapshot } from '../paging-store'
 import { responseReport } from '../reviews/report'
 import { coverageLoad } from '../reviews/load'
 import { alertNoise } from '../reviews/noise'
-import { nativeAccess } from './native'
+import { pageReport } from '../reviews/pages'
+import { handoff, pageColumns, type Page } from './incident-pages'
+import { nativeAccess, type NativeAccess } from './native'
 import { scopedState } from './resources'
 import { incidentWithinServices } from '../incident-workflows/scope'
 
@@ -32,6 +34,7 @@ export async function readAnalytics(env: Bindings, args: Record<string, unknown>
         !current.state.services.every(row => current.services.includes(row.id))) throw new ToolRefusal('not_found')
     return report
   }
+  if (args.view === 'pages') return readPages(env, args, ctx, access)
   if (args.view !== 'response') throw new ToolRefusal('invalid_arguments')
   if (args.at !== undefined && (typeof args.at !== 'string' || !Number.isFinite(Date.parse(args.at)) || Date.parse(args.at) > Date.now()))
     throw new ToolRefusal('invalid_arguments')
@@ -50,4 +53,23 @@ export async function readAnalytics(env: Bindings, args: Record<string, unknown>
   if (current.state.revision !== state.revision || access.services.some(id => !current.services.includes(id)))
     throw new ToolRefusal('revision_conflict')
   return result
+}
+
+/** One period's page log for the granted services, with the sponsor, policy and revision checked beside the rows. */
+async function readPages(env: Bindings, args: Record<string, unknown>, ctx: ToolContext, access: NativeAccess) {
+  if (args.at !== undefined) throw new ToolRefusal('invalid_arguments', 'The pages view takes from, to and service')
+  const state = scopedState(access)
+  const input = Object.fromEntries(['from', 'to', 'service'].filter(key => args[key] !== undefined).map(key => [key, args[key]]))
+  const report = responseReport(state, input), { from, to, service } = report.cohort
+  const alerts = state.alerts.filter(row => service === null || row.service === service).map(row => row.id)
+  const [guard, deliveries] = await env.DB.batch<Page & { createdAt: number }>([
+    env.DB.prepare(`SELECT 1 FROM workspace_control WHERE id=1 AND revision=? AND (${access.guard.sql})`)
+      .bind(state.revision, ...access.guard.values),
+    env.DB.prepare(`SELECT ${pageColumns}, created_at AS createdAt FROM oc_page_deliveries
+      WHERE alert IN (SELECT value FROM json_each(?)) AND (id GLOB 'email:*' OR id GLOB 'sms:*') AND created_at>=? AND created_at<?
+      ORDER BY created_at, rowid`).bind(JSON.stringify(alerts), Date.parse(from), Date.parse(to)),
+  ])
+  if (!guard.results.length) throw new ToolRefusal('revision_conflict')
+  return pageReport(state, report, deliveries.results.map(row => ({ alert: row.alert!, member: row.member, step: row.step!,
+    channel: row.channel, attempts: row.attempts, handoff: handoff(row), at: row.createdAt })))
 }

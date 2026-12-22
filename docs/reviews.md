@@ -16,7 +16,9 @@ Mean, nearest-rank p50/p90/p95 and distribution buckets use measured durations, 
 
 **Load by scheduled coverage** computes primary and backup hours per responder, and covered and uncovered primary hours per service, from the current revision of each schedule, its rotations and overrides, and current membership, up to the observation time. These are scheduled hours, not worked hours, and the schedule revisions used are listed; a later schedule change recomputes them, and the CSV binds `schedulingRevision` so a changed schedule refuses the export. Load is each incident's first explicit acknowledgment, normalized per 24 scheduled primary hours, with its share compared with the responder's share of primary hours. Acknowledgments made outside the responder's scheduled coverage are counted; a responder without primary hours gets no rate. Teams are not modeled, so load is by responder and service.
 
-There is no real page/delivery, escalation/reassignment latency or after-hours measurement. Synthetic paging never supplies those numbers. Imported-history provenance is not available. Report definitions and missing evidence are visible in the app and API.
+An acknowledgment that an agent recorded counts for the responder it named.
+
+This report does not measure pages, delivery, escalation or reassignment latency, or after-hours work. Agents can read who was paged and who answered in the [pages view](agents.md#read-analytics). Accepted pages are not delivery evidence. Synthetic paging never supplies those numbers. Imported-history provenance is not available. Report definitions and missing evidence are visible in the app and API.
 
 ## Generate material, then assess it
 

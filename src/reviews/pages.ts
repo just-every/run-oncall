@@ -1,0 +1,88 @@
+import type { Alert, Entry, State } from '../family/response-operations/domain.ts';
+import type { ResponseReport } from './report.ts';
+import { acknowledgedBy } from './report.ts';
+
+export type LoggedPage = { alert: string; member: string | null; step: number; channel: 'email' | 'sms'; attempts: number; handoff: string; at: number };
+type Answer = { at: string; member: string | null; name: string | null; seconds: number };
+
+const answeredRun = ['Stopped: incident acknowledged', 'Stopped: alert acknowledged'];
+
+/** The acknowledgment that answered this alert. A late one still counts; one that predates the alert
+ * counts from when it stopped the alert's escalation, as when the alert joined an incident already in hand. */
+function answer(state: State, alert: Alert, start: number, name: (id: string | null) => string | null): Answer | null {
+  const entries = [
+    ...state.incidents.filter(row => row.alerts.includes(alert.id) || row.id === alert.onCall?.incident)
+      .flatMap(row => row.timeline.filter(entry => entry.lifecycle?.to === 'acknowledged' || entry.kind === 'bulk-acknowledge')),
+    ...(alert.coordination?.history ?? []).filter(entry => entry.kind === 'bulk-acknowledge'),
+  ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const reply = (entry: Entry, at: string): Answer => {
+    const member = acknowledgedBy(entry);
+    return { at, member, name: name(member), seconds: (Date.parse(at) - start) / 1000 };
+  };
+  const later = entries.find(entry => Date.parse(entry.at) >= start), run = alert.onCall;
+  const stopped = run?.endedAt && answeredRun.includes(run.outcome) ? run.endedAt : null;
+  const held = stopped ? entries.findLast(entry => Date.parse(entry.at) <= Date.parse(stopped)) : undefined;
+  if (stopped && held && (!later || Date.parse(stopped) <= Date.parse(later.at))) return reply(held, stopped);
+  return later ? reply(later, later.at) : null;
+}
+
+/** Who was paged for each alert, when, and who answered. Pages come from the sender's log, never from a schedule. */
+export function pageReport(state: State, { cohort, generatedAt, revision }: ResponseReport, log: LoggedPage[]) {
+  const from = Date.parse(cohort.from), to = Date.parse(cohort.to);
+  const name = (id: string | null) => {
+    const member = state.members.find(row => row.id === id);
+    return member?.erased ? 'Erased member' : member?.name ?? null;
+  };
+  const events = new Map(state.events.map(event => [event.id, event]));
+  const pages = new Map<string, LoggedPage[]>();
+  for (const page of log) pages.set(page.alert, [...pages.get(page.alert) ?? [], page]);
+  const alerts = state.alerts.filter(alert => cohort.service === null || alert.service === cohort.service).flatMap(alert => {
+    const seen = alert.events.map(id => events.get(id)).filter(event => event !== undefined);
+    const first = seen.find(event => event.intent === 'trigger');
+    if (!first) return [];
+    const start = Date.parse(first.acceptedAt), sent = pages.get(alert.id) ?? [];
+    if (!sent.length && (start < from || start >= to)) return [];
+    const answered = answer(state, alert, start, name);
+    const recoveredAt = alert.state === 'recovered' ? seen.findLast(event => event.intent === 'recover')?.acceptedAt ?? null : null;
+    const incidents = state.incidents.filter(row => row.alerts.includes(alert.id));
+    const closed = alert.coordination?.state === 'closed' || incidents.some(row => row.state === 'resolved');
+    return [{
+      alert: alert.id, service: alert.service, source: alert.source, key: alert.key, title: first.title, urgency: alert.urgency ?? null,
+      startedAt: first.acceptedAt, recoveredAt, incident: incidents.find(row => !row.mergedInto)?.id ?? null,
+      outcome: answered ? 'answered' : recoveredAt ? 'recovered-unanswered' : closed ? 'closed-unanswered' : 'unanswered',
+      answered,
+      pages: sent.map(({ at, member, step, channel, handoff, attempts }) =>
+        ({ at: new Date(at).toISOString(), member, name: name(member), step, channel, handoff, attempts })),
+    }];
+  }).sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.alert.localeCompare(b.alert));
+
+  const accepted = alerts.flatMap(alert => alert.pages.filter(page => page.handoff === 'accepted').map(page => ({ ...page, alert })));
+  const ids = [...new Set([...alerts.flatMap(row => row.pages.map(page => page.member)), ...alerts.map(row => row.answered?.member ?? null)])].filter(id => id !== null);
+  const people = ids.map(member => {
+    const mine = accepted.filter(page => page.member === member);
+    return { member, name: name(member), pages: mine.length, alerts: new Set(mine.map(page => page.alert.alert)).size,
+      answered: alerts.filter(row => row.answered?.member === member).length };
+  }).sort((a, b) => b.pages - a.pages || a.member.localeCompare(b.member));
+  const keys = new Map<string, typeof alerts>();
+  for (const row of alerts) {
+    const key = JSON.stringify([row.source, row.service, row.key]);
+    keys.set(key, [...keys.get(key) ?? [], row]);
+  }
+  const repeats = [...keys.values()].filter(rows => rows.length > 1).map(rows => ({
+    source: rows[0].source, service: rows[0].service, key: rows[0].key, title: rows.at(-1)!.title, alerts: rows.length,
+    pages: accepted.filter(page => rows.includes(page.alert)).length, unanswered: rows.filter(row => !row.answered).length,
+  })).sort((a, b) => b.pages - a.pages || b.alerts - a.alerts || a.key.localeCompare(b.key));
+  const outcomes: Record<string, number> = {};
+  for (const page of log) outcomes[page.handoff] = (outcomes[page.handoff] ?? 0) + 1;
+  return {
+    revision, generatedAt, cohort: { from: cohort.from, to: cohort.to, service: cohort.service },
+    totals: { alerts: alerts.length, answered: alerts.filter(row => row.answered).length, pages: accepted.length, handoff: outcomes },
+    people, repeats: repeats.slice(0, 20), alerts: alerts.slice(0, 200), omittedAlerts: Math.max(0, alerts.length - 200),
+    basis: [
+      'Alerts that opened in [from,to), or were paged in it, oldest first. Every total covers all of them, including omitted ones. Times are UTC; use the rota’s time zone to tell night from day.',
+      'A page is one email or text handed to the sender in the range. Accepted means the sender took it, not that it arrived or woke anyone. Totals per person and per repeated alert count accepted pages.',
+      'Answered runs from the first trigger to the first acknowledgment of the alert or its incident. It names the person who took it. When an agent recorded it, the time is when the agent recorded it.',
+      'Recovered-unanswered means the source reported recovery before anyone acknowledged. Many of those on one repeated alert suggest noise; Oncall does not decide that.',
+    ],
+  };
+}
