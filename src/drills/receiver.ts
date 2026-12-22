@@ -63,7 +63,7 @@ export async function nativeDrill(c:any,deps:IntakeDependencies,id:string) {
   const body=await readNativeRequest(c,signing?.signing_custody||signing?.signing_secret?signing:undefined)
   const rate=await budget()
   const parsed=parseNativeRequest(body)
-  if(!parsed || parsed.signal.source!==c.req.param('source') || parsed.signal.generation!==id)fail('Expected a complete signal for this drill')
+  if(!parsed || parsed.evidenceOmitted || parsed.signal.source!==c.req.param('source') || parsed.signal.generation!==id)fail('Expected a complete signal for this drill')
   const {signal}=parsed
   refuseKeyEcho(Object.values(signal),bearer)
   if(body.key)refuseKeyEcho(Object.values(signal),body.key)

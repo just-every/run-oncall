@@ -59,8 +59,9 @@ export default {async fetch(request,env){
  // cannot widen it. Erasure only removes authority and cannot promote its sponsor.
  // Account adoption preserves linked native roles and requires an existing native admin.
  // A drill credential admits one suppressed sender and cannot authorize a person.
+ // An event source's key admits alerts for one service and cannot read or authorize a person.
  // A created person is a new credential-less Responder who can never be the sponsor.
- const tools=oncallTools(env).map(({name,scope,readOnly,classes,clauses,widens,narrowing,inputSchema})=>({name,scope,readOnly,classes,clauses,...(widens===false?{widens,narrowing,inputSchema}:{}),...(['oncall.access.update','oncall.teams.update','oncall.privacy.erase','oncall.imports.pagerduty','oncall.integrations.bind_receiver','oncall.drills.prepare','oncall.drills.enable','oncall.drills.retire','oncall.responders.create'].includes(name)?{sponsorEscalation:false}:{})}));
+ const tools=oncallTools(env).map(({name,scope,readOnly,classes,clauses,widens,narrowing,inputSchema})=>({name,scope,readOnly,classes,clauses,...(widens===false?{widens,narrowing,inputSchema}:{}),...(['oncall.access.update','oncall.teams.update','oncall.privacy.erase','oncall.imports.pagerduty','oncall.integrations.bind_receiver','oncall.integrations.create_source','oncall.drills.prepare','oncall.drills.enable','oncall.drills.retire','oncall.responders.create'].includes(name)?{sponsorEscalation:false}:{})}));
  tools.push({name:'oncall.events.list',scope:'events:read',readOnly:true,classes:['standard'],clauses:['BASE-AGENT-010']});
  return Response.json({capabilities:oncallCapabilities,tools:tools.sort((a,b)=>a.name.localeCompare(b.name)),resources:oncallResources(env).map(resource=>resource.uriTemplate).sort(),notTools:oncallNotTools});
 }};` } });

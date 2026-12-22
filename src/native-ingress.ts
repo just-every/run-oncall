@@ -42,10 +42,10 @@ export function installNativeIngress(api: ReturnType<typeof createApi>, deps: Pi
       if (!result.duplicate) await saveRate(c,deps,state,state.revision,rate,1);
       return c.json({duplicate:result.duplicate,id:result.receipt.id,service:result.receipt.service,acceptedAt:result.receipt.acceptedAt,truncation:true,incomplete:{receipt:result.receipt.id}},202);
     }
-    const {signal} = parsed;
+    const {input, signal, evidenceOmitted} = parsed;
     if (signal.source !== sourceId && signal.source !== nativeName(sourceId))
       fail('"source" must match the source ID or displayed name for the URL',403);
-    refuseKeyEcho(Object.values(signal), key);
+    refuseKeyEcho([...Object.values(signal), JSON.stringify(input.evidence)], key);
     // Names are input aliases only. Retain the established source identity so old
     // senders, retry receipts and alert generations keep sharing the same custody.
     signal.source = sourceId;
@@ -56,6 +56,7 @@ export function installNativeIngress(api: ReturnType<typeof createApi>, deps: Pi
     const result = admit(state, signal);
     if(!result.duplicate&&result.alert)finishResponseAdmission(state,state.alerts.find(a=>a.id===result.alert)!,result.event,result.event.id);
     if (!result.duplicate) {
+      if (evidenceOmitted) state.audit.push({id:crypto.randomUUID(),at:result.event.acceptedAt,actor:'source:'+sourceId,kind:'native-evidence-omitted',text:`Event ${result.event.id} was accepted without its evidence link, which was not a usable HTTP(S) URL`});
       const newEvents = signal.intent !== "trigger" || state.alerts.length > alertCount ? 1 : 0;
       await saveRate(c,deps,state,revision,rate,newEvents);
     }
@@ -68,6 +69,7 @@ export function installNativeIngress(api: ReturnType<typeof createApi>, deps: Pi
       service: result.event.service,
       observedAt: result.event.observedAt,
       acceptedAt: result.event.acceptedAt,
+      ...(evidenceOmitted ? { evidenceOmitted } : {}),
     }, result.duplicate ? 200 : 201);
   });
 }

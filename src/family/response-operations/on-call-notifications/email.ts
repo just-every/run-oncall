@@ -34,7 +34,7 @@ export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail,
   const owner = mail.mode === 'owner' ? await verifiedOwner(db, env) : null;
   const members = new Map(state.members.map(member => [member.id, member]));
   const services = new Map(state.services.map(service => [service.id, service.name]));
-  const titles = new Map(state.events.map(event => [event.id, event.title]));
+  const events = new Map(state.events.map(event => [event.id, event]));
   return Promise.all(due.map(async (page): Promise<Attempt> => {
     const {alert, run, record} = page;
     const id = 'email:' + record.id;
@@ -49,7 +49,8 @@ export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail,
       : !address ? 'Email rule has an invalid address'
       : mail.mode === 'team' ? await businessRefusal(db, env, member.id, address, record.rule!.id,
           notificationRulesRecord(state, member.id)!.revision, Date.parse(run.startedAt)) : null;
-    const message = refusal ? null : pageMessage(env, id, address!, titles.get(alert.events[0])!, services.get(run.policy.service) ?? run.policy.service, run.urgency, pageLink(alert, run));
+    const message = refusal ? null : pageMessage(env, id, address!, events.get(alert.events[0])!.title, services.get(run.policy.service) ?? run.policy.service, run.urgency, pageLink(alert, run),
+      alert.events.map(event => events.get(event)?.evidence).find(Boolean));
     // A run advance and its mail claim share the workspace revision fence.
     // Overlapping jobs and acknowledgment therefore cannot claim the same rule twice.
     const statement = db.prepare(`INSERT OR IGNORE INTO oc_page_deliveries
@@ -98,14 +99,14 @@ export const pageLink = (alert: Alert, run: OnCallRun) => isPageAlert(alert)
   ? {label: 'Open incident', path: '/incidents/' + encodeURIComponent(run.incident ?? alert.key)}
   : {label: 'Open alert', path: '/alerts/' + encodeURIComponent(alert.id)};
 
-function pageMessage(env: Bindings, id: string, to: string, title: string, service: string, urgency: string, opens: ReturnType<typeof pageLink>): MailMessage {
+function pageMessage(env: Bindings, id: string, to: string, title: string, service: string, urgency: string, opens: ReturnType<typeof pageLink>, evidence?: string): MailMessage {
   const link = new URL(opens.path, env.AUTH_ORIGIN).href;
   const heading = title.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
-  const text = `${heading}\nService: ${service}\nUrgency: ${urgency}\n\n${opens.label}: ${link}`;
+  const text = `${heading}\nService: ${service}\nUrgency: ${urgency}\n\n${opens.label}: ${link}${evidence ? `\nEvidence: ${evidence}` : ''}`;
   return {
     deliveryId: id, from: env.MAIL_FROM!, to: [to],
     subject: 'Oncall page: ' + heading.slice(0, 180), text,
-    html: `<p>${escapeHtml(heading)}</p><p>Service: ${escapeHtml(service)}<br>Urgency: ${escapeHtml(urgency)}</p><p><a href="${escapeHtml(link)}">${opens.label}</a></p>`,
+    html: `<p>${escapeHtml(heading)}</p><p>Service: ${escapeHtml(service)}<br>Urgency: ${escapeHtml(urgency)}</p><p><a href="${escapeHtml(link)}">${opens.label}</a></p>${evidence ? `<p>Evidence: <a href="${escapeHtml(evidence)}">${escapeHtml(evidence)}</a></p>` : ''}`,
     headers: {},
   };
 }

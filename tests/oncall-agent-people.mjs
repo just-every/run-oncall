@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {randomBytes,randomUUID} from 'node:crypto'
+import {createHash,randomBytes,randomUUID} from 'node:crypto'
 import {agentRuntime} from './agent-door-runtime.mjs'
 import {heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs'
 
@@ -36,7 +36,7 @@ async function scenario(mode) {
     if(body.text.includes('/email-choice#')){
       assert.equal(body.to,'riley.second@example.invalid')
       link=new URL(body.text.split('\n').at(-1))
-    }else ledger.push({url:request.url,to:asList(body.to)})
+    }else ledger.push({url:request.url,to:asList(body.to),text:body.text,html:body.html})
     return request.url===resend?Response.json({id:'synthetic-resend-id'}):Response.json({accepted:true,queued:true,messageId:'<test@relay.example.test>'},{status:202})
   }}})
   try {
@@ -46,9 +46,9 @@ async function scenario(mode) {
     assert.equal((await w.adopt()).status,200)
     const owner=(await json('/api/workspace')).member,ownerEmail=w.context.person.email
 
-    // The four tools are offered through the signed door.
+    // The five tools are offered through the signed door.
     const listed=(await w.mcp('tools/list')).result.tools.map(tool=>tool.name)
-    for(const name of ['oncall.responders.create','oncall.services.create','oncall.policies.save_rota','oncall.policies.read_rota'])assert.ok(listed.includes(name),name)
+    for(const name of ['oncall.responders.create','oncall.services.create','oncall.policies.save_rota','oncall.policies.read_rota','oncall.integrations.create_source'])assert.ok(listed.includes(name),name)
 
     // The owner is level one: an email rule through the person door.
     await json('/api/members/'+owner.id+'/notification-rules',{revision:0,contacts:[{id:'e',type:'email',label:'Work',address:ownerEmail,countryCode:null}],
@@ -155,13 +155,29 @@ async function scenario(mode) {
       assert.deepEqual(await live(),[true,false])
       allowed=true
     }
-    // An alert pages level one, then the second person after the primary wait.
-    const source={id:'probe-monitor',key:randomBytes(32).toString('hex')}
-    await json('/api/sources',{id:source.id,key:source.key,scopes:[service.id]})
-    const ingress=await w.request(w.origin+'/api/ingress/'+source.id,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+source.key},
-      body:JSON.stringify({source:source.id,eventId:'checkout-failing',service:service.id,environment:'production',key:'checkout-errors',generation:'g1',intent:'trigger',severity:'critical',
-        title:'Synthetic checkout failure',observedAt:new Date(stamp).toISOString(),evidence:'https://monitoring.example.invalid/checkout'})})
-    assert.ok(ingress.status<300,'intake '+ingress.status);await ingress.body?.cancel()
+    // The agent opens its own sender with a key digest; the alert then pages level one and, after the primary wait, the second person.
+    const source={id:'probe-tracker',key:randomBytes(32).toString('hex')},sha256=createHash('sha256').update(source.key).digest('hex')
+    const open={id:source.id,service:service.id,credential:{sha256},revision:0}
+    refused(await call('oncall.integrations.create_source',open,{scope:'integrations:read'}),'insufficient_scope')
+    refused(await call('oncall.integrations.create_source',{...open,credential:{sha256:source.key,key:source.key}}),'invalid_arguments')
+    refused(await call('oncall.integrations.create_source',{...open,service:'nope'}),'not_found')
+    assert.equal((await rows('SELECT 1 FROM sources WHERE id=?',source.id)).length,0,'Refusals open nothing')
+    const opened=saved(await call('oncall.integrations.create_source',open))
+    assert.equal(opened.endpoint,w.origin+'/api/ingress/'+source.id)
+    refused(await call('oncall.integrations.create_source',open),'revision_conflict')
+    refused(await call('oncall.integrations.create_source',{...open,id:'same-key'}),'revision_conflict')
+    assert.equal(ledger.length,0,'Opening a sender pages nobody')
+    const send=async(event,status)=>{
+      const response=await w.request(opened.endpoint,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+source.key},
+        body:JSON.stringify({source:source.id,service:service.id,environment:'production',key:'checkout-errors',generation:'g1',severity:'critical',
+          title:'Synthetic checkout failure',observedAt:new Date(stamp).toISOString(),...event})})
+      assert.equal(response.status,status,await response.clone().text());return response.json()
+    }
+    // A relative link costs the link, never the alert; the sender can then supply the right one.
+    const relative=await send({eventId:'checkout-failing',intent:'trigger',evidence:'/issues/42'},201)
+    assert.match(relative.evidenceOmitted,/absolute HTTP or HTTPS URL/)
+    const evidence='https://tracker.example.invalid/issues/42?from=a&to=b'
+    assert.equal((await send({eventId:'checkout-failing-link',intent:'trigger',evidence},201)).evidenceOmitted,undefined)
     const cron=async at=>{await w.time(at);const r=await w.request(w.origin+'/cdn-cgi/local/scheduled');assert.equal(r.status,200);await r.text()}
     await cron(stamp+1000);await cron(stamp+70_000);await cron(stamp+75_000)
     const run=(await json('/api/on-call/notifications')).runs[0]
@@ -171,6 +187,14 @@ async function scenario(mode) {
     const page=(run.pages??[]).find(p=>p.member===person.id)
     assert.deepEqual(ledger.map(m=>m.to),[[ownerEmail],[person.email]])
     assert.equal(page?.status,'sent')
+    for(const mail of ledger){
+      assert.ok(mail.text.startsWith('Synthetic checkout failure\n'),'The page keeps the sender’s title')
+      assert.ok(mail.text.endsWith('\nEvidence: '+evidence)&&mail.html.includes('href="'+evidence.replace('&','&amp;')+'"'),'Each page carries the evidence link')
+    }
+    // Revoking is the administrator's; a revoked ID stays closed to the agent.
+    await json('/api/sources/'+source.id+'/revoke',{})
+    await send({eventId:'after-revoke',intent:'trigger'},401)
+    refused(await call('oncall.integrations.create_source',{...open,credential:{sha256:createHash('sha256').update('another '+source.key).digest('hex')}}),'revision_conflict')
     allowed=false
 
     // The approval shows what the sponsor must know before a person is added or a policy is saved.

@@ -234,6 +234,33 @@ Use the Business agent's own bearer at `/mcp`. The Business sponsor must be the 
 6. After the alert opens, call `oncall.drills.acknowledge` with the route ID, source, service and a fresh `idempotency_key`. It needs `drills:write` and an enabled route. Inspection then shows `route.acknowledgedAt`, the first acknowledgment time; repeating it keeps that time. Nothing is paged or notified, and ordinary alerts, incidents and state are unchanged.
 7. Call `oncall.drills.retire` with the route ID, source, service and a fresh `idempotency_key`. Check the `retired` receipt, then inspect the ID again for `not_found`. The receiver refuses late events. Only the same tenant, sponsoring member and agent with the current grant can remove that route and its alert. Each installation can hold 256 prepared or enabled routes. The parent credential and ordinary routing stay in service. Decision audit and replay custody follow their existing retention rules.
 
+## Bring an error from another tool to the person on call
+
+Use this when a tracker, log or report shows a problem that no monitor sees. Declaring an incident records coordination and does not page the rota. An alert event on a service with a saved escalation does page it, and it works with any tool because you carry the facts yourself.
+
+1. **Decide.** Page for harm a person must act on now, even if only one customer is affected. Count affected people and lost work, not events: a loud harmless error stays in its own tool. `critical` is high urgency and pages under a high-urgency rule. `warning` is usually low urgency, so nobody with only high-urgency rules is paged.
+2. **Check who would be reached.** Call `oncall.policies.read_rota` for the service. If there is no escalation, [add one](#adding-a-person-to-be-paged-a-service-and-a-two-level-escalation).
+3. **Open a sender once.** `oncall.integrations.create_source` (`endpoints:write`, administrator sponsor, access and live) opens a source for one service. Generate a random key of 32 bytes, keep it in the sender's own secret storage and pass only the SHA-256 digest of its text form:
+
+   ```sh
+   key=$(openssl rand -hex 32); printf %s "$key" | sha256sum
+   ```
+
+   Creating it pages nobody. An administrator can rotate or revoke it in **Settings → Integrations**.
+4. **Send the event** with `Authorization: Bearer <key>` to the returned `endpoint`, using the [event fields](incidents.md#send-an-alert-event):
+
+   | Field | Carry this from the other tool |
+   | --- | --- |
+   | `key` | The error's own stable ID, so repeats join one alert |
+   | `generation` | The ID of this occurrence, such as the attention, regression or release that brought it back. Reusing a recovered generation pages nobody |
+   | `eventId` | A new ID per observation, for example the occurrence ID plus `:trigger` or `:recover`. Repeat it only to retry the same content |
+   | `title` | What broke, for whom and since which release. This is the subject of the page. Leave out customer contact details |
+   | `evidence` | An absolute `https://` link. If the tool returns a path such as `/issues/42`, put its own origin in front. The page email includes this link |
+
+   Expect `201`. `202` with `truncation: true` means the event was unreadable and an incomplete-intake alert was raised instead. `evidenceOmitted` means only the link was dropped.
+5. **Coordinate.** Find the alert with `oncall.alerts.list` and pass its ID in `alerts` to `oncall.incidents.declare`, so the incident, its pages and its review stay together. Without the alert ID a second incident can be opened for the same problem. Check `pageEvidence` with `oncall.incidents.read`: an accepted page is not a delivered or acknowledged one.
+6. **Close.** After the fix is observed, send `recover` with the same `key` and `generation`. Then record recovery with an evidence link, resolve and [accept the review](#coordinate-and-review-an-incident). Put the incident link in the other tool too.
+
 ## Read alerts
 
 Use `oncall.alerts.list` with the existing `incidents:read` permission. Optional `service`, `state` (`active` or `recovered`) and `urgency` (`high` or `low`) filters narrow the current service grants. Each page accepts `limit` from 1 to 100, defaulting to 50. Follow `data.nextCursor` with the same filters and credential; no cursor means the final page. Alerts are ordered by ID, and their observations by acceptance time then ID. A cursor whose anchor is no longer visible is refused.
@@ -394,6 +421,7 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 | Tool | Scope | Possible risk classes | Computed class checks |
 | --- | --- | --- | --- |
 | `oncall.integrations.bind_receiver` | `endpoints:write` | `access`, `live` | `access`: `tests/agent-door.mjs` (`bind-receiver`); `live`: `tests/agent-door.mjs` (`bind-receiver`) |
+| `oncall.integrations.create_source` | `endpoints:write` | `access`, `live` | `access`: `tests/agent-door.mjs` (`source-create`); `live`: `tests/agent-door.mjs` (`source-create`) |
 | `oncall.integrations.read` | `integrations:read` | `standard` | `standard`: `tests/agent-door.mjs` (`integrations`) |
 | `oncall.integrations.read_receiver_access` | `integrations:read` | `standard` | `standard`: `tests/agent-door.mjs` (`read-receiver-access`) |
 | `oncall.integrations.review_receiver` | `integrations:read` | `standard` | `standard`: `tests/agent-door.mjs` (`review-receiver`) |

@@ -9,14 +9,21 @@ import { refuseKeyEcho, type NativeSource } from './native-sources';
 const maximum = 65536;
 
 /** Oversized native prefixes are evidence only, never structured routing input. */
-export function parseNativeRequest(body:NativeRequest, boundService?:string): {input:any; signal:ReturnType<typeof signalInput>} | undefined {
+export function parseNativeRequest(body:NativeRequest, boundService?:string): {input:any; signal:ReturnType<typeof signalInput>; evidenceOmitted?:string} | undefined {
   if(body.bytes>maximum||!body.validUtf8)return;
   const raw=body.raw;
   let input:any;
   try {input=JSON.parse(raw);} catch {return;}
   if (boundService && input && typeof input === 'object' && !Array.isArray(input) && !Object.hasOwn(input, 'service')) input.service = boundService;
-  try {return {input,signal:signalInput(input)};}
-  catch(error) {if(error instanceof Fault&&error.status===400)return;throw error;}
+  const read=(value:any)=>{
+    try {return signalInput(value);}
+    catch(error) {if(error instanceof Fault&&error.status===400)return;throw error;}
+  };
+  const signal=read(input);
+  if(signal)return {input,signal};
+  // An unusable link must not cost the person on call the title, severity and lifecycle that were readable.
+  const withoutLink=input?.evidence&&read({...input,evidence:''});
+  return withoutLink?{input,signal:withoutLink,evidenceOmitted:'"evidence" was not kept: send an absolute HTTP or HTTPS URL of at most 2,000 characters, or leave it out'}:undefined;
 }
 
 function refuseRetainedCredential(raw:string,key:string) {

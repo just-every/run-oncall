@@ -505,6 +505,19 @@
       "sponsorEscalation": false
     },
     {
+      "name": "oncall.integrations.create_source",
+      "scope": "endpoints:write",
+      "readOnly": false,
+      "classes": [
+        "access",
+        "live"
+      ],
+      "clauses": [
+        "OC-042"
+      ],
+      "sponsorEscalation": false
+    },
+    {
       "name": "oncall.integrations.read",
       "scope": "integrations:read",
       "readOnly": true,
@@ -4432,6 +4445,46 @@
             "$from": "service-create",
             "pointer": "/runbook"
           }
+        }
+      }
+    },
+    {
+      "id": "source-create",
+      "tool": "oncall.integrations.create_source",
+      "args": {
+        "id": {
+          "$fixture": "person",
+          "pointer": "/source"
+        },
+        "service": {
+          "$from": "service-create",
+          "pointer": "/id"
+        },
+        "credential": {
+          "sha256": {
+            "$fixture": "sourceDigest",
+            "pointer": ""
+          }
+        },
+        "revision": 0
+      },
+      "expect": [
+        {
+          "class": "access",
+          "facts": {
+            "measure": 1,
+            "direction": "widens"
+          }
+        },
+        {
+          "class": "live"
+        }
+      ],
+      "target": {
+        "kind": "intake",
+        "id": {
+          "$fixture": "person",
+          "pointer": "/source"
         }
       }
     },

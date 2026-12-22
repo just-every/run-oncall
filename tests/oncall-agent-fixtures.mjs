@@ -83,8 +83,9 @@ export default async function prepare({ phase, request, origin, cookie }) {
   const serviceId='sv-'+phaseId, policyId='ep-'+phaseId;
   values.receiverId='int-'+phaseId;
   // A person, a service and a rota that exist only in this round, for the agent people tools.
-  values.person = { id: 'person-' + phaseId, name: 'Responder ' + phaseId, email: phaseId + '-responder@example.invalid', service: 'people-' + phaseId };
+  values.person = { id: 'person-' + phaseId, name: 'Responder ' + phaseId, email: phaseId + '-responder@example.invalid', service: 'people-' + phaseId, source: 'tracker-' + phaseId };
   values.receiverDigest=createHash('sha256').update(randomBytes(32)).digest('hex');
+  values.sourceDigest=createHash('sha256').update(randomBytes(32)).digest('hex');
   const bytes = Buffer.from(JSON.stringify({
     users: [{ users: [user], offset: 0, limit: 1, more: false, total: 1 }],
     services: {services:[{type:'service',id:serviceId,integrations:[{id:values.receiverId,type:'vendor_inbound_integration'}],name:'Desk '+phaseId,escalation_policy:{type:'escalation_policy_reference',id:policyId}}]},

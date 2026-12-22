@@ -16,7 +16,7 @@ import type { RoutingExplanation } from './types';
 
 // Native source+eventId identity survives routing changes. The fingerprint covers
 // normalized native content and the bounded raw-field projection used by rules.
-export function receiveNativeRouting(state:State,source:IntakeSource,signal:ReturnType<typeof signalInput>,fingerprint:string,routingInput:Record<string,unknown>,explanation?:RoutingExplanation) {
+export function receiveNativeRouting(state:State,source:IntakeSource,signal:ReturnType<typeof signalInput>,fingerprint:string,routingInput:Record<string,unknown>,explanation?:RoutingExplanation,note='') {
   const previous=state.intakeReceipts?.find(r=>r.source===source.id&&r.native?.eventId===signal.eventId&&!r.routing?.readmission);
   if(previous&&!explanation?.readmission) {
     if(previous.native!.fingerprint!==fingerprint)fail('Event identity already accepted with different content',409);
@@ -44,7 +44,7 @@ export function receiveNativeRouting(state:State,source:IntakeSource,signal:Retu
   }
   (state.intakeReceipts??=[]).push(receipt);
   if(receipt.alert&&receipt.event)finishResponseAdmission(state,state.alerts.find(a=>a.id===receipt.alert)!,state.events.find(e=>e.id===receipt.event)!,receipt.id);
-  state.audit.push({id:crypto.randomUUID(),at,actor:'source:'+intakeSourceIdentity(source.id),kind:'native-routed-intake',text:`Native ${signal.intent}: ${receipt.outcome}; receipt ${receipt.id}`});
+  state.audit.push({id:crypto.randomUUID(),at,actor:'source:'+intakeSourceIdentity(source.id),kind:'native-routed-intake',text:`Native ${signal.intent}: ${receipt.outcome}; receipt ${receipt.id}${note}`});
   return {receipt,duplicate:false};
 }
 
@@ -65,13 +65,13 @@ export async function nativeRoutedIngress(c:any,deps:IntakeDependencies) {
     if(!result.duplicate)await saveRate(c,deps,state,state.revision,rate,1);
     return c.json({duplicate:result.duplicate,id:result.receipt.id,service:result.receipt.service,acceptedAt:result.receipt.acceptedAt,truncation:true,incomplete:{receipt:result.receipt.id}},202);
   }
-  const {input,signal}=parsed;
+  const {input,signal,evidenceOmitted}=parsed;
   if(signal.source!==identity)fail('"source" must match the source ID in the URL',403);
   refuseKeyEcho([JSON.stringify(input)],key);
   const routingInput=sanitizeRoutingInput({...input,summary:signal.title,source:signal.source,severity:signal.severity,event:{action:signal.intent,summary:signal.title,severity:signal.severity}},key);
   const fingerprint=await intakeHash(JSON.stringify({signal,routingInput}));
-  const result=receiveNativeRouting(state,source,signal,fingerprint,routingInput);
+  const result=receiveNativeRouting(state,source,signal,fingerprint,routingInput,undefined,evidenceOmitted?'; evidence link omitted, not a usable HTTP(S) URL':'');
   if(!result.duplicate)await saveRate(c,deps,state,state.revision,rate,result.receipt.outcome==='deduplicated'?0:1);
   const receipt=result.receipt;
-  return c.json({duplicate:result.duplicate,id:receipt.id,eventId:receipt.native!.eventId,service:receipt.service,observedAt:receipt.observedAt,acceptedAt:receipt.acceptedAt},result.duplicate?200:201);
+  return c.json({duplicate:result.duplicate,id:receipt.id,eventId:receipt.native!.eventId,service:receipt.service,observedAt:receipt.observedAt,acceptedAt:receipt.acceptedAt,...(evidenceOmitted?{evidenceOmitted}:{})},result.duplicate?200:201);
 }
