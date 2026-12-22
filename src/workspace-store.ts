@@ -86,10 +86,12 @@ export function workspaceRows(db:D1Database,state:State,token:string,replacement
     ...automationOrigins(db,state,token,previous&&new Set(previous.get('apiOutbox')?.keys()))]
 }
 // A held alert has no running escalation, so the due index also wakes the sweep when its quiet time ends.
+// Without a running escalation that end is the only reason to wake: a quiet time replaced by a longer one must move it.
 function quietDueRows(db:D1Database,state:State,token:string) {
   const due=quietDue(state,Date.now())
   return due.length?[db.prepare(`INSERT INTO oc_on_call_due(alert,due_at) SELECT json_extract(value,'$.alert'),julianday(json_extract(value,'$.at')) FROM json_each(?)
-    WHERE EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?) ON CONFLICT(alert) DO UPDATE SET due_at=min(due_at,excluded.due_at)`).bind(JSON.stringify(due),token)]:[]
+    WHERE EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?) ON CONFLICT(alert) DO UPDATE SET due_at=CASE
+    WHEN EXISTS(SELECT 1 FROM oc_alerts a WHERE a.id=oc_on_call_due.alert AND json_extract(a.data,'$.onCall.state')='running') THEN min(due_at,excluded.due_at) ELSE excluded.due_at END`).bind(JSON.stringify(due),token)]:[]
 }
 export function workspaceWrite(db:D1Database,state:State,revision:number,authority:{sql:string;values:(string|number|null)[]},token=crypto.randomUUID()) {
   stopOnCall(state,Date.now())

@@ -66,15 +66,21 @@ export async function quietJourney() {
     const report=(await call('oncall.analytics.read',{view:'pages',service:'search'})).data
     assert.deepEqual(report.quieted.map(row=>[row.key,row.mode,row.ended.by===owner.id?'person':row.ended.by.startsWith('source:')||row.ended.by==='time'?row.ended.by:'agent']),
       [['index-lag','hold','time'],['index-lag','low','agent'],['disk','hold','source:probe'],['index-lag','hold','person']])
+    // A longer quiet time replaces a shorter one. With nothing else happening, the alert still pages when the last one ends.
+    await send({key:'queue',generation:'1',title:'Queue stuck'});assert.deepEqual(await wait(1),['Queue stuck'])
+    const queue=(await alert('queue','1')).id
+    for(const minutes of [30,60])await call('oncall.alerts.quieten',{alert:queue,mode:'hold',until:until(minutes),reason:'The vendor is on it'})
+    assert.deepEqual([await wait(31),await wait(28)],[[],[]],'The first end time no longer counts')
+    assert.deepEqual(await wait(2),['Queue stuck'],'The longer quiet time ends with a page')
     // Company policy can keep the decision for a person.
     assert.equal((await w.adopt({...autonomousPolicy(),rules:[{id:'hold',class:'*',do:'approval',approver:['sponsor'],wait:'PT1H'}]})).status,200)
     const asked=await w.tool('oncall.alerts.quieten',{alert:(await json('/api/state')).alerts.find(row=>row.key==='disk').id,mode:'hold',until:until(60),reason:'Known and planned',idempotency_key:randomUUID()})
     assert.ok(asked.result._meta['com.runeditrun/approval'],JSON.stringify(asked.result))
-    assert.equal((await json('/api/state')).alerts.flatMap(row=>row.quiet??[]).length,4,'Nothing is quiet before the approval')
+    assert.equal((await json('/api/state')).alerts.flatMap(row=>row.quiet??[]).length,6,'Nothing is quiet before the approval')
     // The held runs and their history survive a full export and restore.
     const archive=await json('/api/archive')
     await json('/api/restore',{mode:'replace',archive})
-    assert.equal((await json('/api/state')).alerts.flatMap(row=>row.quiet??[]).length,4)
+    assert.equal((await json('/api/state')).alerts.flatMap(row=>row.quiet??[]).length,6)
     console.log('PASS an agent quietens one alert; worse and different alerts, its end and a person still page')
   } finally {await w.close()}
 }

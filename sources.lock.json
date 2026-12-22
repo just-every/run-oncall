@@ -7424,7 +7424,7 @@
       "executable": false
     },
     "src/workspace-store.ts": {
-      "sha256": "8a52d6f44be9f9976d672257a5adece75203c2c21b513281f5abecd27855e678",
+      "sha256": "a3481febf1ccc97b67d47801d955edfbd794a9441c943e51d9a04649b63cf56d",
       "executable": false
     },
     "src/workspace-tables.ts": {
@@ -7832,7 +7832,7 @@
       "executable": false
     },
     "tests/oncall-agent-quiet.mjs": {
-      "sha256": "5d7a3c2f946cc41dbceebbb7119ae20dcab0eae3c8c0331f81f8934d35f67cc1",
+      "sha256": "2c339a3290a37005f39c012f1d7e0afe9d156d9c9f209a4ac24c3fc9da112ac9",
       "executable": false
     },
     "tests/oncall-agent-resource-parity.mjs": {
