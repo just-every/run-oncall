@@ -748,6 +748,19 @@
       ]
     },
     {
+      "name": "oncall.policies.request_email_choice",
+      "scope": "policies:write",
+      "readOnly": false,
+      "classes": [
+        "external",
+        "sensitive"
+      ],
+      "clauses": [
+        "OC-027",
+        "OC-038"
+      ]
+    },
+    {
       "name": "oncall.policies.save_rota",
       "scope": "policies:write",
       "readOnly": false,
@@ -4393,6 +4406,33 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "id": "email-choice",
+      "tool": "oncall.policies.request_email_choice",
+      "args": {
+        "member": {
+          "$from": "responder-create",
+          "pointer": "/id"
+        },
+        "rule": "page-1",
+        "revision": 1
+      },
+      "expect": [
+        {
+          "class": "external"
+        },
+        {
+          "class": "sensitive"
+        }
+      ],
+      "target": {
+        "kind": "member",
+        "id": {
+          "$from": "responder-create",
+          "pointer": "/id"
         }
       }
     },

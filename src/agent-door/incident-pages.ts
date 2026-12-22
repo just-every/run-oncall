@@ -1,4 +1,5 @@
 import type { Bindings } from '../auth.server'
+import type { Alert } from '../family/response-operations/domain'
 import type { Delivery } from '../paging/deliveries'
 import { ToolRefusal, type ToolContext } from '../modules/agent-door/index'
 import { nativeAccess } from './native'
@@ -17,7 +18,12 @@ export function handoff(page: Page) {
   return page.status
 }
 
-function summarize(incident: string, rows: Page[]) {
+const pageRows = `SELECT ${pageColumns}
+      FROM oc_page_deliveries WHERE alert IN (SELECT value FROM json_each(?))
+        AND (id GLOB 'email:*' OR id GLOB 'sms:*')
+      ORDER BY updated_at DESC, rowid DESC`
+
+function summarize(rows: Page[], limit = 50) {
   const counts = { accepted: 0, failed: 0, unknown: 0, skipped: 0, sending: 0, retry: 0 }
   const members = new Set<string>()
   for (const row of rows) {
@@ -27,7 +33,7 @@ function summarize(incident: string, rows: Page[]) {
   }
   // Bound the wire result independently of the totals. Never return rule IDs
   // (embedded in page IDs), destinations, provider references or raw details.
-  const pages = rows.slice(0, 50).map(row => {
+  const pages = rows.slice(0, limit).map(row => {
     const outcome = handoff(row)
     return {
       alert: row.alert, member: row.member, step: row.step, channel: row.channel, attempts: row.attempts,
@@ -37,7 +43,7 @@ function summarize(incident: string, rows: Page[]) {
     }
   })
   return {
-    incident, recordedPages: rows.length, handoff: counts, distinctAcceptedMembers: members.size,
+    recordedPages: rows.length, handoff: counts, distinctAcceptedMembers: members.size,
     delivery: { tracking: 'unavailable', confirmed: 0, unknownAfterAcceptance: counts.accepted },
     pages, omittedPages: rows.length - pages.length,
   }
@@ -56,11 +62,21 @@ export async function readIncident(env: Bindings, ctx: ToolContext, id: unknown)
   const [guard, deliveries] = await env.DB.batch<Page>([
     env.DB.prepare(`SELECT 1 FROM workspace_control WHERE id=1 AND revision=? AND (${access.guard.sql})`)
       .bind(access.state.revision, ...access.guard.values),
-    env.DB.prepare(`SELECT ${pageColumns}
-      FROM oc_page_deliveries WHERE alert IN (SELECT value FROM json_each(?))
-        AND (id GLOB 'email:*' OR id GLOB 'sms:*')
-      ORDER BY updated_at DESC, rowid DESC`).bind(JSON.stringify(alerts)),
+    env.DB.prepare(pageRows).bind(JSON.stringify(alerts)),
   ])
   if (!guard.results.length) throw new ToolRefusal('revision_conflict')
-  return { data, ...pagingConfiguration(env), pageEvidence: summarize(incident.id, deliveries.results) }
+  return { data, ...pagingConfiguration(env), pageEvidence: { incident: incident.id, ...summarize(deliveries.results) } }
+}
+
+/** The same evidence before anyone declares an incident, naming who each page was for. */
+export async function alertPages(env: Bindings, alerts: Alert[]) {
+  const covered = alerts.flatMap(alert => alert.onCall ? [{ alert: alert.id, run: alert.onCall }] : [])
+  const rows = covered.length ? (await env.DB.prepare(pageRows).bind(JSON.stringify(covered.map(row => row.alert))).all<Page>()).results : []
+  return covered.map(({ alert, run }) => {
+    const own = rows.filter(row => row.alert === alert), evidence = summarize(own, 10)
+    return {
+      alert, escalation: { state: run.state, step: run.step, startedAt: run.startedAt, secondStepAt: run.secondStepAt, endsAt: run.endsAt, endedAt: run.endedAt },
+      ...evidence, pages: evidence.pages.map(({ alert: _alert, ...page }) => page),
+    }
+  })
 }

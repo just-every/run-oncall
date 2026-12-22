@@ -11,6 +11,8 @@ const credential={type:'object',additionalProperties:false,required:['sha256'],p
 // One key admits events to one source, whichever kind of source holds it.
 const heldKeys=['sources WHERE digest=?','oc_intake_credentials WHERE key_digest=?','oc_incumbent_credentials WHERE key_digest=?']
 
+const taken=(reason:string)=>new ToolRefusal('revision_conflict',reason,{reason})
+
 async function plan(env:Bindings,ctx:ToolContext,args:Record<string,unknown>,run=false) {
   const access=run?await policyExecutionAccess(env,ctx,scope):await nativeAccess(env,ctx,scope,undefined,true)
   const {state}=access,source=String(args.id),digest=(args.credential as {sha256:string}).sha256
@@ -19,10 +21,10 @@ async function plan(env:Bindings,ctx:ToolContext,args:Record<string,unknown>,run
   await requireNewSubjectIdentity(state,'native',source)
   // A revoked source keeps its history. Only a person may open that ID again.
   if(state.events.some(e=>e.source===source)||await env.DB.prepare('SELECT 1 FROM sources WHERE id=?').bind(source).first())
-    throw new ToolRefusal('revision_conflict','This source ID is in use or was used before; choose a new ID')
+    throw taken('This source ID is in use or was used before; choose a new ID')
   const unused=heldKeys.map(table=>`NOT EXISTS(SELECT 1 FROM ${table})`).join(' AND ')
   if(!await env.DB.prepare('SELECT 1 WHERE '+unused).bind(digest,digest,digest).first())
-    throw new ToolRefusal('revision_conflict','This key is already in use; generate a new one')
+    throw taken('This key is already in use; generate a new one')
   access.guard.sql+=' AND NOT EXISTS(SELECT 1 FROM sources WHERE id=?) AND '+unused
   access.guard.values.push(source,digest,digest,digest)
   return {access,source,digest,service}

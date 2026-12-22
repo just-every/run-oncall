@@ -8,6 +8,7 @@ const reach=new URL('reach',relayMail).href
 const code=reply=>reply.result?._meta?.['com.runeditrun/error']?.code??reply.body?.error?.data?.code
 const saved=reply=>{assert.equal(reply.result?.isError,false,code(reply));return reply.result.structuredContent}
 const refused=(reply,expected)=>{assert.equal(code(reply),expected,JSON.stringify(reply.result?.content?.[0]?.text??reply.body));assert.equal(reply.result?.structuredContent,undefined)}
+const reason=reply=>JSON.parse(reply.result.content[0].text).reason
 const asList=to=>[to].flat().filter(Boolean).map(String)
 
 /**
@@ -46,9 +47,9 @@ async function scenario(mode) {
     assert.equal((await w.adopt()).status,200)
     const owner=(await json('/api/workspace')).member,ownerEmail=w.context.person.email
 
-    // The five tools are offered through the signed door.
+    // The tools are offered through the signed door.
     const listed=(await w.mcp('tools/list')).result.tools.map(tool=>tool.name)
-    for(const name of ['oncall.responders.create','oncall.services.create','oncall.policies.save_rota','oncall.policies.read_rota','oncall.integrations.create_source'])assert.ok(listed.includes(name),name)
+    for(const name of ['oncall.responders.create','oncall.services.create','oncall.policies.save_rota','oncall.policies.read_rota','oncall.policies.request_email_choice','oncall.integrations.create_source'])assert.ok(listed.includes(name),name)
 
     // The owner is level one: an email rule through the person door.
     await json('/api/members/'+owner.id+'/notification-rules',{revision:0,contacts:[{id:'e',type:'email',label:'Work',address:ownerEmail,countryCode:null}],
@@ -117,6 +118,10 @@ async function scenario(mode) {
     if(mode==='owner'){
       const ask='/api/members/'+person.id+'/request-email-choice', request={rule:'page-1',revision:1}
       await json(ask,request,409)
+      const askTool=()=>call('oncall.policies.request_email_choice',{member:person.id,...request})
+      const early=await askTool()
+      refused(early,'email_choice_unavailable')
+      assert.equal(reason(early),'address_not_confirmed_in_business')
       assert.equal(link,undefined)
       allowed=true
       refused(await call('oncall.policies.add_notifications',{member:person.id,revision:1,texting:false,contacts:[],
@@ -126,7 +131,15 @@ async function scenario(mode) {
       const {contacts,rules,revision}=await json(path)
       assert.equal(rules[0].enabled,false)
       await json(path,{contacts,revision,rules:[{...rules[0],enabled:true}]},403)
-      assert.deepEqual(await json(ask,request,202),{requested:true})
+      // The agent asks. Only the mailbox receives the link, and one request a day is enough.
+      const asked=await askTool()
+      assert.equal(saved(asked).requested,true)
+      assert.ok(link)
+      assert.ok(!JSON.stringify(asked.result).includes(link.hash.slice(1)),'The agent never sees the private link')
+      const again=await askTool()
+      refused(again,'email_choice_unavailable')
+      assert.equal(reason(again),'already_asked')
+      assert.equal((await json(path)).rules[0].enabled,false,'Asking turns nothing on')
       const choice=await w.request(w.origin+link.pathname,{method:'POST',headers:{Origin:w.origin,'Content-Type':'application/json'},
         body:JSON.stringify({token:link.hash.slice(1),choice:'on'})})
       assert.equal(choice.status,200)
@@ -164,7 +177,8 @@ async function scenario(mode) {
     assert.equal((await rows('SELECT 1 FROM sources WHERE id=?',source.id)).length,0,'Refusals open nothing')
     const opened=saved(await call('oncall.integrations.create_source',open))
     assert.equal(opened.endpoint,w.origin+'/api/ingress/'+source.id)
-    refused(await call('oncall.integrations.create_source',open),'revision_conflict')
+    const reused=await call('oncall.integrations.create_source',open)
+    refused(reused,'revision_conflict');assert.match(reason(reused),/choose a new ID/)
     refused(await call('oncall.integrations.create_source',{...open,id:'same-key'}),'revision_conflict')
     assert.equal(ledger.length,0,'Opening a sender pages nobody')
     const send=async(event,status)=>{
@@ -200,6 +214,21 @@ async function scenario(mode) {
     await json('/api/sources/'+source.id+'/revoke',{})
     await send({eventId:'after-revoke',intent:'trigger'},401)
     refused(await call('oncall.integrations.create_source',{...open,credential:{sha256:createHash('sha256').update('another '+source.key).digest('hex')}}),'revision_conflict')
+    // The agent reads who was paged from the alert itself, before any incident exists.
+    assert.equal((await w.adopt()).status,200)
+    const evidenceNow=saved(await w.tool('oncall.alerts.list',{service:service.id})).data.pageEvidence[0]
+    assert.equal(evidenceNow.escalation.step,2)
+    assert.deepEqual(evidenceNow.pages.map(p=>[p.member,p.step,p.channel,p.handoff]).sort((a,b)=>a[1]-b[1]),[[owner.id,1,'email','accepted'],[person.id,2,'email','accepted']])
+    assert.equal(evidenceNow.delivery.confirmed,0,'An accepted handoff is not a delivery')
+    if(mode==='owner') {
+      const stopped=await w.request(w.origin+link.pathname,{method:'POST',headers:{Origin:w.origin,'Content-Type':'application/json'},body:JSON.stringify({token:link.hash.slice(1),choice:'off'})})
+      assert.equal(stopped.status,200);await stopped.body?.cancel()
+      const {revision}=await json('/api/members/'+person.id+'/notification-rules'),sentBefore=link.href
+      const refusal=await call('oncall.policies.request_email_choice',{member:person.id,rule:'page-1',revision})
+      refused(refusal,'email_choice_unavailable')
+      assert.equal(reason(refusal),'recipient_opted_out')
+      assert.equal(link.href,sentBefore,'An agent cannot ask again after Stop')
+    }
     allowed=false
 
     // The approval shows what the sponsor must know before a person is added or a policy is saved.

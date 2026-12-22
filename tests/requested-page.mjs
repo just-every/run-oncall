@@ -63,6 +63,11 @@ try{
  await acknowledge(answered);
  assert.equal((await incident(answered)).sourceRecovery,undefined);
  await tick(6);await tick(6);assert.deepEqual(sent(),[],'Nothing follows an acknowledgement');
+ // The period report lists both requested pages, whom they reached and who answered.
+ const report=done(await w.tool('oncall.analytics.read',{view:'pages',service:'bookings'})),asked=id=>report.alerts.find(row=>row.incident===id);
+ assert.deepEqual([failed,answered].map(id=>[asked(id).outcome,asked(id).answered?.member??null,asked(id).pages.map(page=>[page.member,page.handoff])]),
+  [['unanswered',null,[[tom.id,'accepted'],[priya.id,'accepted']]],['answered',tom.id,[[tom.id,'accepted']]]]);
+ assert.deepEqual([report.totals.pages,report.repeats],[3,[]]);
  const late=await call('incidents.page',{incident:answered});assert.equal(late.result.isError,true);assert.ok(error(late).reason);
 
  // Nobody to page is an answer, and nothing is kept that could send later.

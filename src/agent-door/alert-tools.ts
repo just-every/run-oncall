@@ -3,6 +3,7 @@ import type { IntakeReceipt } from '../intake/model'
 import { ToolRefusal, type ToolContext } from '../modules/agent-door/index.ts'
 import type { Bindings } from '../auth.server'
 import { nativeAccess } from './native'
+import { alertPages } from './incident-pages'
 import { changeHash } from '../changes/credentials'
 
 function routing(receipt?: IntakeReceipt) {
@@ -94,6 +95,6 @@ export async function listAlerts(env: Bindings, args: Record<string, unknown>, c
     } catch { throw new ToolRefusal('invalid_cursor') }
   }
   const limit = Number(args.limit ?? 50), page = rows.slice(after + 1, after + 1 + limit)
-  return { alerts: page.map(alert => projectAlert(access.state, alert)),
+  return { alerts: page.map(alert => projectAlert(access.state, alert)), pageEvidence: await alertPages(env, page),
     ...(after + 1 + limit < rows.length ? { nextCursor: btoa(JSON.stringify({ query, id: page.at(-1)!.id })) } : {}) }
 }

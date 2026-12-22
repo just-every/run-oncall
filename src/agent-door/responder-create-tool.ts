@@ -3,6 +3,7 @@ import {text,type Member} from '../family/response-operations/domain'
 import {writeNotificationRules} from '../family/response-operations/on-call-notifications/rules'
 import {reach} from '../family/response-operations/on-call-notifications/reach'
 import {ToolRefusal,type ToolContext,type ToolDefinition} from '../modules/agent-door/index'
+import {emailChoice} from './email-choice-tool'
 import {nativeAccess,nativeActor,nativeAudit,nativeCall,persistNative} from './native'
 import {policyExecutionAccess} from './policy-access'
 import {input,string} from './read-tools'
@@ -54,7 +55,7 @@ export function responderCreateTool(env:Bindings):ToolDefinition {
       const verdict=await reach(env.DB,env,state,member.id)
       const resource='oncall://members/'+encodeURIComponent(member.id)
       ctx.emit('responders.created',resource,{member:member.id})
-      return {result:{id:member.id,name,role:'responder',active:true,signIn:false,agreement:{attested:true,evidence,sponsor:sponsor.id,agent:ctx.agent.id,at,email},reach:verdict,ignored:'Only id, name, email and agreement are read. Any other argument (role, password, phone, text, link) is ignored and listed in the agent audit.'},resources:[{uri:resource,name}]}
+      return {result:{id:member.id,name,role:'responder',active:true,signIn:false,agreement:{attested:true,evidence,sponsor:sponsor.id,agent:ctx.agent.id,at,email},reach:verdict,...env.MAIL_PROVIDER==='rer'?{next:{tool:emailChoice,arguments:{member:member.id,rule:'page-1',revision:1}}}:{},ignored:'Only id, name, email and agreement are read. Any other argument (role, password, phone, text, link) is ignored and listed in the agent audit.'},resources:[{uri:resource,name}]}
     }),
   }
 }

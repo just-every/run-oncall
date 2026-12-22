@@ -3,6 +3,7 @@ import {directPolicies} from '../schedule-coordination/direct'
 import {fail} from '../family/response-operations/domain'
 import {policyServices,validatePolicy,type EscalationPolicy} from '../family/response-operations/escalation'
 import {reach} from '../family/response-operations/on-call-notifications/reach'
+import {emailChoice} from './email-choice-tool'
 import {ToolRefusal,type ToolContext,type ToolDefinition} from '../modules/agent-door/index'
 import {pagingSnapshot,putPolicy,type PagingSnapshot} from '../paging-store'
 import {requireTeamCoverage} from '../teams/model'
@@ -40,8 +41,8 @@ async function propose(env:Bindings,ctx:ToolContext,args:Args,run=false) {
   if(s.archive.policies.some(p=>p!==old&&policyServices(p).some(id=>policyServices(policy).includes(id))))throw new ToolRefusal('native_request_invalid','A service already references another policy')
   const levels=await levelsOf(env,state,schedule),accepted=(args.acceptUnreachable as string[]|undefined)??[]
   // Refuse before any approval is asked: a policy nobody can be paged by is not saved silently.
-  const blocked=levels.flatMap(l=>l.people.filter(p=>!p.ok&&!accepted.includes(p.member)))
-  if(blocked.length)throw new ToolRefusal('responder_unreachable','Someone on this policy could not be paged: '+blocked.map(b=>b.member+' ('+b.reason+')').join('; ')+'. Name them in acceptUnreachable to save anyway.',{unreachable:blocked})
+  const blocked=[...new Map(levels.flatMap(l=>l.people).filter(p=>!p.ok&&!accepted.includes(p.member)).map(p=>[p.member,p])).values()]
+  if(blocked.length)throw new ToolRefusal('responder_unreachable','Someone on this policy could not be paged: '+blocked.map(b=>b.member+' ('+b.reason+')').join('; ')+'. Name them in acceptUnreachable to save anyway.',{unreachable:blocked,next:'For a held email rule, ask the person with '+emailChoice+', then save again once they opt in. Or name them in acceptUnreachable to save coverage without paging them.'})
   return {access,snapshot:s,policy,old,levels,accepted:levels.flatMap(l=>l.people).filter(p=>!p.ok).map(p=>p.member)}
 }
 async function levelsOf(env:Bindings,state:any,schedule:any) {

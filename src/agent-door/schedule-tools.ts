@@ -7,6 +7,7 @@ import { reviewSchedule, type ScheduleReview } from '../schedule-coverage/review
 import { scheduleChanges } from '../schedule-coordination/model'
 import { requireTeamCoverage } from '../teams/model'
 import { ToolRefusal, type ClassAndFacts, type JsonSchema, type JsonSchemaObject, type ToolContext, type ToolDefinition } from '../modules/agent-door/index.ts'
+import { pagingConfiguration } from './incident-list'
 import { nativeAccess, nativeActor, nativeAudit, nativeCall, persistNative, type NativeAccess } from './native'
 import { completedScheduleChange, scheduleReceipt } from './schedule-receipts'
 
@@ -48,6 +49,11 @@ function references(schedule: Schedule): string[] {
     ...(schedule.layers ?? []).flatMap(row => row.rotation.members), ...(schedule.pto ?? []).flatMap(row => row.member === null ? [] : [row.member]),
   ])]
 }
+
+/** A rota that names nobody pages nobody. Otherwise alerts can page its people as soon as a sender exists, even
+ * before an escalation is saved, because an unassigned alert goes to the primary on call. */
+const paging = (env: Bindings, schedules: Schedule[]) => schedules.some(row => references(row).length) ? pagingConfiguration(env).paging : 'OFF'
+const reach = 'later alerts can page the people on it when a sender is configured'
 
 function people(state: State, schedules: Schedule[]) {
   const ids = new Set(schedules.flatMap(references))
@@ -163,7 +169,7 @@ function changeSummary(proposal: Proposal) {
   const participants = changedPeople(proposal)
   return {
     target: { id: proposal.schedule.id, name: proposal.schedule.name }, recipients: participants,
-    items: [`Coordination schedule for ${service.name} (${service.id}); paging remains OFF`, `Native revision ${proposal.schedule.revision} → ${proposal.next.revision}`,
+    items: [`Coordination schedule for ${service.name} (${service.id}); ${reach}`, `Native revision ${proposal.schedule.revision} → ${proposal.next.revision}`,
       ...(participants.length ? [`Changed coverage participants: ${participants.join(', ')}`] : ['No named participant assignment changes in the evaluated proposal']),
       ...(proposal.review ? [`Review SHA-256 ${proposal.review.digest}; range ${new Date(proposal.review.from).toISOString()} to ${new Date(proposal.review.to).toISOString()}`] : proposal.next.overrides.slice(proposal.schedule.overrides.length).map(row => `${row.role} override ${row.start} to ${row.end}; ${row.member === null ? 'explicit coverage gap' : proposal.access.state.members.find(person => person.id === row.member)?.name ?? row.member}`)),
     ],
@@ -178,7 +184,7 @@ function createSummary(proposal: NewSchedule, ctx: ToolContext) {
   const holder = (id: string | null) => id === null ? 'coverage gap' : access.state.members.find(row => row.id === id)!.name
   return {
     target: { id: next.id, name: next.name }, recipients: participants,
-    items: [`Create coordination schedule for ${service.name} (${service.id}); native revision 0 → 1; paging remains OFF`,
+    items: [`Create coordination schedule for ${service.name} (${service.id}); native revision 0 → 1; ${reach}`,
       `Current primary: ${holder(now.primary)}; current backup: ${holder(now.backup)}`,
       ...(participants.length ? [`Schedule participants: ${participants.join(', ')}`] : ['No named participant assignments']),
     ],
@@ -196,9 +202,9 @@ async function save(env: Bindings, ctx: ToolContext, proposal: ScheduleChange, o
   const notices = (access.state.scheduleRecords ?? []).filter(row => row.kind === 'notice' && !priorNotices.has(row.id))
   const actor = nativeActor(access, ctx), at = new Date(ctx.now()).toISOString()
   const append = (kind: string, text: string) => access.state.audit.push({ id: crypto.randomUUID(), at, actor: actor.id, kind, text, metadata: { agent: actor.agent } } satisfies Entry)
-  append('schedule-change', `Saved ${next.name} revision ${next.revision} (${operation}). ${review ? `Native review SHA-256 ${review.digest}, ${new Date(review.from).toISOString()} to ${new Date(review.to).toISOString()}. ` : ''}Paging remains OFF.`)
+  append('schedule-change', `Saved ${next.name} revision ${next.revision} (${operation}). ${review ? `Native review SHA-256 ${review.digest}, ${new Date(review.from).toISOString()} to ${new Date(review.to).toISOString()}. ` : ''}No page was sent.`)
   // Schedule notices are undelivered native obligations. Their associated audit entries retain the machine, sponsor and actual policy approvers.
-  for (const notice of notices) append('schedule-change-notice', `Recorded schedule-change notice ${notice.id}, ${next.name} revision ${next.revision}; no sender, paging OFF.`)
+  for (const notice of notices) append('schedule-change-notice', `Recorded schedule-change notice ${notice.id}, ${next.name} revision ${next.revision}; no notice was sent.`)
   access.guard = { sql: `${access.guard.sql} AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)`, values: [...access.guard.values, snapshot.revision] }
   nativeAudit(env, ctx, 'agent-schedule-' + operation, next.id)
   await persistNative(env, access, token => [
@@ -208,7 +214,7 @@ async function save(env: Bindings, ctx: ToolContext, proposal: ScheduleChange, o
   ])
   const uri = coverageUri(next)
   ctx.emit('schedule.changed', uri, { schedule: next.id, service: next.service, revision: next.revision, paging: 'OFF', ...(review ? { reviewDigest: review.digest, from: review.from, to: review.to } : {}) })
-  return { result: { schedule: next, ...(review ? { digest: review.digest, from: review.from, to: review.to, coverage: review.coverage } : { coverage: coverage(next, access.state.members, ctx.now()) }), people: people(access.state, [next]), notices: notices.map(row => row.id), paging: 'OFF' }, resources: [{ uri, name: `${next.name} coordination coverage` }] }
+  return { result: { schedule: next, ...(review ? { digest: review.digest, from: review.from, to: review.to, coverage: review.coverage } : { coverage: coverage(next, access.state.members, ctx.now()) }), people: people(access.state, [next]), notices: notices.map(row => row.id), paging: paging(env, [next]) }, resources: [{ uri, name: `${next.name} coordination coverage` }] }
 }
 
 /** Existing native schedule creation, read, reviewed apply and override capabilities only. */
@@ -217,7 +223,7 @@ export function scheduleTools(env: Bindings): ToolDefinition[] {
     const prepare = (args: Record<string, unknown>, ctx: ToolContext) => operation === 'update' ? reviewed(env, ctx, args, true) : overridden(env, ctx, args)
     return {
       name: `oncall.schedules.${operation}`, title: operation === 'update' ? 'Apply a reviewed coordination schedule' : 'Add a coordination coverage override',
-      description: operation === 'update' ? 'Update an existing schedule using the exact digest returned by oncall.schedules.review for the complete proposal, current workspace and range. A digest is change-review evidence, never person approval. Paging stays OFF.' : 'Append a native primary or backup override to an existing schedule at its exact native revision. Explicit empty coverage uses member:null. This changes coordination only; paging stays OFF.',
+      description: operation === 'update' ? 'Update an existing schedule using the exact digest returned by oncall.schedules.review for the complete proposal, current workspace and range. A digest is change-review evidence, never person approval. Later alerts can page the people it puts on call.' : 'Append a native primary or backup override to an existing schedule at its exact native revision. Explicit empty coverage uses member:null. Later alerts can page the person it puts on call.',
       scope: 'schedules:write', readOnly: false, untrusted: true, classes: ['standard', 'sensitive', 'live'], clauses: operation === 'update' ? ['OC-011', 'OC-024', 'OC-077'] : ['OC-003', 'OC-011', 'OC-012', 'OC-024', 'OC-053'],
       inputSchema: operation === 'update' ? object({ ...reviewFields, digest: { type: 'string', pattern: '^[a-f0-9]{64}$' } }) : object({ id, revision, override }), outputSchema: { type: 'object' }, revisionType: 'integer',
       target: (args, ctx) => nativeCall(async () => ({ kind: 'schedule', id: (await savedSchedule(env, ctx, args, true)).schedule.id })),
@@ -233,7 +239,7 @@ export function scheduleTools(env: Bindings): ToolDefinition[] {
   })
   return [
     {
-      name: 'oncall.schedules.create', title: 'Create a coordination schedule', description: 'Create a native schedule with an unused identity and initial revision 0, within the granted service and owning-team authority. This preserves the existing native machine schedule capability. Paging stays OFF; subsequent updates require a native review digest.',
+      name: 'oncall.schedules.create', title: 'Create a coordination schedule', description: 'Create a native schedule with an unused identity and initial revision 0, within the granted service and owning-team authority. This preserves the existing native machine schedule capability. The rota has one time zone; coverage returns UTC windows. Without a saved escalation, an unassigned alert goes once to the primary on call, or to nobody if live rotas for the service disagree. oncall.policies.save_rota adds the backup. Subsequent updates require a native review digest.',
       scope: 'schedules:write', readOnly: false, untrusted: true, classes: ['standard', 'sensitive', 'live'], clauses: ['OC-003', 'OC-011', 'OC-012', 'OC-024', 'OC-053'],
       inputSchema: object({ schedule: { ...scheduleSchema, properties: { ...scheduleSchema.properties, revision: { type: 'integer', const: 0 } } } }), outputSchema: { type: 'object' }, revisionType: 'integer',
       revision: (args, ctx) => nativeCall(async () => { await created(env, ctx, args); return 0 }),
@@ -245,25 +251,25 @@ export function scheduleTools(env: Bindings): ToolDefinition[] {
       run: (args, ctx) => nativeCall(async () => save(env, ctx, await created(env, ctx, args), 'create', args)),
     },
     {
-      name: 'oncall.schedules.read', title: 'Read coordination schedules', description: 'Read existing native schedules within the granted service scope, with only their referenced participant names. Paging stays OFF.',
+      name: 'oncall.schedules.read', title: 'Read coordination schedules', description: 'Read existing native schedules within the granted service scope, with only their referenced participant names. paging is CONFIGURED when a sender exists and a returned rota names someone; it is not evidence that anyone can be reached.',
       scope: 'schedules:read', readOnly: true, untrusted: true, classes: ['standard', 'sensitive'], clauses: ['OC-003', 'OC-011', 'OC-014', 'OC-053'],
       inputSchema: object({ id, service: id }, []), outputSchema: { type: 'object' },
       classify: (args, ctx) => nativeCall(async () => { const { access, schedules } = await readSchedules(env, ctx, args); return readFacts(access.state, schedules) }),
-      run: (args, ctx) => nativeCall(async () => { const { access, schedules } = await readSchedules(env, ctx, args); return { result: { schedules, people: people(access.state, schedules), paging: 'OFF' } } }),
+      run: (args, ctx) => nativeCall(async () => { const { access, schedules } = await readSchedules(env, ctx, args); return { result: { schedules, people: people(access.state, schedules), paging: paging(env, schedules) } } }),
     },
     {
       name: 'oncall.schedules.coverage', title: 'Preview coordination coverage', description: 'Read side-effect-free native coverage and gaps over [from,to), at most 366 elapsed days. Uses current members and calendar-day/DST rules; this is not paging or delivery evidence.',
       scope: 'schedules:read', readOnly: true, untrusted: true, classes: ['standard', 'sensitive'], clauses: ['OC-014', 'OC-020', 'OC-076'],
       inputSchema: object({ id, from: clock, to: clock }), outputSchema: { type: 'object' },
       classify: (args, ctx) => nativeCall(async () => { const saved = await savedSchedule(env, ctx, args); preview(saved.schedule, saved.access.state.members, args.from as number, args.to as number); return readFacts(saved.access.state, [saved.schedule]) }),
-      run: (args, ctx) => nativeCall(async () => { const saved = await savedSchedule(env, ctx, args); return { result: { id: saved.schedule.id, revision: saved.schedule.revision, from: args.from, to: args.to, coverage: preview(saved.schedule, saved.access.state.members, args.from as number, args.to as number), people: people(saved.access.state, [saved.schedule]), paging: 'OFF' } } }),
+      run: (args, ctx) => nativeCall(async () => { const saved = await savedSchedule(env, ctx, args); return { result: { id: saved.schedule.id, revision: saved.schedule.revision, from: args.from, to: args.to, coverage: preview(saved.schedule, saved.access.state.members, args.from as number, args.to as number), people: people(saved.access.state, [saved.schedule]), paging: paging(env, [saved.schedule]) } } }),
     },
     {
       name: 'oncall.schedules.review', title: 'Review an existing coordination schedule change', description: 'Compute the native coverage diff and SHA-256 digest without writing. Submit the same native revision, proposal and range to oncall.schedules.update. The digest binds all current members and the workspace revision; it grants no person approval.',
       scope: 'schedules:write', readOnly: true, untrusted: true, classes: ['standard', 'sensitive'], clauses: ['OC-003', 'OC-011', 'OC-014', 'OC-024'],
       inputSchema: object(reviewFields), outputSchema: { type: 'object' },
       classify: (args, ctx) => nativeCall(async () => { const value = await reviewed(env, ctx, args, false); return readFacts(value.access.state, [value.schedule, value.next], 1) }),
-      run: (args, ctx) => nativeCall(async () => { const value = await reviewed(env, ctx, args, false); return { result: { ...value.review!, members: people(value.access.state, [value.schedule, value.next]), paging: 'OFF' } } }),
+      run: (args, ctx) => nativeCall(async () => { const value = await reviewed(env, ctx, args, false); return { result: { ...value.review!, members: people(value.access.state, [value.schedule, value.next]), paging: paging(env, [value.next]) } } }),
     },
     ...mutations,
   ]
