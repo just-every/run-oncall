@@ -1,7 +1,8 @@
 import { ownerClaimConfig, type Bindings } from '../auth.server'
 import { settingsEffectAuthority } from '../modules/agent-door/settings-effect-authority'
 import { claimedOncallOwner } from './people'
-import { ToolRefusal, type ToolDefinition } from '../modules/agent-door/index'
+import type { NativeAccess } from './native'
+import { ToolRefusal, type ToolContext, type ToolDefinition } from '../modules/agent-door/index'
 
 export type EffectFence = Parameters<NonNullable<ToolDefinition['effectPolicy']>['execute']>[2]
 export function requireFence(db: D1Database, fence: EffectFence) {
@@ -45,4 +46,24 @@ export function sponsorFence(ctx: Parameters<NonNullable<ToolDefinition['effectP
   if (!grant) throw new ToolRefusal('effect_principal_unavailable')
   const sponsor=sponsorIdentity(grant.subject,ctx.person.id,grant.email)
   return {...fence,sql:`(${fence.sql}) AND ${sponsor.sql}`,values:[...fence.values,...sponsor.values]}
+}
+
+/** Commit a native record change only with the exact plan, policy, sponsor and enrollment that admitted it. */
+export function fenceRecord(access:NativeAccess, ctx:ToolContext, fence:EffectFence) {
+  if (access.state.revision!==fence.plan.evidence.workspaceRevision) throw new ToolRefusal('revision_conflict')
+  const guard=sponsorFence(ctx,fence)
+  access.guard.sql+=' AND ('+guard.sql+')'
+  access.guard.values.push(...guard.values)
+}
+
+/** One Oncall record change that reaches no customer, money, agreement or other tool.
+ * Its surface is the tool itself, so a company enrolls each one separately. */
+export function recordEffect(surfaceId:string, inspect:(args:Record<string,unknown>,ctx:ToolContext)=>Promise<{access:NativeAccess;evidence:Record<string,unknown>}>,
+  run:(args:Record<string,unknown>,ctx:ToolContext,fence?:EffectFence)=>ReturnType<ToolDefinition['run']>):NonNullable<ToolDefinition['effectPolicy']> {
+  return {surfaces:[surfaceId],async prepare(args,ctx) {
+    const {access,evidence}=await inspect(args,ctx)
+    if (access.client || !ctx.consent || args.native_operation!==undefined) throw new ToolRefusal('effect_evidence_unavailable')
+    return {surfaceId,surface:'business-tool',operation:'ordinary',complete:true,effects:[{kind:'internal'},{kind:'delivery',customerRecipients:0}],
+      evidence:{workspaceRevision:access.state.revision,...evidence}}
+  },execute:run}
 }

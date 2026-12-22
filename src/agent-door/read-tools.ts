@@ -210,6 +210,7 @@ export function readTools(env: Bindings): ToolDefinition[] {
     }),
   ]
   const internalReads = new Set(['oncall.services.list', 'oncall.services.read', 'oncall.responders.list',
-    'oncall.incidents.list', 'oncall.incidents.read', 'oncall.reviews.read', 'oncall.actions.read', 'oncall.actions.list'])
+    'oncall.incidents.list', 'oncall.incidents.read', 'oncall.reviews.read', 'oncall.actions.read', 'oncall.actions.list',
+    'oncall.alerts.list', 'oncall.triage.list', 'oncall.changes.read', 'oncall.integrations.read', 'oncall.analytics.read'])
   return tools.map(tool => internalReads.has(tool.name) ? {...tool, effectPolicy: coordinationReadEffect(env, tool)} : tool)
 }

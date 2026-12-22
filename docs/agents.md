@@ -35,6 +35,18 @@ Start with `tools/list`. Read the service and incident with the agent’s own gr
 
 4. Read back `accepted` and the matching snapshot in `assertions` with the read tool or `oncall://incidents/{id}/review-material`. Under the original catalogue a draft uses standard and sensitive. Accepting or replacing a current acceptance uses commitment and sensitive. The company can permit, review, hold or block the call. A pending approval changes nothing. Approval records the approver separately from the agent who made the assessment. Earlier snapshots remain on the timeline. This decision cannot accept a human-review follow-up.
 
+## Work under the effect catalogue
+
+A company on the `rer-agent-classes/2` effect catalogue enrolls each tool by name for one deployment and one scope. An agent sees and can call only the enrolled tools; its company's policy, Pause and Stop still decide each call.
+
+| Work | Tools that can be enrolled |
+| --- | --- |
+| Read | `services.list`, `services.read`, `responders.list`, `incidents.list`, `incidents.read`, `incidents.grouping`, `reviews.read`, `actions.list`, `actions.read`, `templates.read`, `alerts.list`, `triage.list`, `changes.read`, `integrations.read`, `analytics.read`, `drills.inspect` |
+| Quiet time and your own sources | `alerts.quieten`, `alerts.end_quiet`, `integrations.rotate_source`, `integrations.revoke_source` |
+| Incident records, follow-ups, templates, drills and paused imports | `incidents.declare`, `incidents.update`, `incidents.acknowledge`, `incidents.resolve`, `incidents.merge`, `incidents.split`, `notes.add`, `reviews.update`, `actions.create`, `actions.submit`, `templates.publish`, the other `drills` tools and `imports.pagerduty` |
+
+Every other tool answers `effect_surface_unsupported`, among them `integrations.create_source`, `incidents.page` and the schedule, policy, service, access and erasure writes. A person does that work in Oncall. `integrations.rotate_source` and `integrations.revoke_source` therefore reach only a source the same agent opened before its company moved to this catalogue.
+
 ## Page the person on call
 
 When you find a problem no check caught, declare the incident and then page about it. These are two calls, because declaring messages nobody.
