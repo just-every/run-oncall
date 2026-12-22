@@ -3,6 +3,7 @@ import { removeServiceDelegation } from './incident-workflows/template-access.ts
 import { removeStanding } from './incident-workflows/checklist-standing.ts'
 import type {DirectLevel} from './schedule-coordination/direct'
 import {eraseOnCallMember} from './family/response-operations/on-call-notifications/model';
+import {runs as onCallRuns} from './family/response-operations/on-call-notifications/epoch';
 import { addressRanges } from './move-in/address-match'
 import { upgradeD1ImportErasureIndex } from './modules/import-kit/src/d1/index'
 import { validateSchedule } from './family/response-operations/schedules'
@@ -167,7 +168,7 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
    const relationKey=(e:{kind:string;actor:string;at:string;text:string})=>JSON.stringify([e.kind==='merge-incidents'?'merge':e.kind==='split-incident'?'split':e.kind,e.actor,e.at,e.text.split('\nImpact: ')[0]])
    const relations=new Set(incident.timeline.filter(e=>['merge','split'].includes(e.kind)).map(relationKey))
    // A raised run also keeps the incident its earlier epoch was assigned in.
-   for(const run of state.alerts.map(a=>a.onCall))for(const epoch of [run,run?.raise?.prior])if(epoch?.incident===id){epoch.incident=null;remember('oc_alerts')}
+   for(const run of state.alerts.flatMap(a=>onCallRuns(a.onCall)))for(const epoch of [run,run?.raise?.prior])if(epoch?.incident===id){epoch.incident=null;remember('oc_alerts')}
    remove('incidents','oc_incidents',i=>i.id===id)
    // The pages asked for about this incident are its own records.
    if(state.alerts.some(alert=>isPageAlert(alert)&&alert.key===id)){
@@ -274,7 +275,8 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
     if(by.sponsor===id){by.for.name='Erased member';by.label=`${by.agent.name} for Erased member`}
     for(const approver of by.approvers??[])if(approver.id===id)approver.name='Erased member'
    }
-   for(const entry of state.audit)if(entry.kind==='member')entry.text=redact(entry.text)
+   for(const entry of state.audit)if(['member','alert-quiet','alert-quiet-end'].includes(entry.kind))entry.text=redact(entry.text)
+   for(const alert of state.alerts)for(const quiet of alert.quiet??[]){quiet.reason=redact(quiet.reason);if(quiet.ended)quiet.ended.reason=redact(quiet.ended.reason)}
    remember('oc_audit')
    remove('scheduleRecords','oc_schedule_records',r=>r.member===id||r.data.substitute===id||r.data.obligation?.creator===id||
     r.kind==='direct-escalation'&&r.data.levels.some((level:DirectLevel)=>level.targets.some(t=>t.member===id)))

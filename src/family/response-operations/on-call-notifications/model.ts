@@ -1,6 +1,7 @@
 import {directPolicies,type DirectPolicy} from '../../../schedule-coordination/direct.ts'
 import {boundary,currentDirect,enterLevel,totalSteps,type DirectTiming} from './direct.ts'
-import {epochKeys,raisedText,recordBase,type OnCallEpoch,type OnCallRaise} from './epoch.ts';
+import {epochKeys,raisedText,recordBase,runs,type OnCallAfter,type OnCallEpoch,type OnCallRaise} from './epoch.ts';
+import {liveQuiet,quietEnd,type Quiet} from '../../../quiet/model.ts';
 import {coverage,scheduleServices,type Schedule} from '../schedules.ts';
 import {servicePolicy,type EscalationPolicy} from '../escalation.ts';
 import {fail,updateAdmissionDecision,type Alert,type Event,type State} from '../domain.ts';
@@ -20,6 +21,7 @@ export type OnCallRun = {
   startedAt:string; secondStepAt:string; endsAt:string; step:number; endedAt:string|null; outcome:string; records:OnCallRecord[];
   /** Present when a later trigger in the generation raised the alert to high urgency and the run restarted at that event. */
   raise?:OnCallRaise;
+  after?:OnCallAfter;
 };
 const iso = (ms:number) => new Date(ms).toISOString();
 
@@ -31,10 +33,17 @@ export function markOnCallStart(state:State,alert:Alert,event:Event) {
   if(!ids)pendingStarts.set(state,ids=new Map());
   if(!ids.has(alert.id))ids.set(alert.id,event.id);
 }
+// A quiet's start or end, decided in this request.
+type QuietEdge = {quiet:Quiet;edge:OnCallAfter['edge']};
+const pendingQuiets = new WeakMap<State,Map<string,QuietEdge>>();
+export function markQuietEdge(state:State,alert:Alert,quiet:Quiet,edge:OnCallAfter['edge']) {
+  let ids = pendingQuiets.get(state);
+  if(!ids)pendingQuiets.set(state,ids=new Map());
+  ids.set(alert.id,{quiet,edge});
+}
 /** Called by intake writers before their workspace write; a no-op unless this request opened a generation. */
 export async function beginOnCall(db:D1Database,state:State,channels:()=>EnabledChannels) {
-  const ids = pendingStarts.get(state);
-  if(!ids?.size)return {sql:'1=1',values:[] as number[]};
+  if(!pendingStarts.get(state)?.size&&!pendingQuiets.get(state)?.size)return {sql:'1=1',values:[] as number[]};
   const [control,policies,schedules] = await db.batch<{data:string;revision:number}>([db.prepare('SELECT revision FROM paging_control WHERE id=1'),db.prepare('SELECT data FROM paging_policies ORDER BY rowid'),db.prepare('SELECT data FROM paging_schedules ORDER BY rowid')]);
   const revision=control.results[0]?.revision;
   if(!Number.isSafeInteger(revision))fail('Scheduling storage unavailable',503);
@@ -146,7 +155,8 @@ function keptEscalation(state:State,alert:Alert,policy:OnCallRun['policy'],sched
   const schedule = schedules.find(s=>s.id===policy.scheduleId);
   return {policy,target:alert.coordination?.assignee ?? alert.owner ?? (schedule ? coverage(schedule,state.members,t0).primary : null)};
 }
-function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,now:number,urgency:OnCallRun['urgency'],channels:EnabledChannels,raise?:OnCallRaise) {
+function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,now:number,urgency:OnCallRun['urgency'],channels:EnabledChannels,origin:Pick<OnCallRun,'raise'|'after'>={}) {
+  const {raise} = origin;
   const {direct} = escalation;
   if(direct){
     const {levels,repeatCount}=direct.data;
@@ -154,7 +164,7 @@ function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,now:num
     const run:OnCallRun={id:'on-call:'+alert.id,paging:'off',automatic:false,label:'no sender',state:'running',
       policy:{id:direct.id,revision:direct.revision,service:alert.service!,scheduleId:'',secondStep:'direct',waits:levels.map(l=>l.delayMinutes),repeatCount},
       urgency,incident:runIncident(state,alert,raise)?.id??null,assignee:null,
-      startedAt:iso(t0),secondStepAt:deadline,endsAt:deadline,step:1,endedAt:null,outcome:'',records:[],...(raise?{raise}:{})};
+      startedAt:iso(t0),secondStepAt:deadline,endsAt:deadline,step:1,endedAt:null,outcome:'',records:[],...origin};
     enterLevel(state,alert,run,direct,t0,now,stepRecords);
     recordDue(alert,run,now,Date.parse(deadline)-1,{defer:channels});
     return alert.onCall=run;
@@ -166,7 +176,7 @@ function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,now:num
     policy:{service:alert.service!,revision,scheduleId,secondStep,primaryWaitSeconds,backupWaitSeconds,retrySeconds,maxAttempts},
     urgency,incident:incident?.id??null,assignee:target,startedAt:iso(t0),
     secondStepAt:iso(t0+primaryWaitSeconds*1000),endsAt:iso(t0+(primaryWaitSeconds+(secondStep==='none'?0:backupWaitSeconds))*1000),
-    step:1,endedAt:null,outcome:'Step 1 recorded',records:[],...(raise?{raise}:{})};
+    step:1,endedAt:null,outcome:'Step 1 recorded',records:[],...origin};
   run.records = stepRecords(state,run,1,target,t0,now);
   recordDue(alert,run,now,Date.parse(run.secondStepAt)-1,{defer:channels});
   alert.onCall = run;
@@ -196,18 +206,40 @@ function raiseOnCall(state:State,alert:Alert,eventId:string,policies:EscalationP
     if(prior.state==='running'){prior.state='stopped';prior.endedAt=iso(now);prior.outcome=raisedText;}
     epoch = Object.fromEntries(epochKeys.map(key=>[key,prior[key]])) as OnCallEpoch;
   }
-  const run = openRun(state,alert,escalation,t0,now,'high',channels,{event:event.id,prior:epoch});
+  const run = openRun(state,alert,escalation,t0,now,'high',channels,{raise:{event:event.id,prior:epoch},...(prior?.after?{after:prior.after}:{})});
   if(prior)run.records.unshift(...prior.records);
 }
+
+/** A quiet stops what is running. Lowering then uses the low-urgency rules; its end pages again if nobody has answered. */
+function moveQuiet(state:State,alert:Alert,{quiet,edge}:QuietEdge,policies:EscalationPolicy[],schedules:Schedule[],now:number,channels:EnabledChannels) {
+  const prior = alert.onCall, running = prior?.state==='running';
+  if(running)end(prior,'stopped',now,edge==='start'?quietedText(quiet):'Stopped: the quiet time ended');
+  if(edge==='start'&&(quiet.mode==='hold'||!running)||alert.state!=='active'||alert.suppressed||alert.service===null||stopReason(state,alert))return;
+  const first = state.events.find(e=>e.id===alert.events[0]);if(!first)return;
+  const t0 = Date.parse(edge==='start'?quiet.at:quietEnd(quiet)), urgency = alert.urgency??'high';
+  // The person this escalation picked earlier may be off call by now.
+  if(prior&&!alert.coordination?.assignee&&alert.owner===prior.assignee&&first.decision.owner!==alert.owner)alert.owner=null;
+  const escalation = prior&&prior.policy.revision!==0&&keptEscalation(state,alert,prior.policy,schedules,t0)||chooseEscalation(state,alert,policies,schedules,t0,urgency,channels,first);
+  if(!escalation)return;
+  if(alert.obligation?.target.kind==='user')alert.obligation.target={kind:'service',id:alert.service};
+  openRun(state,alert,escalation,t0,now,urgency,channels,{after:{quiet:quiet.id,edge,prior:prior??null}});
+}
+export const quietedText = (quiet:Quiet) => `Stopped: ${quiet.mode==='hold'?'pages held':'lowered to low urgency'} until ${quiet.until}`;
 
 export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Schedule[],now:number,channels:EnabledChannels) {
   const ids = pendingStarts.get(state);
   pendingStarts.delete(state);
+  const edges = pendingQuiets.get(state);
+  pendingQuiets.delete(state);
+  for(const [id,edge] of edges??[]) {
+    const alert = state.alerts.find(a=>a.id===id);
+    if(alert)moveQuiet(state,alert,edge,policies,schedules,now,channels);
+  }
   for(const [id,eventId] of ids??[]) {
     const alert = state.alerts.find(a=>a.id===id);
     if(!alert||alert.state!=='active'||alert.suppressed||alert.service===null)continue;
     const first = state.events.find(e=>e.id===alert.events[0]);
-    if(!first)continue;
+    if(!first||liveQuiet(state,alert,now)?.mode==='hold')continue;
     if(eventId!==first.id){raiseOnCall(state,alert,eventId,policies,schedules,now,channels);continue;}
     if(alert.onCall)continue;
     const t0 = Date.parse(first.acceptedAt), urgency = alert.urgency??'high';
@@ -272,5 +304,5 @@ export function holdOnCall(state:State) {
   for(const alert of state.alerts)if(alert.onCall?.state==='running')end(alert.onCall,'stopped',Date.now(),'Restored inactive; will not resume');
 }
 export function eraseOnCallMember(alert:Alert,id:string) {
-  for(const r of alert.onCall?.records??[])if(r.member===id){r.contact=null;r.rule=null;if(r.state==='pending'){r.state='stopped';r.outcome='Recipient erased';}}
+  for(const run of runs(alert.onCall))for(const r of run.records)if(r.member===id){r.contact=null;r.rule=null;if(r.state==='pending'){r.state='stopped';r.outcome='Recipient erased';}}
 }

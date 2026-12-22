@@ -21,7 +21,7 @@ export async function peopleJourney() {
 }
 
 async function scenario(mode) {
-  let allowed=false, link
+  let allowed=false, link, pagePass
   const ledger=[],stamp=Date.now(),key=randomBytes(32).toString('hex')
   const bindings=mode==='owner'
     ?{MAIL_PROVIDER:'rer',MAIL_RECIPIENTS:'owner',MAIL_API_KEY:key,MAIL_FROM:'Oncall <oncall@example.test>',MAIL_RELAY_URL:relayMail,TEXT_RELAY_URL:relayText}
@@ -190,6 +190,13 @@ async function scenario(mode) {
     // A relative link costs the link, never the alert; the sender can then supply the right one.
     const relative=await send({eventId:'checkout-failing',intent:'trigger',evidence:'/issues/42'},201)
     assert.match(relative.evidenceOmitted,/absolute HTTP or HTTPS URL/)
+    // A recovery that is wrong is refused by name. It opens nothing, pages nobody and leaves the alert open.
+    const alerts=async()=>(await rows('SELECT data FROM oc_alerts')).map(row=>JSON.parse(row.data)).filter(row=>row.service===service.id),receipts=async()=>(await rows('SELECT 1 FROM oc_intake_receipts')).length,kept=await receipts()
+    assert.match((await send({eventId:'bad-link',intent:'recover',evidence:'/issues/42'},400)).error,/nobody was paged.*"evidence" must be an absolute/)
+    assert.match((await send({eventId:'bad-title',intent:'recover',title:''},400)).error,/"title"/)
+    assert.match((await send({eventId:'bad-intent',intent:'resolved'},400)).error,/"intent" must be "trigger" or "recover"/)
+    assert.match((await send({eventId:'old-generation',intent:'recover',generation:'g0'},409)).error,/"generation" "g0".*Open now: "g1"/)
+    assert.deepEqual([(await alerts()).map(row=>[row.generation,row.state]),await receipts()],[[['g1','active']],kept],'A refused recovery changes nothing')
     const evidence='https://tracker.example.invalid/issues/42?from=a&to=b'
     assert.equal((await send({eventId:'checkout-failing-link',intent:'trigger',evidence},201)).evidenceOmitted,undefined)
     const cron=async at=>{await w.time(at);const r=await w.request(w.origin+'/cdn-cgi/local/scheduled');assert.equal(r.status,200);await r.text()}
@@ -210,8 +217,45 @@ async function scenario(mode) {
       assert.ok(mail.text.startsWith('Synthetic checkout failure\n'),'The page keeps the sender’s title')
       assert.ok(mail.text.endsWith('\nEvidence: '+evidence)&&mail.html.includes('href="'+evidence.replace('&','&amp;')+'"'),'Each page carries the evidence link')
     }
-    // Revoking is the administrator's; a revoked ID stays closed to the agent.
-    await json('/api/sources/'+source.id+'/revoke',{})
+    if(mode==='owner'){
+      // The person the agent added opens the link in their own page and can act on it, with a responder's rights only.
+      const private_=new URL(ledger[1].text.match(/Sign in and open: (\S+)/)[1]),token=private_.hash.slice(1);pagePass=token
+      assert.equal(private_.pathname,'/api/paging/sign-in')
+      assert.ok(!ledger[0].text.includes('/api/paging/sign-in'),'An administrator signs in as before')
+      const post=(path,body,cookie)=>w.request(w.origin+path,{method:'POST',headers:{Origin:w.origin,'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},body:JSON.stringify(body)})
+      const opening=await w.request(private_.origin+private_.pathname);await opening.body?.cancel()
+      assert.equal(opening.headers.has('set-cookie'),false,'A mail scanner that opens the link signs nobody in')
+      const changed=await post(private_.pathname,{token:token.slice(0,-1)+(token.endsWith('0')?'1':'0')});assert.equal(changed.status,401);await changed.body?.cancel()
+      const both=await Promise.all([post(private_.pathname,{token}),post(private_.pathname,{token})])
+      assert.deepEqual(both.map(r=>r.status).sort(),[200,401],'One link opens one session')
+      const signedIn=both.find(r=>r.status===200),cookie=signedIn.headers.getSetCookie().map(v=>v.split(';',1)[0]).join('; '),answer=await signedIn.json()
+      assert.deepEqual([answer.member.id,answer.member.role,answer.open],[person.id,'responder','/alerts/'+run.alert])
+      assert.equal((await w.request(w.origin+'/api/sources',{headers:{Origin:w.origin,Cookie:cookie}})).status,403)
+      const revision=async()=>(await json('/api/state')).revision
+      const declared=await post('/api/command',{type:'declare',service:service.id,title:'Checkout failure',severity:'critical',summary:'Declared from the page',alerts:[run.alert],workspaceRevision:await revision()},cookie)
+      assert.equal(declared.status,200,await declared.clone().text())
+      const incident=(await json('/api/state')).incidents.find(row=>row.alerts.includes(run.alert))
+      const acknowledged=await post('/api/command',{type:'transition',incident:incident.id,revision:incident.revision,state:'acknowledged',summary:'I have it'},cookie)
+      assert.equal(acknowledged.status,200,await acknowledged.clone().text())
+      assert.equal((await json('/api/state')).incidents.find(row=>row.id===incident.id).commander,person.id)
+    }
+    // Only the agent that opened a source can change it. What the source opened stays open.
+    assert.equal((await w.adopt()).status,200)
+    const digest=key=>({sha256:createHash('sha256').update(key).digest('hex')}),oldKey=source.key,stranger={act:{sub:'another-agent',name:'Another agent',specialist:'oncall-responder'}}
+    for(const [name,args] of [['revoke_source',{}],['rotate_source',{credential:digest('stolen '+oldKey)}]]) {
+      const other=await call('oncall.integrations.'+name,{id:source.id,...args},stranger)
+      refused(other,'native_authority_required');assert.match(reason(other),/Another agent, .*opened source/)
+    }
+    await json('/api/sources',{id:'typed-in-settings',key:randomBytes(32).toString('hex'),scopes:[service.id]})
+    const human=await call('oncall.integrations.revoke_source',{id:'typed-in-settings'})
+    refused(human,'native_authority_required');assert.match(reason(human),/A person holds source/)
+    source.key=randomBytes(32).toString('hex')
+    saved(await call('oncall.integrations.rotate_source',{id:source.id,credential:digest(source.key)}))
+    const stale=await w.request(opened.endpoint,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+oldKey},body:'{}'});assert.equal(stale.status,401);await stale.body?.cancel()
+    await send({eventId:'after-rotation',intent:'trigger'},201)
+    const before=await alerts()
+    assert.deepEqual(saved(await call('oncall.integrations.revoke_source',{id:source.id})).openAlerts,before.map(row=>row.id))
+    assert.deepEqual((await alerts()).map(row=>[row.id,row.state]),before.map(row=>[row.id,row.state]))
     await send({eventId:'after-revoke',intent:'trigger'},401)
     refused(await call('oncall.integrations.create_source',{...open,credential:{sha256:createHash('sha256').update('another '+source.key).digest('hex')}}),'revision_conflict')
     // The agent reads who was paged from the alert itself, before any incident exists.
@@ -221,8 +265,18 @@ async function scenario(mode) {
     assert.deepEqual(evidenceNow.pages.map(p=>[p.member,p.step,p.channel,p.handoff]).sort((a,b)=>a[1]-b[1]),[[owner.id,1,'email','accepted'],[person.id,2,'email','accepted']])
     assert.equal(evidenceNow.delivery.confirmed,0,'An accepted handoff is not a delivery')
     if(mode==='owner') {
+      // The page's sign-in link, as if never opened: it works while pages are on, and not once Business stops or the person turns them off.
+      const unopened=async()=>{
+        await w.db.prepare("DELETE FROM oc_login_budget WHERE key LIKE 'page-link:%'").run()
+        const r=await w.request(w.origin+'/api/paging/sign-in',{method:'POST',headers:{Origin:w.origin,'Content-Type':'application/json'},body:JSON.stringify({token:pagePass})});await r.body?.cancel();return r.status
+      }
+      assert.equal(await unopened(),200)
+      const [business]=await rows('SELECT stopped FROM bs_settings');assert.equal(business.stopped,0)
+      await w.db.prepare('UPDATE bs_settings SET stopped=1').run();assert.equal(await unopened(),401)
+      await w.db.prepare('UPDATE bs_settings SET stopped=0').run();assert.equal(await unopened(),200)
       const stopped=await w.request(w.origin+link.pathname,{method:'POST',headers:{Origin:w.origin,'Content-Type':'application/json'},body:JSON.stringify({token:link.hash.slice(1),choice:'off'})})
       assert.equal(stopped.status,200);await stopped.body?.cancel()
+      assert.equal(await unopened(),401)
       const {revision}=await json('/api/members/'+person.id+'/notification-rules'),sentBefore=link.href
       const refusal=await call('oncall.policies.request_email_choice',{member:person.id,rule:'page-1',revision})
       refused(refusal,'email_choice_unavailable')

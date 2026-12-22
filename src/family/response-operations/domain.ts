@@ -39,6 +39,7 @@ import { validateTriageRecords, type TriageRecord } from "./triage.ts";
 import type { AlertUrgencyEntry, Urgency, UrgencyDecision, UrgencyRule } from '../../urgency/types.ts';
 import { admitAlertUrgency, declarationUrgency, serviceUrgency } from '../../urgency/model.ts';
 import { validateUrgencyArchive } from '../../urgency/archive.ts';
+import { admitUnderQuiet, validateQuiet } from '../../quiet/model.ts';
 export type Role = "admin" | "responder" | "viewer" | "stakeholder";
 export type AgentAttribution = {agent:{id:string;name:string};for:{id:string;name:string};label:string;sponsor:string;client?:string;clientRevision?:number;approvers?:{id:string;name:string}[]};
 export type Member = { id: string; name: string; role: Role; active: boolean; erased?:true; machine?: true; agent?:AgentAttribution };
@@ -110,6 +111,7 @@ export type Event = Signal & {
 };
 export type Alert = {
   onCall?: import("./on-call-notifications/model").OnCallRun;
+  quiet?: import("../../quiet/model.ts").Quiet[];
   originalSeverity?: Signal['severity'];
   originalPriority?: Signal['priority'] | null;
   revision?:number;
@@ -432,6 +434,7 @@ export function admit(state: State, input: any, at = new Date().toISOString(), e
     const priorEvent=state.events.find(e=>e.id===alert.events.at(-1));
     const wasWindowed=priorEvent?.routingSnapshot.policies.some(p=>p.id===priorEvent.decision.policy&&(p.suppressionWindow||p.correlation));
     if(signal.intent==='trigger'&&(wasWindowed||event.decision.correlation||state.policies.find(p=>p.id===event.decision.policy)?.suppressionWindow)){alert.suppressed=event.decision.action==='suppress';alert.owner=event.decision.owner;}
+    admitUnderQuiet(state, alert, event);
     admitAlertUrgency(state, alert, event, created);
     if(event.intent==='trigger'&&event.decision.transformation?.priority)alert.priority=event.decision.transformation.priority;
     else if(created&&signal.priority)alert.priority=signal.priority;
@@ -1008,7 +1011,7 @@ export function validateArchive(value: any): State {
       "events",
       "owner",
       "suppressed",
-    ], ["urgency", "urgencyRevision", "urgencyHistory", "priority", "obligation", "revision", "coordination", "originalSeverity", "originalPriority", "onCall"]);
+    ], ["urgency", "urgencyRevision", "urgencyHistory", "priority", "obligation", "revision", "coordination", "originalSeverity", "originalPriority", "onCall", "quiet"]);
     if (
       !(a.service===null ? a.environment==='' && a.events.length===0 && value.intakeReceipts?.some((r:any)=>r.alert===a.id&&r.incomplete&&r.service===null&&r.source===a.source.slice(7)&&r.key===a.key&&r.generation===a.generation) : value.services.some(
         (s: any) => s.id === a.service && s.environment === a.environment,
@@ -1021,6 +1024,7 @@ export function validateArchive(value: any): State {
     if(firstClassification?.decision.transformation||a.originalSeverity!==undefined||a.originalPriority!==undefined){const first=firstClassification;if(!first?.decision.transformation||a.originalSeverity!==first.severity||a.originalPriority!==(first.priority??null))fail('Invalid original alert classification');}
     validateAlertCoordination(value,a);
     validateAlertObligation(value,a);
+    validateQuiet(value,a);
     validateOnCall(value,a);
     text(a.generation, "generation", 100);
     bool(a.suppressed);

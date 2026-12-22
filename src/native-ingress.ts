@@ -7,6 +7,7 @@ import { nativeName } from './integrations/native-name';
 import { beginRate, saveRate } from './intake-rate/admission';
 import { nativeIncompleteSource, parseNativeRequest, retainNativeIncomplete } from './native-incomplete';
 import { readNativeRequest } from './native-request';
+import { refuseOldRecovery } from './native-recovery';
 import { refuseKeyEcho, type NativeSource } from './native-sources';
 import { finishResponseAdmission } from './response-policy/model';
 import { nativeRoutedIngress } from './routing/native';
@@ -51,6 +52,7 @@ export function installNativeIngress(api: ReturnType<typeof createApi>, deps: Pi
     signal.source = sourceId;
     if (!scopes.includes(signal.service))
       fail('"service" must be an internal service ID authorized for this source', 403);
+    refuseOldRecovery(state, signal, signal);
     const revision = state.revision;
     const alertCount = state.alerts.length;
     const result = admit(state, signal);

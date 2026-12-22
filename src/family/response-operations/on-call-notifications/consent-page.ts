@@ -1,10 +1,10 @@
 // Keep the mailbox capability out of HTTP paths, referrers and page content.
 // Opening a link (including by a mail scanner) cannot change a rule.
-export function consentPage() {
+export function privatePage(title: string, article: string, script: string) {
   const nonce = crypto.randomUUID()
   return new Response(`<!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>High-urgency email · Oncall</title>
+<title>${title}</title>
 <style nonce="${nonce}">
 *{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#172033;font:17px/1.55 system-ui,sans-serif}
 main{max-width:36rem;margin:10vh auto;padding:0 20px}header{font-weight:700;margin-bottom:24px}
@@ -14,12 +14,21 @@ div{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}button{cursor:pointer;p
 button+button{background:white;color:#243348}button:focus-visible{outline:3px solid #2563eb;outline-offset:3px}
 button:disabled{opacity:.6}p:empty,[hidden]{display:none}
 </style></head><body><main><header>Oncall</header><article>
+${article.trim()}
+</article></main><script nonce="${nonce}">
+${script.trim()}
+</script></body></html>`, {headers:{
+    'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'no-referrer','Cache-Control':'no-store',
+    'Content-Security-Policy':`default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'`,
+  }})
+}
+
+export const consentPage = () => privatePage('High-urgency email · Oncall', `
 <h1>High-urgency email</h1>
 <p>Get an email immediately when you’re paged for a high-urgency alert. Unanswered alerts may repeat. Each email includes the alert title, service and a link.</p>
 <p>This choice applies only to the address that received this link. Keep the link to stop these pages later.</p>
 <div hidden><button value="on">Turn on email pages</button><button value="off">Stop email pages</button></div>
-<p role="status"></p><noscript>Enable JavaScript to save your choice.</noscript>
-</article></main><script nonce="${nonce}">
+<p role="status"></p><noscript>Enable JavaScript to save your choice.</noscript>`, `
 const token=location.hash.slice(1), actions=document.querySelector('article div'), statusLine=document.querySelector('[role=status]')
 history.replaceState(null,'',location.pathname)
 if(!token) statusLine.textContent='Open the private link from your email.'
@@ -37,8 +46,4 @@ for(const button of actions.children) button.onclick=async()=>{
   }catch{statusLine.textContent='Choice not saved. Check the original link or ask for a new one.'}
   finally{for(const item of actions.children)item.disabled=false}
 }
-</script></body></html>`, {headers:{
-    'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'no-referrer','Cache-Control':'no-store',
-    'Content-Security-Policy':`default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'`,
-  }})
-}
+`)

@@ -94,6 +94,18 @@
       ]
     },
     {
+      "name": "oncall.alerts.end_quiet",
+      "scope": "incidents:write",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "OC-057",
+        "OC-060"
+      ]
+    },
+    {
       "name": "oncall.alerts.list",
       "scope": "incidents:read",
       "readOnly": true,
@@ -105,6 +117,18 @@
         "OC-001",
         "OC-002",
         "OC-059"
+      ]
+    },
+    {
+      "name": "oncall.alerts.quieten",
+      "scope": "incidents:write",
+      "readOnly": false,
+      "classes": [
+        "live"
+      ],
+      "clauses": [
+        "OC-057",
+        "OC-060"
       ]
     },
     {
@@ -632,6 +656,49 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "name": "oncall.integrations.revoke_source",
+      "scope": "endpoints:write",
+      "readOnly": false,
+      "classes": [
+        "access"
+      ],
+      "clauses": [
+        "OC-042"
+      ],
+      "widens": false,
+      "narrowing": {
+        "effect": "revoke",
+        "target": "id"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "oncall.integrations.rotate_source",
+      "scope": "endpoints:write",
+      "readOnly": false,
+      "classes": [
+        "access"
+      ],
+      "clauses": [
+        "OC-042"
+      ],
+      "sponsorEscalation": false
     },
     {
       "name": "oncall.notes.add",
@@ -1215,6 +1282,20 @@
           }
         },
         "pointer": "/effectiveGrants"
+      }
+    },
+    {
+      "tool": "oncall.integrations.revoke_source",
+      "step": "source-revoke",
+      "witness": {
+        "tool": "oncall.integrations.read",
+        "args": {
+          "id": {
+            "$fixture": "person",
+            "pointer": "/source"
+          }
+        },
+        "pointer": "/data/effectiveGrants"
       }
     }
   ],
@@ -4529,6 +4610,64 @@
       }
     },
     {
+      "id": "source-rotate",
+      "tool": "oncall.integrations.rotate_source",
+      "args": {
+        "id": {
+          "$fixture": "person",
+          "pointer": "/source"
+        },
+        "credential": {
+          "sha256": {
+            "$fixture": "rotatedDigest",
+            "pointer": ""
+          }
+        }
+      },
+      "expect": [
+        {
+          "class": "access",
+          "facts": {
+            "measure": 1,
+            "direction": "widens"
+          }
+        }
+      ],
+      "target": {
+        "kind": "intake",
+        "id": {
+          "$fixture": "person",
+          "pointer": "/source"
+        }
+      }
+    },
+    {
+      "id": "source-revoke",
+      "tool": "oncall.integrations.revoke_source",
+      "args": {
+        "id": {
+          "$fixture": "person",
+          "pointer": "/source"
+        }
+      },
+      "expect": [
+        {
+          "class": "access",
+          "facts": {
+            "measure": 1,
+            "direction": "narrows"
+          }
+        }
+      ],
+      "target": {
+        "kind": "intake",
+        "id": {
+          "$fixture": "person",
+          "pointer": "/source"
+        }
+      }
+    },
+    {
       "id": "rota-schedule",
       "tool": "oncall.schedules.create",
       "args": {
@@ -4798,6 +4937,57 @@
       "eventWitness": {
         "type": "incidents.split",
         "resourceScope": "incidents:read"
+      }
+    },
+    {
+      "id": "alert-quieten",
+      "tool": "oncall.alerts.quieten",
+      "args": {
+        "alert": {
+          "$fixture": "quiet",
+          "pointer": "/alert"
+        },
+        "mode": "hold",
+        "until": {
+          "$fixture": "quiet",
+          "pointer": "/until"
+        },
+        "reason": "Synthetic flapping check"
+      },
+      "expect": [
+        {
+          "class": "live"
+        }
+      ],
+      "target": {
+        "kind": "alert",
+        "id": {
+          "$fixture": "quiet",
+          "pointer": "/alert"
+        }
+      }
+    },
+    {
+      "id": "alert-end-quiet",
+      "tool": "oncall.alerts.end_quiet",
+      "args": {
+        "alert": {
+          "$fixture": "quiet",
+          "pointer": "/alert"
+        },
+        "reason": "Synthetic check repaired"
+      },
+      "expect": [
+        {
+          "class": "standard"
+        }
+      ],
+      "target": {
+        "kind": "alert",
+        "id": {
+          "$fixture": "quiet",
+          "pointer": "/alert"
+        }
       }
     }
   ],

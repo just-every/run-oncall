@@ -1,6 +1,7 @@
 import type { Alert, Entry, State } from '../family/response-operations/domain.ts';
 import type { ResponseReport } from './report.ts';
 import { acknowledgedBy } from './report.ts';
+import { problemQuiets, quietEnd, quietView } from '../quiet/model.ts';
 import { isPageAlert } from '../manual-pages/page-alert.ts';
 
 export type LoggedPage = { alert: string; member: string | null; step: number; channel: 'email' | 'sms'; attempts: number; handoff: string; at: number };
@@ -27,6 +28,8 @@ function answer(state: State, alert: Alert, start: number, name: (id: string | n
   return later ? reply(later, later.at) : null;
 }
 
+const seenTitle = (alert: Alert, events: Map<string, State['events'][number]>) => alert.events.map(id => events.get(id)).findLast(event => event?.intent === 'trigger')?.title ?? alert.key;
+
 /** Who was paged for each alert, when, and who answered. Pages come from the sender's log, never from a schedule. */
 export function pageReport(state: State, { cohort, generatedAt, revision }: ResponseReport, log: LoggedPage[]) {
   const from = Date.parse(cohort.from), to = Date.parse(cohort.to);
@@ -50,6 +53,7 @@ export function pageReport(state: State, { cohort, generatedAt, revision }: Resp
     const closed = alert.coordination?.state === 'closed' || incidents.some(row => row.state === 'resolved');
     return [{
       alert: alert.id, service: alert.service, source: alert.source, key: alert.key, title: first.title, urgency: alert.urgency ?? null,
+      quiet: problemQuiets(state, alert).find(quiet => Date.parse(quiet.at) <= start && start < Date.parse(quietEnd(quiet)))?.id ?? null,
       startedAt: first.acceptedAt, recoveredAt, incident: incidents.find(row => !row.mergedInto)?.id ?? null,
       outcome: answered ? 'answered' : recoveredAt ? 'recovered-unanswered' : closed ? 'closed-unanswered' : 'unanswered',
       answered,
@@ -74,17 +78,23 @@ export function pageReport(state: State, { cohort, generatedAt, revision }: Resp
     source: rows[0].source, service: rows[0].service, key: rows[0].key, title: rows.at(-1)!.title, alerts: rows.length,
     pages: accepted.filter(page => rows.includes(page.alert)).length, unanswered: rows.filter(row => !row.answered).length,
   })).sort((a, b) => b.pages - a.pages || b.alerts - a.alerts || a.key.localeCompare(b.key));
+  const now = Date.parse(generatedAt);
+  const quieted = state.alerts.filter(alert => cohort.service === null || alert.service === cohort.service).flatMap(alert => (alert.quiet ?? [])
+    .filter(quiet => Date.parse(quiet.at) < to && Date.parse(quietEnd(quiet)) > from)
+    .map(quiet => ({ alert: alert.id, service: alert.service, source: alert.source, key: alert.key, title: seenTitle(alert, events), ...quietView(state, alert, quiet, now) })))
+    .sort((a, b) => a.setAt.localeCompare(b.setAt));
   const outcomes: Record<string, number> = {};
   for (const page of log) outcomes[page.handoff] = (outcomes[page.handoff] ?? 0) + 1;
   return {
     revision, generatedAt, cohort: { from: cohort.from, to: cohort.to, service: cohort.service },
     totals: { alerts: alerts.length, answered: alerts.filter(row => row.answered).length, pages: accepted.length, handoff: outcomes },
-    people, repeats: repeats.slice(0, 20), alerts: alerts.slice(0, 200), omittedAlerts: Math.max(0, alerts.length - 200),
+    people, quieted, repeats: repeats.slice(0, 20), alerts: alerts.slice(0, 200), omittedAlerts: Math.max(0, alerts.length - 200),
     basis: [
       'Alerts that opened in [from,to), or were paged in it, oldest first. A row whose source is page:incident is a page somebody asked for about that incident; it starts when they asked and is never a repeat. Every total covers all of them, including omitted ones. Times are UTC; use the rota’s time zone to tell night from day.',
       'A page is one email or text handed to the sender in the range. Accepted means the sender took it, not that it arrived or woke anyone. Totals per person and per repeated alert count accepted pages.',
       'Answered runs from the first trigger to the first acknowledgment of the alert or its incident. It names the person who took it. When an agent recorded it, the time is when the agent recorded it.',
       'Recovered-unanswered means the source reported recovery before anyone acknowledged. Many of those on one repeated alert suggest noise; Oncall does not decide that.',
+      'Quieted lists each alert whose pages were held or lowered in the range: who asked, for whom, until when and why. counted is what still arrived meanwhile. A row in alerts whose quiet is set opened during that time, so no page can be expected.',
     ],
   };
 }

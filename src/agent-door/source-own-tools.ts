@@ -1,0 +1,85 @@
+import type {Bindings} from '../auth.server'
+import type {State} from '../family/response-operations/domain'
+import {ToolRefusal,type ToolContext,type ToolDefinition} from '../modules/agent-door/index'
+import {nativeAccess,nativeActor,nativeAudit,nativeCall,persistNative} from './native'
+import {policyExecutionAccess} from './policy-access'
+import {input} from './read-tools'
+import {credential,id,unusedKey} from './source-create-tool'
+
+const scope='endpoints:write'
+type Args=Record<string,unknown>
+type Row={id:string;digest:string;scopes:string;custody:number}
+const refused=(reason:string)=>new ToolRefusal('native_authority_required',reason,{reason})
+
+/** Who opened a native source. A person who saves its key in Settings takes it over, and that key's custody is theirs. */
+export function sourceOpener(state:State,row:{id:string;custody:number}) {
+  const opened=row.custody?undefined:state.audit.findLast(entry=>entry.kind==='native-source'&&entry.text.startsWith('Opened Events API source '+row.id+' for '))
+  return opened?{agent:opened.actor,name:opened.metadata?.agent?.agent.name??opened.actor}:null
+}
+
+async function own(env:Bindings,ctx:ToolContext,args:Args,run=false) {
+  const access=run?await policyExecutionAccess(env,ctx,scope):await nativeAccess(env,ctx,scope,undefined,true)
+  const source=String(args.id)
+  const row=await env.DB.prepare('SELECT id,digest,scopes,key_custody IS NOT NULL AS custody FROM sources WHERE id=?').bind(source).first<Row>()
+  if(!row)throw new ToolRefusal('not_found')
+  const opener=sourceOpener(access.state,row)
+  if(!opener)throw refused('A person holds source '+source+'. An administrator rotates or revokes it in Settings → Integrations.')
+  if(opener.agent!==nativeActor(access,ctx).id)throw refused('Another agent, '+opener.name+', opened source '+source+'. That agent or an administrator can change it.')
+  access.guard.sql+=' AND EXISTS(SELECT 1 FROM sources WHERE id=? AND digest=? AND key_custody IS NULL)'
+  access.guard.values.push(source,row.digest)
+  const openAlerts=access.state.alerts.filter(alert=>alert.source===source&&alert.state==='active').map(alert=>alert.id)
+  return {access,source,row,openAlerts,services:JSON.parse(row.scopes) as string[]}
+}
+function record(env:Bindings,ctx:ToolContext,held:Awaited<ReturnType<typeof own>>,kind:string,text:string) {
+  const actor=nativeActor(held.access,ctx)
+  held.access.state.audit.push({id:crypto.randomUUID(),at:new Date(ctx.now()).toISOString(),actor:actor.id,kind,text,metadata:{agent:actor.agent}})
+  nativeAudit(env,ctx,kind,held.source)
+}
+
+/** An agent can close or re-key the sender it opened. Everyone else's sender stays theirs. */
+export function sourceOwnTools(env:Bindings):ToolDefinition[] {
+  const target=(args:Args)=>({kind:'intake',id:String(args.id)})
+  const common={scope,readOnly:false,clauses:['OC-042'],untrusted:true,outputSchema:{type:'object'},target}
+  return [{...common,
+    name:'oncall.integrations.revoke_source',title:'Close a source you opened',classes:['access'],
+    description:'Shut an Events API source that you opened with oncall.integrations.create_source. Use it when the sender is retired or its key may have leaked. The key stops working at once and the ID cannot be reused by an agent. Alerts and incidents it opened stay open and keep paging; the answer lists the open alerts, which no event can recover any more. A source another agent or a person opened is refused with the reason. To keep the sender and change only its key, use oncall.integrations.rotate_source.',
+    widens:false,narrowing:{effect:'revoke',target:'id'},inputSchema:input({id},['id']),
+    authority:(args,ctx)=>nativeCall(async()=>{await nativeAccess(env,ctx,scope,undefined,true);return {subject:'native:'+String(args.id),widens:false}}),
+    classify:(args,ctx,completed)=>nativeCall(async()=>{
+      if(completed){await nativeAccess(env,ctx,scope,undefined,true);return [...completed]}
+      await own(env,ctx,args);return [{class:'access',facts:{measure:1,direction:'narrows'}}]
+    }),
+    summary:(args,ctx)=>nativeCall(async()=>{
+      const {source,services,openAlerts}=await own(env,ctx,args)
+      return {target:{id:source},items:['Stop accepting events from '+source+' for '+services.join(', '),openAlerts.length+' open alerts stay open']}
+    }),
+    run:(args,ctx)=>nativeCall(async()=>{
+      const held=await own(env,ctx,args,true)
+      record(env,ctx,held,'native-source-revoked','Revoked Events API source '+held.source+'. Its alerts and incidents stay as they are.')
+      await persistNative(env,held.access,token=>[env.DB.prepare('DELETE FROM sources WHERE id=? AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?)').bind(held.source,token)])
+      return {result:{id:held.source,active:false,openAlerts:held.openAlerts}}
+    }),
+  },{...common,
+    name:'oncall.integrations.rotate_source',title:'Change the key of a source you opened',classes:['access'],
+    description:'Replace the key of an Events API source that you opened with oncall.integrations.create_source. Use it on a schedule or when the key may have leaked. Generate a new random key of at least 32 characters, keep it where the sender runs and pass only its lowercase SHA-256 digest. The old key stops working at once, so update the sender straight away. The service, the endpoint, open alerts and incidents do not change. A source another agent or a person opened is refused with the reason.',
+    inputSchema:input({id,credential},['id','credential']),
+    authority:(args,ctx)=>nativeCall(async()=>{await nativeAccess(env,ctx,scope,undefined,true);return {subject:'native:'+String(args.id),widens:true}}),
+    classify:(args,ctx,completed)=>nativeCall(async()=>{
+      if(completed)return [...completed]
+      await own(env,ctx,args);await unusedKey(env,(args.credential as {sha256:string}).sha256)
+      return [{class:'access',facts:{measure:1,direction:'widens'}}]
+    }),
+    summary:(args,ctx)=>nativeCall(async()=>{
+      const {source,services}=await own(env,ctx,args)
+      return {target:{id:source},items:['Accept events from '+source+' for '+services.join(', ')+' only with a new key','The old key stops working at once']}
+    }),
+    run:(args,ctx)=>nativeCall(async()=>{
+      const held=await own(env,ctx,args,true),digest=(args.credential as {sha256:string}).sha256,unused=await unusedKey(env,digest)
+      held.access.guard.sql+=' AND '+unused
+      held.access.guard.values.push(digest,digest,digest)
+      record(env,ctx,held,'native-source-rotated','Changed the key of Events API source '+held.source+'. The new key is held as a digest only.')
+      await persistNative(env,held.access,token=>[env.DB.prepare('UPDATE sources SET digest=? WHERE id=? AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?)').bind(digest,held.source,token)])
+      return {result:{id:held.source,services:held.services,endpoint:new URL('/api/ingress/'+held.source,env.AUTH_ORIGIN).href,effect:'The old key no longer admits events.'}}
+    }),
+  }]
+}

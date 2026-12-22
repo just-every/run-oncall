@@ -10,11 +10,13 @@ import { nativeAccess, type NativeAccess } from './native'
 import { scopedState } from './resources'
 import { incidentWithinServices } from '../incident-workflows/scope'
 
+const refused = (reason: string) => new ToolRefusal('invalid_arguments', reason, { reason })
+
 /** Existing REST counts and native report views share the same analytics grant. */
 export async function readAnalytics(env: Bindings, args: Record<string, unknown>, ctx: ToolContext) {
   const access = await nativeAccess(env, ctx, 'analytics:read', args.service)
   if (args.view === undefined) {
-    if (Object.keys(args).length) throw new ToolRefusal('invalid_arguments')
+    if (Object.keys(args).length) throw refused('"view" is missing: add response or pages to use from, to, service or at, or send no arguments for the counts')
     // Keep the OC-053 REST response and its class unchanged.
     return access.state.services.filter(row => access.services.includes(row.id)).map(service => {
       const rows = access.state.incidents.filter(row => row.service === service.id && incidentWithinServices(access.state, row, access.services))
@@ -23,7 +25,7 @@ export async function readAnalytics(env: Bindings, args: Record<string, unknown>
     })
   }
   if (args.view === 'readiness') {
-    if (Object.keys(args).some(key => key !== 'view')) throw new ToolRefusal('invalid_arguments')
+    if (Object.keys(args).some(key => key !== 'view')) throw refused('The readiness view takes no other argument')
     // Signals and matrix observations are workspace-wide. Refuse before assembly
     // without disclosing a service, a count or whether any observation exists.
     if (!access.state.services.every(row => access.services.includes(row.id))) throw new ToolRefusal('not_found')
@@ -35,9 +37,9 @@ export async function readAnalytics(env: Bindings, args: Record<string, unknown>
     return report
   }
   if (args.view === 'pages') return readPages(env, args, ctx, access)
-  if (args.view !== 'response') throw new ToolRefusal('invalid_arguments')
+  if (args.view !== 'response') throw refused('"view" must be response, pages or readiness')
   if (args.at !== undefined && (typeof args.at !== 'string' || !Number.isFinite(Date.parse(args.at)) || Date.parse(args.at) > Date.now()))
-    throw new ToolRefusal('invalid_arguments')
+    throw refused('"at" must be an ISO 8601 time that is not in the future')
   // Use one native paging snapshot, then scope before any report or coverage
   // generator can join incidents, alerts, schedules or responder hours.
   const snapshot = await pagingSnapshot(env.DB)
@@ -57,7 +59,7 @@ export async function readAnalytics(env: Bindings, args: Record<string, unknown>
 
 /** One period's page log for the granted services, with the sponsor, policy and revision checked beside the rows. */
 async function readPages(env: Bindings, args: Record<string, unknown>, ctx: ToolContext, access: NativeAccess) {
-  if (args.at !== undefined) throw new ToolRefusal('invalid_arguments', 'The pages view takes from, to and service')
+  if (args.at !== undefined) throw refused('The pages view takes from, to and service')
   const state = scopedState(access)
   const input = Object.fromEntries(['from', 'to', 'service'].filter(key => args[key] !== undefined).map(key => [key, args[key]]))
   const report = responseReport(state, input), { from, to, service } = report.cohort

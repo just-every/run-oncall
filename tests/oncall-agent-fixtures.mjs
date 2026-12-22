@@ -86,6 +86,9 @@ export default async function prepare({ phase, request, origin, cookie }) {
   values.person = { id: 'person-' + phaseId, name: 'Responder ' + phaseId, email: phaseId + '-responder@example.invalid', service: 'people-' + phaseId, source: 'tracker-' + phaseId };
   values.receiverDigest=createHash('sha256').update(randomBytes(32)).digest('hex');
   values.sourceDigest=createHash('sha256').update(randomBytes(32)).digest('hex');
+  values.rotatedDigest=createHash('sha256').update(randomBytes(32)).digest('hex');
+  // The recovered alert that keeps coming back is the one an agent quietens for an hour.
+  values.quiet={alert:state.alerts.find(row=>row.source===source).id,until:new Date(Date.now()+3_600_000).toISOString()};
   const bytes = Buffer.from(JSON.stringify({
     users: [{ users: [user], offset: 0, limit: 1, more: false, total: 1 }],
     services: {services:[{type:'service',id:serviceId,integrations:[{id:values.receiverId,type:'vendor_inbound_integration'}],name:'Desk '+phaseId,escalation_policy:{type:'escalation_policy_reference',id:policyId}}]},

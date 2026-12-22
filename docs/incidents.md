@@ -45,12 +45,14 @@ Send `POST /api/ingress/SOURCE` with a JSON object, at most 65,536 bytes (64 KiB
 | `service` | Omit this field for a source linked to one service, as in the sample below. To select a service for a credential scoped to several services, provide its authorized internal ID (up to 100 characters). |
 | `environment` | Exact environment recorded on that service, such as `production`; nonblank string, max 100 characters. |
 | `key` | Deduplication key for the alert, scoped to source/service/environment; nonblank string, max 200 characters. The field is exactly `key`. |
-| `generation` | Lifecycle identity, shared by a trigger and its recovery; nonblank string, max 100 characters. Use a new generation when the alert fires again after recovery; a trigger that repeats a recovered generation is stored, reopens nothing and pages nobody. |
+| `generation` | Lifecycle identity, shared by a trigger and its recovery; nonblank string, max 100 characters. Use a new generation when the alert fires again after recovery; a trigger that repeats a recovered generation is stored, reopens nothing and pages nobody. A recovery with an old generation is refused with `409` while a newer one is open. |
 | `intent` | Exactly `trigger` or `recover`. |
 | `severity` | Exactly `critical`, `warning` or `info`, including on recovery events. |
 | `title` | Nonblank string, max 300 characters, including on recovery events. |
 | `observedAt` | Valid timestamp; use ISO 8601 UTC, for example `2026-10-15T07:00:00.000Z`. Stored in canonical UTC form. |
-| `evidence` | Optional HTTP(S) URL, max 2,000 characters; omit it or use `""` when there is no link. |
+| `evidence` | Optional HTTP(S) URL, max 2,000 characters; omit it or use `""` when there is no link. It must be absolute. On a trigger a wrong link is dropped and the alert is kept; on a recovery it is refused. |
+
+A recovery that Oncall can read but that has a wrong field gets `400`. The answer names the field and its right form, nothing changes and nobody is paged. Correct it and send it again. A trigger with a wrong field still pages, as an incomplete-intake alert.
 
 Text values are trimmed; their limits apply before trimming. Unknown fields are discarded, so include all context you need in these supported fields.
 

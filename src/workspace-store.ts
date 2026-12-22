@@ -1,3 +1,4 @@
+import { quietDue } from './quiet/model'
 import {revokePages} from './family/response-operations/on-call-notifications/revoke';
 import {stopOnCall} from './family/response-operations/on-call-notifications/model';
 import {stopRecoveredDeadlines} from './incident-deadlines/model';
@@ -81,8 +82,14 @@ export function workspaceRows(db:D1Database,state:State,token:string,replacement
     return writes
   })
   mutationCounts.set(state,counts)
-  return [...statements,...revokePages(db,state,token,replacement),restoreErasureFences(db,state,token),...nativePrefixWrites(db,state.intakeReceipts??[],token,previous&&new Set(previous.get('intakeReceipts')?.keys())),
+  return [...statements,...revokePages(db,state,token,replacement),...replacement?[]:quietDueRows(db,state,token),restoreErasureFences(db,state,token),...nativePrefixWrites(db,state.intakeReceipts??[],token,previous&&new Set(previous.get('intakeReceipts')?.keys())),
     ...automationOrigins(db,state,token,previous&&new Set(previous.get('apiOutbox')?.keys()))]
+}
+// A held alert has no running escalation, so the due index also wakes the sweep when its quiet time ends.
+function quietDueRows(db:D1Database,state:State,token:string) {
+  const due=quietDue(state,Date.now())
+  return due.length?[db.prepare(`INSERT INTO oc_on_call_due(alert,due_at) SELECT json_extract(value,'$.alert'),julianday(json_extract(value,'$.at')) FROM json_each(?)
+    WHERE EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?) ON CONFLICT(alert) DO UPDATE SET due_at=min(due_at,excluded.due_at)`).bind(JSON.stringify(due),token)]:[]
 }
 export function workspaceWrite(db:D1Database,state:State,revision:number,authority:{sql:string;values:(string|number|null)[]},token=crypto.randomUUID()) {
   stopOnCall(state,Date.now())

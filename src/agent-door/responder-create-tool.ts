@@ -25,11 +25,11 @@ async function plan(env:Bindings,ctx:ToolContext,args:Args,run=false) {
   return {access,name,email}
 }
 
-/** A person to be paged: a responder with no password and no sign-in, one email destination, and the sponsor's record that the person agreed. */
+/** A person to be paged: a responder with no password, one email destination, and the sponsor's record that the person agreed. */
 export function responderCreateTool(env:Bindings):ToolDefinition {
   return {
     name:'oncall.responders.create',title:'Add a person to be paged',
-    description:'Create a Responder who cannot sign in (no password is created or accepted) with one email address and one immediate high-urgency page rule. Requires the sponsor’s record that this person agreed to be paged, with where they said so. Responder only; never an administrator. Text and phone channels, and anyone who has not agreed, stay with the owner. Business email stays off until the person opts in through their own mailbox.',
+    description:'Create a Responder with no password (none is created or accepted) with one email address and one immediate high-urgency page rule. Requires the sponsor’s record that this person agreed to be paged, with where they said so. Responder only; never an administrator. Text and phone channels, and anyone who has not agreed, stay with the owner. Business email stays off until the person opts in through their own mailbox. From then on the private link in each page mail signs that person in once, as a Responder, so they can acknowledge.',
     scope:'access:write',readOnly:false,classes:['access','sensitive'],clauses:['OC-003','OC-041','OC-053'],untrusted:true,
     inputSchema:input({id:identity,name:string,email:{type:'string',maxLength:320,pattern:'^[^\\s@]+@[^\\s@]+$'},agreement,revision:{const:0}},['id','name','email','agreement','revision']),
     outputSchema:{type:'object'},revisionType:'integer',revision:async()=>0,
@@ -37,7 +37,7 @@ export function responderCreateTool(env:Bindings):ToolDefinition {
     authority:(args,ctx)=>nativeCall(async()=>{await nativeAccess(env,ctx,'access:write',undefined,true);return {subject:String(args.id),widens:true}}),
     target:(args)=>({kind:'member',id:String(args.id)}),
     summary:(args,ctx)=>nativeCall(async()=>{const {name,email}=await plan(env,ctx,args);return {target:{id:String(args.id),name},role:'responder',items:[
-      'New Responder with no password and no sign-in','Page by email at '+email+', immediately, high urgency',
+      'New Responder with no password. After they opt in, the link in a page mail signs them in as a Responder','Page by email at '+email+', immediately, high urgency',
       'Agreed to be paged, per '+(args.agreement as any).evidence,'Business email requires a separate opt-in by the recipient']}}),
     run:(args,ctx)=>nativeCall(async()=>{
       const {access,name,email}=await plan(env,ctx,args,true),{state}=access,at=new Date(ctx.now()).toISOString()

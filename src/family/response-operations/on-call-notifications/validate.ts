@@ -1,5 +1,6 @@
 import {boundary,totalSteps,validateTiming,type DirectTiming} from './direct.ts';
-import {currentRecord,epochKeys,recordBase} from './epoch.ts';
+import {currentRecord,epochKeys,recordBase,runs} from './epoch.ts';
+import {problemQuiets,quietEnd} from '../../../quiet/model.ts';
 import {assignedText,onCallActor,pageChannel} from './model.ts';
 import {validatePolicy} from '../escalation.ts';
 import {fail,type Alert,type Entry,type Event,type Incident,type State} from '../domain.ts';
@@ -15,24 +16,33 @@ export function validOnCallEntry(state:State,incident:Incident,entry:Entry) {
   if(entry.actor!==onCallActor||entry.kind!=='on-call-assigned'||!entry.id.startsWith('on-call-assigned:'))return false;
   const run = state.alerts.find(a=>a.onCall?.id===entry.id.slice(17))?.onCall;
   if(!run)return false;
-  return [run,...run.raise?.prior?[{...run,...run.raise.prior}]:[]].some(h=>h.incident===incident.id&&(entry.text===assignedText(h,null)||h.assignee!==null&&entry.text===assignedText(h,h.assignee)||entry.text===assignedText(h,null,true)||h.assignee!==null&&entry.text===assignedText(h,h.assignee,true)));
+  return runs(run).flatMap(run=>[run,...run.raise?.prior?[{...run,...run.raise.prior}]:[]]).some(h=>h.incident===incident.id&&(entry.text===assignedText(h,null)||h.assignee!==null&&entry.text===assignedText(h,h.assignee)||entry.text===assignedText(h,null,true)||h.assignee!==null&&entry.text===assignedText(h,h.assignee,true)));
 }
 
 /** A run is one epoch from its first admission, or a high epoch from the raising trigger with the closed earlier epoch kept beside it. */
 export function validateOnCall(state:State,alert:Alert) {
   const run:any = alert.onCall;if(run===undefined)return;
-  const first = state.events.find(e=>e.id===alert.events[0]);
+  const opened = state.events.find(e=>e.id===alert.events[0]);
+  const after = run&&typeof run==='object'&&Object.hasOwn(run,'after') ? run.after : undefined;
+  const quiet = after&&problemQuiets(state,alert).find(q=>q.id===after.quiet);
+  if(after!==undefined) {
+    if(!shape(after,['quiet','edge','prior'])||!quiet||!['start','end'].includes(after.edge)||after.prior!==null&&after.prior?.state==='running')fail('Invalid on-call run after a quiet');
+    if(after.prior!==null)validateOnCall(state,{...alert,onCall:after.prior});
+  }
+  const keys = after===undefined ? runKeys : [...runKeys,'after'];
+  // A run opened by a quiet starts at that moment instead of the alert's first event.
+  const first = opened&&quiet ? {...opened,acceptedAt:after.edge==='start'?quiet.at:quietEnd(quiet)} : opened;
   const raise = run&&typeof run==='object'&&Object.hasOwn(run,'raise') ? run.raise : undefined;
-  if(raise===undefined)return validateEpoch(state,alert,run,runKeys,first,run?.records);
+  if(raise===undefined)return validateEpoch(state,alert,run,keys,first,run?.records);
   const event = state.events.find(e=>e.id===raise?.event);
   if(!shape(raise,['event','prior'])||!event||event.intent!=='trigger'||event.id===first?.id||!alert.events.includes(event.id)||run.urgency!=='high'||!Array.isArray(run.records)||
     raise.prior!==null&&(!shape(raise.prior,epochKeys)||raise.prior.urgency!=='low'||!['stopped','completed'].includes(raise.prior.state)))fail('Invalid on-call urgency raise');
   const current = (r:any) => typeof r?.id==='string'&&currentRecord(run,r);
   const earlier = run.records.filter((r:any)=>!current(r));
-  validateEpoch(state,alert,run,[...runKeys,'raise'],event,run.records.filter(current));
+  validateEpoch(state,alert,run,[...keys,'raise'],event,run.records.filter(current));
   if(raise.prior===null){if(earlier.length)fail('Invalid on-call urgency raise');return;}
   const header = {...run,...raise.prior};delete header.raise;
-  validateEpoch(state,alert,header,runKeys,first,earlier);
+  validateEpoch(state,alert,header,keys,first,earlier);
 }
 
 function validateEpoch(state:State,alert:Alert,run:any,keys:readonly string[],start:Event|undefined,records:any) {

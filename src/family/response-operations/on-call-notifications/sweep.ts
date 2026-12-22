@@ -5,7 +5,8 @@ import {pagingSnapshot} from '../../../paging-store';
 import {workspaceWrite} from '../../../workspace-store';
 import {claimEmailPages, closeInterruptedEmailPages, sendClaimedEmailPage} from './email';
 import {claimTextPages, closeInterruptedTextPages, dueTextRetries, retryTextPages, sendClaimedTextPage} from './text';
-import {advanceOnCall, type DuePage} from './model';
+import {advanceOnCall, startOnCall, type DuePage} from './model';
+import {lapseQuiets, problemQuiets} from '../../../quiet/model';
 import {expirePageBudgets} from './budget';
 
 /** The minute Cron advances saved rules and dispatches pages in due order for each alert. */
@@ -14,10 +15,10 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
   if (mail) await closeInterruptedEmailPages(db, at);
   if (relay) await closeInterruptedTextPages(db, at);
   const [due, retries] = await Promise.all([
-    db.prepare('SELECT 1 FROM oc_on_call_due WHERE due_at<=julianday(?) LIMIT 1').bind(new Date(at).toISOString()).first(),
+    db.prepare('SELECT alert FROM oc_on_call_due WHERE due_at<=julianday(?)').bind(new Date(at).toISOString()).all<{alert: string}>().then(read => read.results.map(row => row.alert)),
     dueTextRetries(db, at),
   ]);
-  if (!due && !retries.length) return;
+  if (!due.length && !retries.length) return;
   await expirePageBudgets(db, at);
 
   const snapshot = await pagingSnapshot(db), state = snapshot.workspace;
@@ -27,8 +28,12 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
   const isolated = async (work: () => Promise<void>) => {
     try {await work();} catch (error) {failures.push(error);}
   };
-  if (due) {
+  if (due.length) {
+    let saved = true;
     const before = JSON.stringify(state.alerts), revision = state.revision;
+    // An alert still open when its quiet time ends pages now, before its due rules are collected.
+    lapseQuiets(state, new Set(due), at);
+    startOnCall(state, snapshot.archive.policies, snapshot.archive.schedules, at, {email: !!mail, text: !!relay});
     const pages = advanceOnCall(state, snapshot.archive.schedules, at);
     if (before !== JSON.stringify(state.alerts)) {
       const token = crypto.randomUUID();
@@ -44,7 +49,8 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
         ...texts.map(claim => ({page: claim.page, statement: claim.statement, send: () => sendClaimedTextPage(db, env, relay!, claim)})),
       ];
       const results = await db.batch([...writes, ...attempts.map(attempt => attempt.statement)]);
-      if (results[0].meta.changes === 1) {
+      saved = results[0].meta.changes === 1;
+      if (saved) {
         const byAlert = new Map<string, typeof attempts>();
         attempts.forEach((attempt, index) => {
           if (results[writes.length + index].meta.changes !== 1) return;
@@ -59,6 +65,11 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
         }));
       }
     }
+    // A quiet that ended with nothing left to page has no run to clear its index row.
+    const idle = state.alerts.filter(alert => due.includes(alert.id) && alert.onCall?.state !== 'running' && problemQuiets(state, alert).length).map(alert => alert.id);
+    if (saved && idle.length) await db.prepare(`DELETE FROM oc_on_call_due WHERE alert IN (SELECT value FROM json_each(?)) AND due_at<=julianday(?)
+      AND NOT EXISTS(SELECT 1 FROM oc_alerts a WHERE a.id=oc_on_call_due.alert AND json_extract(a.data,'$.onCall.state')='running')`)
+      .bind(JSON.stringify(idle), new Date(at).toISOString()).run();
   }
   await retryTextPages(db, env, relay, state, retries, at, isolated);
   if (failures.length) throw new AggregateError(failures, 'On-call page settlement failed');

@@ -240,7 +240,7 @@ Use the Business agent's own bearer at `/mcp`. The Business sponsor must be the 
 2. On the Business mail sender, propose each teammate's address with `team.contact.ask`. The owner allows it and the recipient confirms it.
 3. Call `oncall.policies.request_email_choice` for each person, using the `next` arguments from their creation result. The person opens the link in their own mailbox and turns pages on. No agent can do this for them. `rules[].enabled` in `oncall.policies.read_notifications` turns true when they accept. An agent can ask once every 24 hours and cannot ask again after the person stops pages.
 4. Create the rota with `oncall.schedules.create`. A rota has one time zone, which sets its handover time. Check the UTC windows in its `coverage` for people elsewhere. Keep one live rota per service: without a saved escalation, rotas that name different primaries leave an alert unassigned. Then save the escalation with `oncall.policies.save_rota`.
-5. Generate a 32-byte secret for the sender and call `oncall.integrations.create_source` with its SHA-256 digest. The result contains the endpoint and the event fields. Oncall never receives the secret from the agent. An administrator can revoke the source in **Settings → Integrations**.
+5. Generate a 32-byte secret for the sender and call `oncall.integrations.create_source` with its SHA-256 digest. The result contains the endpoint and the event fields. Oncall never receives the secret from the agent. The same agent can change the key with `oncall.integrations.rotate_source` or close the source with `oncall.integrations.revoke_source`. An administrator can do both in **Settings → Integrations**.
 6. Tell the people on the rota, then send a trigger with a title that starts with `Drill`. This pages them for real. After the next scheduled minute, read `pageEvidence` in `oncall.alerts.list`. Leave it unanswered past the primary wait to check the backup too. Ask each person whether the message arrived, then send the recovery event.
 7. For a real alert, declare an incident that links it. Acknowledge it with the ID of the person who has taken it, then resolve it. Read the count and response times with `oncall.analytics.read`. In the `response` view the acknowledgment time starts at the declaration. In the `pages` view it starts at the alert's first trigger.
 
@@ -258,7 +258,7 @@ Use this when a tracker, log or report shows a problem that no monitor sees. Dec
    key=$(openssl rand -hex 32); printf %s "$key" | sha256sum
    ```
 
-   Creating it pages nobody. An administrator can rotate or revoke it in **Settings → Integrations**.
+   Creating it pages nobody. You can later change its key with `oncall.integrations.rotate_source` or close it with `oncall.integrations.revoke_source`. Both work only on a source you opened; an administrator can change any source in **Settings → Integrations**.
 4. **Send the event** with `Authorization: Bearer <key>` to the returned `endpoint`, using the [event fields](incidents.md#send-an-alert-event):
 
    | Field | Carry this from the other tool |
@@ -269,7 +269,7 @@ Use this when a tracker, log or report shows a problem that no monitor sees. Dec
    | `title` | What broke, for whom and since which release. This is the subject of the page. Leave out customer contact details |
    | `evidence` | An absolute `https://` link. If the tool returns a path such as `/issues/42`, put its own origin in front. The page email includes this link |
 
-   Expect `201`. `202` with `truncation: true` means the event was unreadable and an incomplete-intake alert was raised instead. `evidenceOmitted` means only the link was dropped.
+   Expect `201`. `202` with `truncation: true` means the event was unreadable and an incomplete-intake alert was raised instead. `evidenceOmitted` means only the link was dropped. A recovery is stricter, because no alert depends on it: `400` names the wrong field and `409` means its `generation` is an old one. Neither pages anyone or closes anything, so correct it and send it again.
 5. **Coordinate.** Find the alert with `oncall.alerts.list` and pass its ID in `alerts` to `oncall.incidents.declare`, so the incident, its pages and its review stay together. Without the alert ID a second incident can be opened for the same problem. Check `pageEvidence` with `oncall.incidents.read`: an accepted page is not a delivered or acknowledged one.
 6. **Close.** After the fix is observed, send `recover` with the same `key` and `generation`. Then record recovery with an evidence link, resolve and [accept the review](#coordinate-and-review-an-incident). Put the incident link in the other tool too.
 
@@ -280,6 +280,17 @@ Use `oncall.alerts.list` with the existing `incidents:read` permission. Optional
 Each alert includes its native identity, original severity and priority, current state and urgency, suppression, owner and retained observations. Policy and routing versions describe admission, even after the live rules change. Imported text is untrusted. Service-less unrouted alerts, foreign records, source payloads, truncated prefixes and routing member snapshots are excluded. Incomplete observations expose their flags without their retained bytes. Reads compute standard and, when retained personal or incident evidence is present, sensitive using the same rule as incident reads. Company policy may require approval before returning sensitive content. Reads retain decision audit and any policy-required approval or review; they send no outbound request and create no native coordination or paging effect.
 
 Beside `alerts`, `pageEvidence` has one entry for each listed alert that an escalation covered, matched by `alert`. An alert without an entry had no escalation. Each entry gives the current step, when the backup step starts and when the run ended. The handoff and delivery counts have the same meaning as [on an incident](#check-pages-for-one-incident). `pages` names the member and step for the newest 10. Pages leave on the next scheduled minute, so a running escalation with zero `recordedPages` can still change. The alert resource describes the recorded obligation only and always says `no sender`. Use `pageEvidence` to check for pages.
+
+## Quieten one noisy alert
+
+Use this when one alert keeps paging people who can do nothing about it. Look at `repeats` in the pages view, or at the alert list, to find it.
+
+1. Call `oncall.alerts.quieten` (`incidents:write`, live) with the `alert` ID, a `mode`, an `until` time and a `reason`. `hold` sends no pages. `low` applies the low-urgency notification rules. The longest time is seven days. Your company policy decides whether it runs, waits for a person or is refused.
+2. It covers that alert's source, service, environment and key, including the next times it opens. Every other alert pages as before. A higher severity, urgency or priority than the alert has had ends the quiet time and pages at once.
+3. Events, alerts and incidents are still recorded, and response rules still run. `quiet` in `oncall.alerts.list` and `oncall.triage.list` shows who decided it, for whom, until when, why and what arrived meanwhile. `quieted` in the pages view reports the same for the week.
+4. It ends by itself. If the alert is then open and nobody has answered it, it pages. End it sooner with `oncall.alerts.end_quiet`, or a responder can select **Let it page again** on the alert.
+
+No tool quietens a whole service. An administrator changes a service's rules in Settings. Better still, ask the owner of the check to fix it before the time ends.
 
 ## Check pages for one incident
 
@@ -297,7 +308,7 @@ Each row in `pages` names the paged `member`. For a whole week, or for alerts th
 
 Use `oncall.analytics.read` with `analytics:read`. With no arguments it returns the existing per-service incident, open and unfinished follow-up counts. Set `view` to `response` for the native response report, scheduled load and alert noise. Optional `from`, `to` and `at` timestamps use the native report rules; `at` cannot be later than now. An optional `service` must be in the caller's current grants. Incidents, alerts and schedules are scoped before any totals or responder hours are computed. Service-less unrouted alerts are excluded. Scheduled hours do not establish worked hours or delivered interruptions.
 
-Set `view` to `pages` to report a week to its owner. It takes optional `from`, `to` and `service`, and covers every alert that opened or paged someone in the range, with or without an incident. `alerts` holds each alert's pages (who, when, which step and the sender's result) and `answered`, with the person and the seconds from the first trigger. A page somebody asked for is its own row with source `page:incident`, the incident ID in `incident` and the time from the request. `people` counts accepted pages and answers per person. `repeats` lists the alerts that came back, with their pages and how many nobody answered. The report lists the oldest 200 alerts; `omittedAlerts` counts the rest, and the totals include them. Times are UTC, so use the rota's time zone to tell night from day. An accepted page is not proof that it arrived or woke anyone. The [working-week exercise](../tests/working-week.mjs) runs a full week this way.
+Set `view` to `pages` to report a week to its owner. It takes optional `from`, `to` and `service`, and covers every alert that opened or paged someone in the range, with or without an incident. `alerts` holds each alert's pages (who, when, which step and the sender's result) and `answered`, with the person and the seconds from the first trigger. A page somebody asked for is its own row with source `page:incident`, the incident ID in `incident` and the time from the request. `people` counts accepted pages and answers per person. `quieted` lists the quiet times in the range with who, until when, why and what was still counted, and `quiet` on an alert names the one it opened under. `repeats` lists the alerts that came back, with their pages and how many nobody answered. The report lists the oldest 200 alerts; `omittedAlerts` counts the rest, and the totals include them. Times are UTC, so use the rota's time zone to tell night from day. An accepted page is not proof that it arrived or woke anyone. The [working-week exercise](../tests/working-week.mjs) runs a full week this way.
 
 Set `view` to `readiness`, with no other filters, to read release and deployment identity, the release matrix, workspace signals, the US installation checklist and the pager-coverage statement. This view is available only when current grants cover every workspace service; a narrower caller receives no report or counts. Unavailable measurements remain explicitly unavailable and the report retains `complete: false`. Neither a healthy report nor local configuration establishes paging readiness.
 
@@ -317,11 +328,11 @@ Service-account clients remain bound to the active administrator who created the
 
 A Business agent with a current administrator sponsor can set up paging for a new person without the sponsor opening the screens. These tools, all on `/mcp`, use scopes that already exist:
 
-* `oncall.responders.create` (`access:write`) creates a **Responder with no password and no sign-in**, one email address and one immediate high-urgency page rule. It never creates an administrator, a credential, a text or phone contact or a link. The call must carry `agreement: {confirmed: true, evidence}`: the sponsor's statement that this person agreed to be paged, and where they said so. This is an attestation, not a verification. It is kept in the workspace audit line (agent, sponsor, address, evidence) and shown in the approval. Arguments the tool does not declare, such as `role`, `password` or `sms`, are ignored and listed in the agent audit row; the result states `role: "responder"` and `signIn: false`. A name that matches another person after case, spacing and Unicode normalisation, or an address already saved for another person, is refused.
+* `oncall.responders.create` (`access:write`) creates a **Responder with no password**, one email address and one immediate high-urgency page rule. It never creates an administrator, a credential, a text or phone contact or a link. After the person opts in, the private link in each page mail [signs them in once](paging.md#business-email-and-consent) so they can acknowledge. The call must carry `agreement: {confirmed: true, evidence}`: the sponsor's statement that this person agreed to be paged, and where they said so. This is an attestation, not a verification. It is kept in the workspace audit line (agent, sponsor, address, evidence) and shown in the approval. Arguments the tool does not declare, such as `role`, `password` or `sms`, are ignored and listed in the agent audit row; the result states `role: "responder"` and `signIn: false`. A name that matches another person after case, spacing and Unicode normalisation, or an address already saved for another person, is refused.
 * `oncall.services.create` (`services:write`) creates a native service with an unused ID. It pages nobody until a rota or an escalation covers it.
 * `oncall.policies.save_rota` (`policies:write`, standard, sensitive and live) saves a primary-then-backup escalation for a service from an existing rota (`oncall.schedules.create`), with explicit waits. `oncall.policies.read_rota` reads it back with who each level reaches.
 * `oncall.policies.request_email_choice` (`policies:write`, external and sensitive) mails the private opt-in link to the person. It never returns the link or turns a rule on. When the installation's sender needs no opt-in, it returns `requested: false`.
-* `oncall.integrations.create_source` (`endpoints:write`, access and live) registers one alert sender for one service.
+* `oncall.integrations.create_source` (`endpoints:write`, access and live) registers one alert sender for one service. `oncall.integrations.rotate_source` and `oncall.integrations.revoke_source` (access) change or close a sender the same agent opened. `oncall.integrations.read` shows who opened each one.
 
 Each person gets a **reach verdict**. The stock Business relay checks the verified owner or an allowed, confirmed and unrevoked email in this Business. Team responders must also [opt into immediate high-urgency email](paging.md#business-email-and-consent). The sponsor statement leaves the new rule held. An agent can request the choice with `oncall.policies.request_email_choice`, or an administrator can do so in Team, and the recipient can opt in or stop without a password. Text stays owner-only. Phone calls are unavailable.
 
@@ -357,7 +368,9 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 
 | Tool | Scope | Possible risk classes | Computed class checks |
 | --- | --- | --- | --- |
+| `oncall.alerts.end_quiet` | `incidents:write` | `standard` | `standard`: `tests/agent-door.mjs` (`alert-end-quiet`) |
 | `oncall.alerts.list` | `incidents:read` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`alerts-list-standard`, `alerts-list-sensitive`); `sensitive`: `tests/agent-door.mjs` (`alerts-list-sensitive`) |
+| `oncall.alerts.quieten` | `incidents:write` | `live` | `live`: `tests/agent-door.mjs` (`alert-quieten`) |
 
 ### Analytics
 
@@ -446,6 +459,8 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 | `oncall.integrations.read_receiver_access` | `integrations:read` | `standard` | `standard`: `tests/agent-door.mjs` (`read-receiver-access`) |
 | `oncall.integrations.review_receiver` | `integrations:read` | `standard` | `standard`: `tests/agent-door.mjs` (`review-receiver`) |
 | `oncall.integrations.revoke_receiver` | `endpoints:write` | `access` | `access`: `tests/agent-door.mjs` (`revoke-receiver`) |
+| `oncall.integrations.revoke_source` | `endpoints:write` | `access` | `access`: `tests/agent-door.mjs` (`source-revoke`) |
+| `oncall.integrations.rotate_source` | `endpoints:write` | `access` | `access`: `tests/agent-door.mjs` (`source-rotate`) |
 
 ### Notes
 

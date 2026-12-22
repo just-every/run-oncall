@@ -73,7 +73,7 @@ function reader(env: Bindings): ToolDefinition {
   const inspect = (args: Args, ctx: ToolContext) => nativeCall(async () => {
     const access = await nativeAccess(env, ctx, 'incidents:read', args.service)
     const {state} = access, service = String(args.service)
-    if (!!args.alert === !!args.incident) throw new ToolRefusal('invalid_arguments')
+    if (!!args.alert === !!args.incident) throw new ToolRefusal('invalid_arguments', undefined, { reason: 'Send exactly one of "alert" or "incident"' })
     const reference = groupingReferences(state, service)
     const alert = args.alert && reference(String(args.alert))
     const selected = args.alert ? owner(state, String(args.alert))?.id : args.incident

@@ -1,6 +1,7 @@
 import { fail, type State } from '../family/response-operations/domain.ts';
 import { exact, incompleteUrgencyReason, ruleAuditText, urgencyEntryText } from './model.ts';
 import { validateUrgencyDecision, validateUrgencyRule, validateUrgencyTimestamp } from './rules.ts';
+import { problemQuiets } from '../quiet/model.ts';
 import type { UrgencyRule } from './types.ts';
 
 export function validateUrgencyRuleHistory(value: unknown): UrgencyRule[] {
@@ -57,6 +58,9 @@ export function validateUrgencyArchive(state: State) {
         const receipt = receipts.get(entry.id.slice('incomplete:'.length)), event = receipt?.event ? events.get(receipt.event) : undefined;
         if (!receipt?.incomplete || receipt.alert !== alert.id || (alert.service!==null&&!event) || entry.by !== `source:${event?.source??alert.source}` || entry.at !== receipt.acceptedAt ||
           entry.to !== 'high' || entry.ruleVersion !== null || entry.reason !== incompleteUrgencyReason) fail('Invalid incomplete-intake urgency transition');
+      } else if(entry.id.startsWith('quiet:')) {
+        const [, quiet, subject, to] = entry.id.split(':');
+        if (subject !== alert.id || to !== entry.to || entry.ruleVersion !== null || !problemQuiets(state, alert).some(row => row.id === quiet && row.mode === 'low')) fail('Invalid quiet urgency transition');
       } else if(entry.id.startsWith('email:')) {
         const receipt=state.emailReceipts?.find(r=>r.id===entry.id.slice(6));
         if(!receipt||receipt.alert!==alert.id||receipt.decision?.action!=='trigger'||receipt.decision.urgency!==entry.to||entry.by!=='source:email:'+receipt.address||entry.at!==receipt.at||entry.reason!==`Email rule ${receipt.decision.rule} version ${receipt.decision.version}`||entry.ruleVersion!==null||alert.events.indexOf(receipt.event!)>0&&entry.to!=='high')fail('Invalid email urgency transition');

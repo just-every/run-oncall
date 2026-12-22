@@ -4,6 +4,7 @@ import { ToolRefusal, type ToolContext } from '../modules/agent-door/index.ts'
 import type { Bindings } from '../auth.server'
 import { nativeAccess } from './native'
 import { alertPages } from './incident-pages'
+import { liveQuiet, quietView } from '../quiet/model'
 import { changeHash } from '../changes/credentials'
 
 function routing(receipt?: IntakeReceipt) {
@@ -75,6 +76,12 @@ export function projectMovedAlerts(state: State, moved: Set<string>) {
   }, alert))
 }
 
+/** Set while pages for this alert are held or lowered. Null means it pages as its service says. */
+export function alertQuiet(state: State, alert: Alert, now: number) {
+  const quiet = liveQuiet(state, alert, now)
+  return quiet ? quietView(state, alert, quiet, now) : null
+}
+
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 
 /** Cursors contain only an authorized anchor and bind its filters and principal. */
@@ -95,6 +102,6 @@ export async function listAlerts(env: Bindings, args: Record<string, unknown>, c
     } catch { throw new ToolRefusal('invalid_cursor') }
   }
   const limit = Number(args.limit ?? 50), page = rows.slice(after + 1, after + 1 + limit)
-  return { alerts: page.map(alert => projectAlert(access.state, alert)), pageEvidence: await alertPages(env, page),
+  return { alerts: page.map(alert => ({ ...projectAlert(access.state, alert), quiet: alertQuiet(access.state, alert, ctx.now()) })), pageEvidence: await alertPages(env, page),
     ...(after + 1 + limit < rows.length ? { nextCursor: btoa(JSON.stringify({ query, id: page.at(-1)!.id })) } : {}) }
 }

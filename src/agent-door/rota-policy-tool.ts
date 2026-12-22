@@ -37,8 +37,8 @@ async function propose(env:Bindings,ctx:ToolContext,args:Args,run=false) {
   const policy=validatePolicy({service:rest.service,scheduleId:rest.scheduleId,primaryWaitSeconds:rest.primaryWaitSeconds,backupWaitSeconds:rest.backupWaitSeconds,retrySeconds:rest.retrySeconds,maxAttempts:rest.maxAttempts,
     ...(old?.id?{id:old.id}:{}),...(old?.services?{service:old.service,services:old.services}:{}),secondStep:'backup',revision:(old?.revision??0)+1},schedule)
   if(policyServices(policy).length>1&&access.member.role!=='admin')fail('Only an administrator can change shared coverage',403)
-  if(directPolicies(state).some(p=>p.active&&p.data.services.some(id=>policyServices(policy).includes(id))))throw new ToolRefusal('native_request_invalid','Pause direct escalation before attaching a rota policy')
-  if(s.archive.policies.some(p=>p!==old&&policyServices(p).some(id=>policyServices(policy).includes(id))))throw new ToolRefusal('native_request_invalid','A service already references another policy')
+  if(directPolicies(state).some(p=>p.active&&p.data.services.some(id=>policyServices(policy).includes(id))))throw new ToolRefusal('native_request_invalid','Pause direct escalation before attaching a rota policy',{reason:'Pause direct escalation for this service before attaching a rota policy'})
+  if(s.archive.policies.some(p=>p!==old&&policyServices(p).some(id=>policyServices(policy).includes(id))))throw new ToolRefusal('native_request_invalid','A service already references another policy',{reason:'Another escalation policy already covers this service'})
   const levels=await levelsOf(env,state,schedule),accepted=(args.acceptUnreachable as string[]|undefined)??[]
   // Refuse before any approval is asked: a policy nobody can be paged by is not saved silently.
   const blocked=[...new Map(levels.flatMap(l=>l.people).filter(p=>!p.ok&&!accepted.includes(p.member)).map(p=>[p.member,p])).values()]

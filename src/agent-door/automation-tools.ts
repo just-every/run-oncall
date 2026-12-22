@@ -20,7 +20,7 @@ export function automationTools(env: Bindings): ToolDefinition[] {
     return { current, item, endpoint, bound:!!binding }
   }
   return ['dispatch', 'replay'].map(action => ({
-    name: `oncall.automation.${action}`, title: `${action} a minimal response event`, description: 'Use an existing approved receiver and its frozen minimal event. Authenticated receiver acceptance is distinct from an uncertain network outcome. No paging.', scope: 'automation:write', readOnly: false, classes: ['external'], clauses: action === 'replay' ? ['OC-053'] : ['OC-006', 'OC-053'],
+    name: `oncall.automation.${action}`, title: `${action} a minimal response event`, description: `${action === 'dispatch' ? 'Send one prepared response event that is still waiting in the outbox' : 'Send one response event again after its delivery failed for certain'} to its approved receiver. Find its ID and revision with oncall.automation.read. ${action === 'dispatch' ? 'Use it once; a failed delivery needs oncall.automation.replay.' : 'An uncertain delivery is refused, because a person must check whether it arrived.'} Returns the delivery state. Authenticated receiver acceptance is distinct from an uncertain network outcome. It pages nobody.`, scope: 'automation:write', readOnly: false, classes: ['external'], clauses: action === 'replay' ? ['OC-053'] : ['OC-006', 'OC-053'],
     inputSchema: { type: 'object', properties: { id: { type: 'string', minLength: 1, maxLength: 100 }, revision: { type: 'integer', minimum: 1 } }, required: ['id', 'revision'], additionalProperties: false },
     outputSchema: { type: 'object', properties: { operation: { type: 'object' }, paging: { const: 'OFF' } }, required: ['operation', 'paging'] },
     classify: (args, ctx) => nativeCall(async () => { await access(args, ctx); return [{ class: 'external', facts: { measure: 1, counterparty: 'known' } }] }),
@@ -33,7 +33,7 @@ export function automationTools(env: Bindings): ToolDefinition[] {
       nativeAudit(env, ctx, `automation.${action}`, item.id)
       if (action === 'replay') {
         if(current.client)throw new ToolRefusal('native_authority_required')
-        if (!['failed', 'uncertain', 'interrupted', 'terminal'].includes(item.status) || item.attempts >= 5) throw new ToolRefusal('native_request_invalid')
+        if (!['failed', 'uncertain', 'interrupted', 'terminal'].includes(item.status) || item.attempts >= 5) throw new ToolRefusal('native_request_invalid', undefined, { reason: `Only a delivery that failed or stopped before it arrived, with fewer than 5 attempts, can be sent again. This one is ${item.status} after ${item.attempts}.` })
         // Uncertain bytes require a person's native reconciliation, never an agent resend.
         if (item.status === 'uncertain' || item.history.at(-1)?.reason === 'lease-expired') throw new ToolRefusal('outcome_uncertain')
         if (unfinishedDeliveries(current.state) - Number(item.status === 'failed') >= deliveryCapacity) throw new ToolRefusal('capacity_exceeded')

@@ -5,6 +5,7 @@ import { intakeHash } from './intake/credentials';
 import type { IntakeSource } from './intake/model';
 import { retainIncomplete } from './monitoring/incomplete';
 import { refuseKeyEcho, type NativeSource } from './native-sources';
+import { refuseRecovery, reportsRecovery } from './native-recovery';
 
 const maximum = 65536;
 
@@ -17,7 +18,11 @@ export function parseNativeRequest(body:NativeRequest, boundService?:string): {i
   if (boundService && input && typeof input === 'object' && !Array.isArray(input) && !Object.hasOwn(input, 'service')) input.service = boundService;
   const read=(value:any)=>{
     try {return signalInput(value);}
-    catch(error) {if(error instanceof Fault&&error.status===400)return;throw error;}
+    catch(error) {
+      if(!(error instanceof Fault&&error.status===400))throw error;
+      // An unreadable event may hide an alert, so it is retained and pages. A readable recovery cannot.
+      if(reportsRecovery(value))refuseRecovery(error);
+    }
   };
   const signal=read(input);
   if(signal)return {input,signal};

@@ -1,6 +1,7 @@
 import { recordAlertObligation } from '../alert-obligation.ts';
 import { authority, fail, type Alert, type Event, type Member, type Service, type State } from '../family/response-operations/domain.ts';
 import { evaluateUrgency, validateUrgencyRule } from './rules.ts';
+import { liveQuiet, overrideQuiet, type Quiet } from '../quiet/model.ts';
 import type { AlertUrgencyEntry, Urgency, UrgencyDecision, UrgencyRule } from './types.ts';
 
 export function exact(value: unknown, required: string[], optional: string[] = []): Record<string, unknown> {
@@ -34,13 +35,25 @@ function append(state: State, alert: Alert, entry: AlertUrgencyEntry) {
 export function admitAlertUrgency(state: State, alert: Alert, event: Event, created: boolean) {
   const decision = event.urgency!;
   if (!created && (event.intent !== 'trigger' || alert.state !== 'active' || decision.urgency !== 'high' || alertUrgency(state, alert) === 'high')) return;
+  const quiet = event.intent === 'trigger' ? liveQuiet(state, alert, Date.parse(event.acceptedAt)) : undefined, lowered = quiet?.mode === 'low';
+  if (!created && lowered) return;
   append(state, alert, {id: `urgency:${event.id}`, at: event.acceptedAt, by: `source:${event?.source??alert.source}`,
     from: alert.urgency ?? null, to: decision.urgency, reason: decision.reason, ruleVersion: decision.version});
+  if (lowered) quietUrgency(state, alert, quiet!, 'low', event.acceptedAt);
+}
+/** A quiet lowers for its time only. Its end undoes its own change, never a later one by a person or a worse event. */
+export function quietUrgency(state: State, alert: Alert, quiet: Quiet, to: Urgency, at: string) {
+  const id = `quiet:${quiet.id}:${alert.id}:`;
+  if (to === 'low' ? alertUrgency(state, alert) !== 'high' : alert.urgencyHistory?.at(-1)?.id !== id + 'low') return;
+  append(state, alert, {id: id + to, at, by: to === 'low' ? quiet.by : quiet.ended?.by ?? 'system:on-call', from: alert.urgency ?? null, to,
+    reason: to === 'low' ? `Lowered until ${quiet.until}` : 'The lowered time ended', ruleVersion: null});
+  recordAlertObligation(alert);
 }
 export const incompleteUrgencyReason = 'Incomplete intake is always high urgency, whatever the service rule decided';
 /** An incomplete-intake alert is high urgency under every service rule (OC-059), raised in its admission commit. */
 export function raiseIncompleteUrgency(state: State, alert: Alert, receipt: {id: string; event: string | null; acceptedAt: string}) {
   const event = state.events.find(e => e.id === receipt.event);
+  overrideQuiet(state, alert, receipt.acceptedAt, `source:${event?.source??alert.source}`, 'Unreadable intake arrived');
   if (alert.urgency === 'high') return;
   if (!event && alert.service!==null) return;
   append(state, alert, {id: `incomplete:${receipt.id}`, at: receipt.acceptedAt, by: `source:${event?.source??alert.source}`,
@@ -83,6 +96,9 @@ export function declarationUrgency(state: State, service: Service, ids: string[]
 
 /** A versioned email rule can lower at first admission; a repeat can only raise. */
 export function emailAlertUrgency(state:State,alert:Alert,receipt:import('../email/types').EmailReceipt,to:Urgency,created:boolean) {
+  const quiet=to==='high'?liveQuiet(state,alert,Date.parse(receipt.at)):undefined;
+  if(quiet?.urgency==='low')overrideQuiet(state,alert,receipt.at,'source:email:'+receipt.address,'A worse alert arrived: urgency is now high');
+  else if(quiet?.mode==='low')return;
   if(alert.urgency===to||!created&&to==='low')return;
   append(state,alert,{id:'email:'+receipt.id,at:receipt.at,by:'source:email:'+receipt.address,from:alert.urgency??null,to,reason:`Email rule ${receipt.decision!.rule} version ${receipt.decision!.version}`,ruleVersion:null});
 }

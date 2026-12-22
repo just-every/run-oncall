@@ -9,6 +9,7 @@ import type {DuePage, OnCallRun} from './model';
 import {isPageAlert} from '../../../manual-pages/page-alert';
 import {memberNotificationRules, notificationRulesRecord} from './rules';
 import {handoff} from './handoff';
+import {pageSignInLink} from './page-sign-in';
 
 type Mail = NonNullable<ReturnType<typeof pagingMail>>;
 type Attempt = {attempt: 1; id: string; statement: D1PreparedStatement; message: MailMessage | null; page: DuePage};
@@ -49,7 +50,10 @@ export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail,
       : !address ? 'Email rule has an invalid address'
       : mail.mode === 'team' ? await businessRefusal(db, env, member.id, address, record.rule!.id,
           notificationRulesRecord(state, member.id)!.revision, Date.parse(run.startedAt)) : null;
-    const message = refusal ? null : pageMessage(env, id, address!, events.get(alert.events[0])!.title, services.get(run.policy.service) ?? run.policy.service, run.urgency, pageLink(alert, run),
+    const opens = pageLink(alert, run);
+    const signIn = refusal || mail.mode !== 'team' ? null
+      : await pageSignInLink(db, env, {delivery: id, member: member!.id, role: member!.role, rule: record.rule!.id, address: address!, open: opens.path}, at);
+    const message = refusal ? null : pageMessage(env, id, address!, events.get(alert.events[0])!.title, services.get(run.policy.service) ?? run.policy.service, run.urgency, opens, signIn,
       alert.events.map(event => events.get(event)?.evidence).find(Boolean));
     // A run advance and its mail claim share the workspace revision fence.
     // Overlapping jobs and acknowledgment therefore cannot claim the same rule twice.
@@ -99,14 +103,15 @@ export const pageLink = (alert: Alert, run: OnCallRun) => isPageAlert(alert)
   ? {label: 'Open incident', path: '/incidents/' + encodeURIComponent(run.incident ?? alert.key)}
   : {label: 'Open alert', path: '/alerts/' + encodeURIComponent(alert.id)};
 
-function pageMessage(env: Bindings, id: string, to: string, title: string, service: string, urgency: string, opens: ReturnType<typeof pageLink>, evidence?: string): MailMessage {
+function pageMessage(env: Bindings, id: string, to: string, title: string, service: string, urgency: string, opens: ReturnType<typeof pageLink>, signIn: string | null, evidence?: string): MailMessage {
   const link = new URL(opens.path, env.AUTH_ORIGIN).href;
+  const enter = 'Sign in and open', note = 'This private link signs you in once within 12 hours. Do not forward it.';
   const heading = title.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
-  const text = `${heading}\nService: ${service}\nUrgency: ${urgency}\n\n${opens.label}: ${link}${evidence ? `\nEvidence: ${evidence}` : ''}`;
+  const text = `${heading}\nService: ${service}\nUrgency: ${urgency}\n\n${signIn ? `${enter}: ${signIn}\n${note}\n\n` : ''}${opens.label}: ${link}${evidence ? `\nEvidence: ${evidence}` : ''}`;
   return {
     deliveryId: id, from: env.MAIL_FROM!, to: [to],
     subject: 'Oncall page: ' + heading.slice(0, 180), text,
-    html: `<p>${escapeHtml(heading)}</p><p>Service: ${escapeHtml(service)}<br>Urgency: ${escapeHtml(urgency)}</p><p><a href="${escapeHtml(link)}">${opens.label}</a></p>${evidence ? `<p>Evidence: <a href="${escapeHtml(evidence)}">${escapeHtml(evidence)}</a></p>` : ''}`,
+    html: `<p>${escapeHtml(heading)}</p><p>Service: ${escapeHtml(service)}<br>Urgency: ${escapeHtml(urgency)}</p>${signIn ? `<p><a href="${escapeHtml(signIn)}">${enter}</a></p><p>${note}</p>` : ''}<p><a href="${escapeHtml(link)}">${opens.label}</a></p>${evidence ? `<p>Evidence: <a href="${escapeHtml(evidence)}">${escapeHtml(evidence)}</a></p>` : ''}`,
     headers: {},
   };
 }

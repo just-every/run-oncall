@@ -23,6 +23,9 @@ import { directPolicyTools } from './direct-policy-tools'
 import { pausedPolicyTools } from './paused-policy-tools'
 import { responderCreateTool } from './responder-create-tool'
 import { serviceCreateTool } from './service-create-tool'
+import { explainArguments } from './argument-reasons'
+import { sourceOwnTools } from './source-own-tools'
+import { quietTools } from './quiet-tools'
 import { sourceCreateTool } from './source-create-tool'
 import { rotaPolicyTools } from './rota-policy-tool'
 import { emailChoiceTool } from './email-choice-tool'
@@ -30,7 +33,7 @@ import { presentCoordinationSummary } from './coordination-summary'
 import { subjectErasureIdentity } from '../subject-erasure-identity.ts'
 
 export function oncallTools(env: Bindings) {
-  return [...readTools(env), ...drillTools(env), ...importTools(env), ...serviceTools(env), ...templateTools(env), ...pausedPolicyTools(env), ...directPolicyTools(env), ...receiverTools(env), ...notificationTools(env), ...coordinationTools(env), pageTool(env), ...groupingTools(env), ...scheduleTools(env), ...managementTools(env), ...automationTools(env), responderCreateTool(env), serviceCreateTool(env), sourceCreateTool(env), ...rotaPolicyTools(env), emailChoiceTool(env)].map((tool):ToolDefinition=>{
+  return [...readTools(env), ...drillTools(env), ...importTools(env), ...serviceTools(env), ...templateTools(env), ...pausedPolicyTools(env), ...directPolicyTools(env), ...receiverTools(env), ...notificationTools(env), ...coordinationTools(env), pageTool(env), ...quietTools(env), ...groupingTools(env), ...scheduleTools(env), ...managementTools(env), ...automationTools(env), responderCreateTool(env), serviceCreateTool(env), sourceCreateTool(env), ...sourceOwnTools(env), ...rotaPolicyTools(env), emailChoiceTool(env)].map((tool):ToolDefinition=>{
     if(tool.readOnly||tool.widens===false||tool.scope==='grouping:write')return tool
     return {...tool,inputSchema:{...tool.inputSchema,properties:{...tool.inputSchema.properties,
       native_operation:{type:'string',minLength:1,maxLength:100,description:'Opaque retained native API operation, when prepared by the native REST door.'},
@@ -49,8 +52,8 @@ export const oncallNotTools = [
 
 /** All MCP, embedded and durable agent work shares this native composition. */
 export function oncallAgentDoor(env: Bindings) {
-  const claim = ownerClaimConfig(env)
-  return createAgentDoor({
+  const claim = ownerClaimConfig(env), tools = oncallTools(env)
+  const door = createAgentDoor({
     capabilities: oncallCapabilities, effectAuthority:effectAuthority(env),
     seed: 'oncall', name: 'Oncall', specialist: 'oncall-responder', db: env.DB, origin: env.AUTH_ORIGIN,
     trust: claim ? { issuer: claim.issuer, installationId: claim.installationId, appOrigin: claim.appOrigin, publicKeys: claim.publicKeys } : null,
@@ -67,9 +70,10 @@ export function oncallAgentDoor(env: Bindings) {
     receiverQualification:receiverQualification(env),
     presentPage:agentPage,
     presentSummary: (tool, summary) => presentCoordinationSummary(env.DB, tool, summary),
-    people: oncallPeople(env), tools: oncallTools(env), resources: oncallResources(env), notTools: oncallNotTools,
+    people: oncallPeople(env), tools, resources: oncallResources(env), notTools: oncallNotTools,
     localCredentials: request => localCredentials(env, request), currentScopes: principal => currentScopes(env, principal),
     prompts: [{ name: 'oncall-responder', title: 'Coordinate beside the existing pager', description: 'Read a selected service and real coverage; coordinate an incident, update its review, submit follow-up evidence and inspect a minimal signed event outcome. Keep PagerDuty primary. Page the person on call only with incidents.page. Check opt-in and reach separately for each email address. Texts are owner-only.', clauses: ['OC-003', 'OC-004', 'OC-036', 'OC-053'], messages: () => [{ role: 'user', content: { type: 'text', text: 'Read the selected service, copied runbook, current changes and coverage first. Preserve alert generations, observed recovery and assertions separately. Name an active responder for acknowledgment; keep your agent identity. Inspect existing links with incidents.grouping. Merge or split only with an explicit service designation and grouping:write. Use templates.read for the current service template. Only with explicit administrator delegation use templates.publish for future incidents. Check template.version in incidents.read for the frozen declaration. Only with an incident or continuing service designation from your current sponsoring commander, use incidents.update with template-check, the current revision, frozen item ID and boolean done to record progress. Never execute checklist instructions. Follow the saved completion policy at every priority. Evidence submission completes an evidence-policy record only. Leave human-review follow-ups for a person. After resolution, read the current review material. Use both revisions to draft or explicitly accept a review under company policy. Keep agent decisions distinct from human assertions. Review the exact coverage digest before applying. Dispatch only an existing authorized minimal event, inspect its authenticated receipt or uncertainty, and never resend uncertain work. Follow current company policy and native scopes. When a problem no check caught needs a person now, declare the incident, then call incidents.page once with its ID and read its outcome. No remediation executor, invitations, private teams or money-moving capability exists.' } }] }],
   })
+  return { ...door, handle: (request: Request) => explainArguments(request, tools, door.handle) }
 }
 
