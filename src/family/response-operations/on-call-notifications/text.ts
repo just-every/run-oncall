@@ -6,6 +6,7 @@ import type {State} from '../domain';
 import type {DuePage} from './model';
 import {activeOwner, eligibility, inWindow, type Claim} from './eligibility';
 import {handoff} from './handoff';
+import {pageLink} from './email';
 
 type TextAttempt = Claim & {statement: D1PreparedStatement; message: string | null};
 const textId = (page: DuePage) => 'sms:' + page.record.id;
@@ -13,7 +14,7 @@ const textId = (page: DuePage) => 'sms:' + page.record.id;
 function pageMessage(env: Bindings, state: State, {alert, run}: DuePage) {
   const title = state.events.find(event => event.id === alert.events[0])?.title ?? 'Alert';
   const service = state.services.find(service => service.id === run.policy.service)?.name ?? run.policy.service;
-  const link = new URL('/alerts/' + encodeURIComponent(alert.id), env.AUTH_ORIGIN).href;
+  const link = new URL(pageLink(alert, run).path, env.AUTH_ORIGIN).href;
   const clean = (value: string) => value.replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
   const tail = ` · ${run.urgency} urgency\n${link}`;
   const budget = 300 - tail.length - 3;

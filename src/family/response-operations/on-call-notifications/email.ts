@@ -4,8 +4,9 @@ import {ownerAddress, pagingMail} from '../../../mail.server.mjs';
 import {businessRefusal, mailbox as mailable, relayAllows} from './business-email';
 import type {MailMessage} from '../../../modules/operator-auth/index.mjs';
 import {escapeHtml} from '../../../modules/operator-auth/http.mjs';
-import type {State} from '../domain';
-import type {DuePage} from './model';
+import type {Alert, State} from '../domain';
+import type {DuePage, OnCallRun} from './model';
+import {isPageAlert} from '../../../manual-pages/page-alert';
 import {memberNotificationRules, notificationRulesRecord} from './rules';
 import {handoff} from './handoff';
 
@@ -48,7 +49,7 @@ export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail,
       : !address ? 'Email rule has an invalid address'
       : mail.mode === 'team' ? await businessRefusal(db, env, member.id, address, record.rule!.id,
           notificationRulesRecord(state, member.id)!.revision, Date.parse(run.startedAt)) : null;
-    const message = refusal ? null : pageMessage(env, id, address!, titles.get(alert.events[0])!, services.get(run.policy.service) ?? run.policy.service, run.urgency, alert.id);
+    const message = refusal ? null : pageMessage(env, id, address!, titles.get(alert.events[0])!, services.get(run.policy.service) ?? run.policy.service, run.urgency, pageLink(alert, run));
     // A run advance and its mail claim share the workspace revision fence.
     // Overlapping jobs and acknowledgment therefore cannot claim the same rule twice.
     const statement = db.prepare(`INSERT OR IGNORE INTO oc_page_deliveries
@@ -92,14 +93,19 @@ async function stillEligible(db: D1Database, env: Bindings, mail: Mail, {page: {
     row.revision, Date.parse(run.startedAt));
 }
 
-function pageMessage(env: Bindings, id: string, to: string, title: string, service: string, urgency: string, alert: string): MailMessage {
-  const link = new URL('/alerts/' + encodeURIComponent(alert), env.AUTH_ORIGIN).href;
+/** A requested page is answered on its incident; every other page on its alert. */
+export const pageLink = (alert: Alert, run: OnCallRun) => isPageAlert(alert)
+  ? {label: 'Open incident', path: '/incidents/' + encodeURIComponent(run.incident ?? alert.key)}
+  : {label: 'Open alert', path: '/alerts/' + encodeURIComponent(alert.id)};
+
+function pageMessage(env: Bindings, id: string, to: string, title: string, service: string, urgency: string, opens: ReturnType<typeof pageLink>): MailMessage {
+  const link = new URL(opens.path, env.AUTH_ORIGIN).href;
   const heading = title.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
-  const text = `${heading}\nService: ${service}\nUrgency: ${urgency}\n\nOpen alert: ${link}`;
+  const text = `${heading}\nService: ${service}\nUrgency: ${urgency}\n\n${opens.label}: ${link}`;
   return {
     deliveryId: id, from: env.MAIL_FROM!, to: [to],
     subject: 'Oncall page: ' + heading.slice(0, 180), text,
-    html: `<p>${escapeHtml(heading)}</p><p>Service: ${escapeHtml(service)}<br>Urgency: ${escapeHtml(urgency)}</p><p><a href="${escapeHtml(link)}">Open alert</a></p>`,
+    html: `<p>${escapeHtml(heading)}</p><p>Service: ${escapeHtml(service)}<br>Urgency: ${escapeHtml(urgency)}</p><p><a href="${escapeHtml(link)}">${opens.label}</a></p>`,
     headers: {},
   };
 }

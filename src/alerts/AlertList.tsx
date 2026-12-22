@@ -1,3 +1,4 @@
+import {isPageAlert} from '../manual-pages/page-alert';
 import {useRef,useState} from 'react';
 import type {State} from '../family/response-operations/domain';
 import {alertDisplay} from './alert-display';
@@ -7,7 +8,7 @@ export function AlertList({state, selected, onOpen}: {state: State; selected: st
   const [filters,setFilters]=useState(false);
   const [search, setSearch] = useState(''), [service, setService] = useState(''), [urgency, setUrgency] = useState('');
   const [unmatchedOnly, setUnmatchedOnly] = useState(false);
-  const rows = state.alerts.map(alert => ({alert, ...alertDisplay(alert, state)})).filter(row =>
+  const rows = state.alerts.filter(alert => !isPageAlert(alert)).map(alert => ({alert, ...alertDisplay(alert, state)})).filter(row =>
     (!unmatchedOnly || row.inUnmatchedQueue) &&
     (!service || row.alert.service === service) &&
     (!urgency || row.alert.urgency === urgency) &&

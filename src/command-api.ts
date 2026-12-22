@@ -9,12 +9,26 @@ import { isResponseChange } from './family/response-operations/incident-controls
 import { responseContext } from './manual-pages/context';
 import { pagingSnapshot } from './paging-store';
 import { loadWorkspace } from './workspace-store';
+import { preparePage } from './manual-pages/send-page';
 import { recordNativeOrigins } from './automation/dispatch-origin';
 import { saveWorkspace } from './workspace-write';
+
+/** A signed-in responder asks for the same page an agent can. */
+async function pageByMember(c: any, input: any) {
+  const snapshot = await pagingSnapshot(c.env.DB), actor = c.get('actor'), revision = snapshot.workspace.revision;
+  authority(snapshot.workspace, actor);
+  const page = await preparePage(c.env, snapshot, actor, input.incident, Date.now());
+  if (page.guard) {
+    const guard = sessionGuard(c);
+    await saveWorkspace(c.env.DB, snapshot.workspace, revision, {sql: guard.sql + ' AND ' + page.guard.sql, values: [...guard.values, ...page.guard.values]});
+  }
+  return page.result;
+}
 
 export function installCommand(api: ReturnType<typeof createApi>) {
   api.post("/api/command", async (c) => {
     const input = await body(c);
+    if (input.type === 'page') return c.json(await pageByMember(c, input));
     const needsPolicy=['manual-page','user-assignment','request-responders','respond-request','snooze'].includes(input.type)||input.type==='transition'&&input.state==='acknowledged';
     const snapshot=needsPolicy?await pagingSnapshot(c.env.DB):null;
     const state=snapshot?.workspace??await loadWorkspace(c.env.DB), revision=state.revision, actor=c.get('actor');

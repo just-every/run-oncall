@@ -8,6 +8,7 @@ import { changeHash } from '../changes/credentials'
 import { canonical } from '../paging-store'
 import { nativeAccess, nativeCall } from './native'
 import { projectAlert } from './alert-tools'
+import { isPageAlert } from '../manual-pages/page-alert'
 
 /** Scope the search input before matching, counting or selecting a page. */
 export async function listTriage(env: Bindings, args: Record<string, unknown>, ctx: ToolContext) {
@@ -49,6 +50,9 @@ export async function listTriage(env: Bindings, args: Record<string, unknown>, c
     const incident = incidents.find(incident => incident.id === row.id)!
     return { ...incident, erasureConfirmation: `erase ${incident.id}`, kind: row.kind, triageStatus: row.triageStatus }
   })
-  return { items, total: rows.length, workspaceRevision: state.revision,
+  // The default list holds incidents only, so alerts nobody declared are counted beside it.
+  const openAlerts = state.alerts.filter(row => row.service !== null && services.includes(row.service)
+    && (!query.service || row.service === query.service) && row.state === 'active' && row.coordination?.state !== 'closed' && !isPageAlert(row)).length
+  return { items, total: rows.length, openAlerts, workspaceRevision: state.revision,
     nextCursor: offset + limit < rows.length ? btoa(JSON.stringify({ binding, offset: offset + limit })) : null }
 }

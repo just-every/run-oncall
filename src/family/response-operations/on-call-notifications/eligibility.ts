@@ -4,6 +4,7 @@ import type {PageChannel} from './budget';
 import {boundary} from './direct';
 import type {DuePage} from './model';
 import {currentRecord} from './epoch';
+import {pageAuthority} from '../../../manual-pages/page-authority';
 
 export type Claim = {id: string; page: DuePage; attempt: 1 | 2};
 
@@ -33,7 +34,7 @@ export const activeOwner = `SELECT m.member_id FROM oa_operators o JOIN operator
 export function eligibility(env: Bindings, channel: PageChannel, claim: Claim) {
   const {page: {alert, run, record}, attempt} = claim;
   const direct = run.policy.secondStep === 'direct' ? run.policy : null;
-  const current = direct || attempt === 2;
+  const current = direct || attempt === 2, authority = pageAuthority(alert);
   const sql = `SELECT 1 FROM oc_alerts a JOIN oc_members m ON m.id=d.member, json_each(a.data,'$.onCall.records') r
     WHERE a.id=d.alert AND d.alert=? AND d.member=? AND d.step=? AND d.revoked=0
       AND json_extract(a.data,'$.generation') IS ? AND json_extract(a.data,'$.service')=?
@@ -46,6 +47,7 @@ export function eligibility(env: Bindings, channel: PageChannel, claim: Claim) {
       AND NOT EXISTS(SELECT 1 FROM oc_incidents i, json_each(i.data,'$.alerts') linked
         WHERE linked.value=a.id AND json_extract(i.data,'$.state')<>'declared')
       AND json_extract(m.data,'$.active')=1 AND COALESCE(json_extract(m.data,'$.erased'),0)=0
+      ${authority ? 'AND ' + authority.sql : ''}
       ${current ? "AND json_extract(a.data,'$.onCall.state')='running' AND json_extract(a.data,'$.onCall.step')=d.step" : ''}
       ${channel === 'sms' ? `AND d.member IN (${activeOwner})` : "AND json_extract(m.data,'$.role')<>'stakeholder'"}
       ${direct ? `AND COALESCE(json_extract(m.data,'$.machine'),0)=0 AND json_extract(m.data,'$.role') IN ('admin','responder')
@@ -60,8 +62,9 @@ export function eligibility(env: Bindings, channel: PageChannel, claim: Claim) {
           AND json_extract(rule.value,'$.id')=? AND json_extract(rule.value,'$.urgency')=?
           AND json_extract(rule.value,'$.contact')=? AND json_extract(contact.value,'$.id')=?
           AND json_extract(contact.value,'$.type')='sms')` : ''}`;
-  const values = [alert.id, record.member, record.step, alert.generation ?? null, run.policy.service,
+  const values: (string | number | null)[] = [alert.id, record.member, record.step, alert.generation ?? null, run.policy.service,
     run.id, run.startedAt, JSON.stringify(run.policy), run.urgency, run.secondStepAt, run.endsAt, JSON.stringify(record), channel,
+    ...(authority?.values ?? []),
     ...(channel === 'sms' ? [ownerAddress(env) ?? ''] : []),
     ...(direct ? [direct.id, direct.revision, direct.service] : []),
     ...(direct && channel === 'sms' ? [record.rule?.id ?? '', run.urgency, record.rule?.contact ?? '', record.contact?.id ?? ''] : [])];

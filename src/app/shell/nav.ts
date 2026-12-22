@@ -1,3 +1,4 @@
+import {isPageAlert} from '../../manual-pages/page-alert';
 import type {State} from '../../family/response-operations/domain';
 
 export type NavItem = {id: string; label: string; path: string; count?: number; icon?: string};
@@ -9,7 +10,7 @@ export function dailyNavigation(state: State | null, stakeholder = false): NavGr
     {label: 'Response', items: [
       {id: 'on-call', label: 'On call', path: '/on-call', icon: 'on-call'},
       {id: 'incidents', label: 'Incidents', path: '/incidents', icon: 'incidents', count: state?.incidents.filter(row => row.state !== 'resolved' && !row.mergedInto).length ?? 0},
-      {id: 'alerts', label: 'Alerts', path: '/alerts', icon: 'alerts', count: state?.alerts.filter(row => row.state === 'active').length ?? 0},
+      {id: 'alerts', label: 'Alerts', path: '/alerts', icon: 'alerts', count: state?.alerts.filter(row => row.state === 'active' && !isPageAlert(row)).length ?? 0},
     ]},
     {label: 'Follow-up', items: [
       {id: 'reviews', label: 'Reviews', path: '/reviews', icon: 'reviews'},

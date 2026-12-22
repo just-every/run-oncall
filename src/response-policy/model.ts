@@ -8,6 +8,7 @@ import { authority, fail, type Alert, type Entry, type Event, type Incident, typ
 import { decideResponse, historicalResponsePolicy, publishedResponsePolicy, responseFields, responsePolicyAuditText, validateResponsePolicy } from './rules.ts';
 import { latestRecovery, receiptForEvent, responseReceipt } from './receipts.ts';
 import type { ResponsePolicy } from './types.ts';
+import { isPageAlert } from '../manual-pages/page-alert.ts';
 import type { AlertUrgencyEntry } from '../urgency/types.ts';
 
 export { decideResponse, publishedResponsePolicy, responsePolicyAuditText } from './rules.ts';
@@ -71,7 +72,7 @@ export function finishResponseAdmission(state: State, alert: Alert, event: Event
           automatic: false, label: 'no sender until OC-026', mode: obligation.policy.recoveredNotice, recipients: [],
         }});
     }
-    for (const incident of state.incidents.filter(i => i.alerts.includes(alert.id))) refreshIncidentRecovery(state, incident, event.acceptedAt, obligation.receipt ?? undefined);
+    if (!isPageAlert(alert)) for (const incident of state.incidents.filter(i => i.alerts.includes(alert.id))) refreshIncidentRecovery(state, incident, event.acceptedAt, obligation.receipt ?? undefined);
     return;
   }
   if(automatic&&event.intent==='trigger'&&!alert.suppressed&&obligation.policy.mode==='alert-only'&&!state.incidents.some(i=>i.alerts.includes(alert.id)))launchRuleWorkflow(state,event,alert,alert.events[0]===event.id);
@@ -107,7 +108,8 @@ export function refreshIncidentRecovery(state: State, incident: Incident, at: st
     return;
   }
   if (incident.state === 'resolved') return;
-  const recovered = latestRecovery(state, linked);
+  // Closing a page says nothing about the service, so only its monitored alerts count.
+  const recovered = latestRecovery(state, linked.filter(a => !isPageAlert(a)));
   if (!recovered) return;
   const receipt = receiptId ?? receiptForEvent(state, recovered), reference = responseReceipt(state, receipt);
   if (!reference || reference.event.intent !== 'recover' || !incident.alerts.includes(reference.alert.id)) fail('Invalid incident source recovery receipt');

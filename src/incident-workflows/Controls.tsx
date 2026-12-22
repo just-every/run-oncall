@@ -1,3 +1,4 @@
+import {isPageAlert} from '../manual-pages/page-alert';
 import {alertDisplay} from '../alerts/alert-display';
 import {shortTime} from '../reviews/time';
 import {InlineConfirm} from '../app/autosave/InlineConfirm';
@@ -47,7 +48,7 @@ export function IncidentWorkflows({ state, incident, member, send, view }: Props
   };
   visit(incident);
   const candidates = state.incidents.filter(i => i.id !== incident.id && !i.mergedInto && i.state !== 'resolved');
-  const attached = state.alerts.filter(a => incident.alerts.includes(a.id));
+  const attached = state.alerts.filter(a => incident.alerts.includes(a.id) && !isPageAlert(a));
 
   return <section className="response-controls incident-workflows" aria-label="Incident workflows">
     {!view && <h3>Incident workflows</h3>}

@@ -411,6 +411,19 @@
       ]
     },
     {
+      "name": "oncall.incidents.page",
+      "scope": "incidents:write",
+      "readOnly": false,
+      "classes": [
+        "external"
+      ],
+      "clauses": [
+        "OC-026",
+        "OC-027",
+        "OC-068"
+      ]
+    },
+    {
       "name": "oncall.incidents.read",
       "scope": "incidents:read",
       "readOnly": true,
@@ -1509,6 +1522,37 @@
             "pointer": "/state"
           }
         }
+      }
+    },
+    {
+      "id": "page",
+      "tool": "oncall.incidents.page",
+      "args": {
+        "incident": {
+          "$from": "declare",
+          "pointer": "/id"
+        }
+      },
+      "expect": [
+        {
+          "class": "external",
+          "facts": {
+            "measure": 1,
+            "counterparty": "known"
+          }
+        }
+      ],
+      "target": {
+        "kind": "incident",
+        "id": {
+          "$from": "declare",
+          "pointer": "/id"
+        }
+      },
+      "inject": {
+        "class": "standard",
+        "internal": true,
+        "confirm": true
       }
     },
     {

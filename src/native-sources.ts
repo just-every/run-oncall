@@ -93,7 +93,7 @@ export function installNativeSources(api: ReturnType<typeof createApi>, deps: De
     const id = create ? await namedSourceId(c.env.DB, state, text(input.name, 'source name', 80)) : text(input.id, 'source', 100);
     auditIdentity(c.env.DB,{source:{kind:"source",id}});
     setAuditSubject(c.env.DB,"source",id);
-    if (id.startsWith('intake:')||id.startsWith('email:')) fail('This source namespace is reserved for compatible integrations');
+    if (['intake:','email:','page:'].some(prefix => id.startsWith(prefix))) fail('This source namespace is reserved for compatible integrations');
     await requireNewSubjectIdentity(state,'native',id)
     if (!Array.isArray(input.scopes) || input.scopes.length === 0 || input.scopes.some((scope: string) => !state.services.some(s => s.id === scope)))
       fail('Choose explicit service scopes');

@@ -1,3 +1,4 @@
+import { isPageAlert } from '../manual-pages/page-alert'
 import type { Bindings } from '../auth.server'
 import type { State } from '../family/response-operations/domain'
 import { validateSchedule } from '../family/response-operations/schedules'
@@ -61,6 +62,8 @@ export async function erasureClasses(env: Bindings, state: State, kind: string, 
   for (const row of state.apiOutbox ?? []) if (!['sent', 'terminal'].includes(row.status)
     && (incidents.has(row.incident) || endpoints.some(endpoint => endpoint.id === row.endpoint) || clients.some(client => client.id === row.client) || member && (row.owner === id || agentOutbox.has(row.id)))) services.add(row.service)
   if (kind === 'incident') for (const row of (await env.DB.prepare("SELECT service FROM paging_jobs WHERE incident=? AND status='pending'").bind(id).all<{ service: string }>()).results) services.add(row.service)
+  // Erasing an incident ends the page somebody asked for about it.
+  if (kind === 'incident') for (const row of state.alerts) if (isPageAlert(row) && row.key === id && row.onCall?.state === 'running' && row.service) services.add(row.service)
   const agentDeadlines = member ? new Set((await env.DB.prepare("SELECT deadline FROM oc_agent_deadlines WHERE json_extract(principal,'$.person.id')=?").bind(id).all<{ deadline: string }>()).results.map(row => row.deadline)) : new Set<string>()
   for (const incident of state.incidents) if (incident.deadlines?.some(row => row.state === 'pending' && (kind === 'incident' && incident.id === id || member && (row.actor === id || agentDeadlines.has(row.id))))) services.add(incident.service)
   if (security) classes.push({ class: 'security', facts: { measure: 1, setting: 'erasure-credentials' } })

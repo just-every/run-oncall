@@ -1,7 +1,7 @@
 import {validateDirect} from './direct.ts'
 import {validateNotificationRules} from '../family/response-operations/on-call-notifications/rules.ts';
 import {holdOnCall} from '../family/response-operations/on-call-notifications/model.ts';
-import {fail,type State,type Member} from '../family/response-operations/domain.ts';
+import {Fault,fail,type State,type Member} from '../family/response-operations/domain.ts';
 import {coverage,preview,validateSchedule,type Schedule} from '../family/response-operations/schedules.ts';
 import type {RecordedResponseObligation} from '../alert-obligation';
 export type ScheduleRecord={id:string;kind:'direct-escalation'|'notification-rules'|'swap'|'policy'|'reminder'|'subscription'|'notice';member:string;active:boolean;revision:number;at:string;data:Record<string,any>};
@@ -24,7 +24,7 @@ export function swapSchedule(state:State,schedule:Schedule,requester:string,subs
  for(const at of new Set([...before,...after].map(window=>window.at))){const prior=coverage(schedule,state.members,at),next=coverage(changed,state.members,at);if(next[role]!==substitute||next[other]!==prior[other]){
   // Name the usual cause: a substitute who is away for part of the shift.
   const away=schedule.pto?.find(entry=>entry.member===substitute&&Date.parse(entry.start)<to&&Date.parse(entry.end)>from);
-  if(away)fail(`${state.members.find(m=>m.id===substitute)?.name??'The substitute'} is on PTO during part of this shift. Choose someone who is available for all of it.`,409);
+  if(away)throw new Fault(409,`${state.members.find(m=>m.id===substitute)?.name??'The substitute'} is on PTO during part of this shift. Choose someone who is available for all of it.`,{reason:'The substitute is not available for all of this shift'});
   fail('Swap would create ambiguous or overlapping coverage or a new gap',409);
  }}
  return changed;

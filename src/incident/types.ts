@@ -1,3 +1,4 @@
+import {pageSource} from '../manual-pages/page-alert';
 import {acknowledgmentStatus} from '../incident-deadlines/Status';
 import {shortDate, shortTime} from '../reviews/time';
 export {shortTime} from '../reviews/time';
@@ -19,6 +20,7 @@ export type IncidentProps = {
 export const memberName = (state: State, id: string | null | undefined) => {
   if(id?.startsWith('source:')) {
     const source = id.slice('source:'.length);
+    if (source === pageSource) return 'Requested page';
     const name = source.startsWith('intake:')
       ? state.intakeSources?.find(row => row.id === source.slice(7))?.name ?? 'Unavailable source'
       : source.startsWith('email:')
@@ -51,7 +53,7 @@ export const timelineHeading = (kind: string) => ({
   'set-priority': 'Priority changed', 'set-urgency': 'Urgency changed', 'set-severity': 'Severity changed',
   'incident-deadline': 'Deadline', 'deadline-cancelled': 'Deadline cancelled', 'deadline-fired': 'Deadline reached',
   'source-recovery': 'Source recovered', 'bulk-acknowledge': 'Status changed', 'bulk-resolve': 'Status changed',
-  merge: 'Incidents merged', split: 'Incident split', 'manual-page': 'Coordination recorded',
+  merge: 'Incidents merged', split: 'Incident split', 'manual-page': 'Coordination recorded', page: 'Page requested',
   'request-responders': 'Responders requested', 'respond-request': 'Responder replied', 'cancel-request': 'Responder request cancelled',
 }[kind] ?? 'Incident updated');
 
@@ -106,14 +108,14 @@ export function timelineText(entry: Entry, state: State) {
   }
   if (entry.kind === 'manual-page') {
     const incident = state.incidents.find(incident => incident.manualPage && incident.timeline.some(row => row.id === entry.id));
-    if (incident?.manualPage) return `Incident declared for coordination with ${incident.manualPage.obligations.map(obligation => targetName(obligation.target.kind, obligation.target.id)).join(', ')}. Paging is off; contact responders through your existing pager.`;
+    if (incident?.manualPage) return `Incident declared for coordination with ${incident.manualPage.obligations.map(obligation => targetName(obligation.target.kind, obligation.target.id)).join(', ')}. This record messages nobody.`;
     return entry.text.replace(/\b(user|policy) (.+?)(?=, |\. User assignment)/g, (_, kind, id) => targetName(kind, id));
   }
   if (['incident-deadline', 'deadline-cancelled', 'deadline-fired'].includes(entry.kind)) {
     const deadline=state.incidents.flatMap(i=>i.deadlines??[]).find(d=>d.kind==='initial-acknowledgment'&&['deadline:','deadline-fired:','deadline-cancelled:'].some(prefix=>entry.id===prefix+d.id));
     if(deadline){
       if(entry.kind==='deadline-fired')return acknowledgmentStatus(deadline,state);
-      if(entry.kind==='incident-deadline')return `Acknowledgment due ${shortTime(deadline.dueAt)}. Paging is off.`;
+      if(entry.kind==='incident-deadline')return `Acknowledgment due ${shortTime(deadline.dueAt)}. This timer messages nobody.`;
       return `Acknowledgment deadline cancelled. ${deadline.outcome}.`;
     }
     return entry.text.replace(/^acknowledgment-timeout:/, 'Acknowledgment timeout:')

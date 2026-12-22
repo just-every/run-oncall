@@ -1,6 +1,7 @@
 import type {Bindings} from '../../../auth.server';
 import {pageStarts} from '../../../paging/page-starts';
 import {budgetRefusal, hour, releaseUnused, reservePage, type PageChannel} from './budget';
+import {authorityEnded, pageAuthority} from '../../../manual-pages/page-authority';
 import {eligible, inWindow, type Claim} from './eligibility';
 
 type Refusal = {status: 'skipped' | 'failed'; detail: string};
@@ -21,6 +22,10 @@ export async function handoff<T>(db: D1Database, env: Bindings, channel: PageCha
     detail: 'Stopped before sending: alert, escalation, recipient or rule no longer eligible'};
   const waited: Refusal = {status: 'failed', detail: 'Stopped before sending: local checks did not finish in time'};
   let active = true, invoked = false, entered = false, expired = false;
+  // An agent's page says when its authority, not the alert, is what ended.
+  const authority = pageAuthority(claim.page.alert);
+  const ended = async (): Promise<Refusal> => authority && !await db.prepare('SELECT 1 WHERE ' + authority.sql).bind(...authority.values).first()
+    ? {...stopped, detail: authorityEnded} : stopped;
   let refusal: Refusal = {status: 'failed', detail: 'Stopped before sending: transport unavailable'};
   let opening: Promise<{response: Promise<Response>} | null> | undefined;
   const transport: typeof fetch = async (input, init) => {
@@ -32,12 +37,12 @@ export async function handoff<T>(db: D1Database, env: Bindings, channel: PageCha
       entered = true;
       let attempted = false;
       try {
-        if (!ready() || !await current()) {refusal = stopped; return null;}
+        if (!ready() || !await current()) {refusal = await ended(); return null;}
         while (ready()) {
           const bucket = hour(Date.now());
           attempted = true;
           if (!await reservePage(db, env, channel, claim, bucket)) {
-            refusal = await current() ? {status: 'skipped', detail: budgetRefusal(channel)} : stopped;
+            refusal = await current() ? {status: 'skipped', detail: budgetRefusal(channel)} : await ended();
             return null;
           }
           const sameHour = () => ready() && hour(Date.now()) === bucket;
@@ -51,7 +56,7 @@ export async function handoff<T>(db: D1Database, env: Bindings, channel: PageCha
           if (started) return started;
           if (sameHour()) break;
         }
-        refusal = stopped;
+        refusal = await ended();
         return null;
       } finally {
         if (attempted && !invoked) await releaseUnused(owner.settlement(), claim);

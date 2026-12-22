@@ -1,0 +1,168 @@
+// A page somebody asked for, from the agent door or the app, to captured mail.
+import assert from 'node:assert/strict';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {agentRuntime} from './agent-door-runtime.mjs';
+import {autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
+
+const minute=60_000,start=Math.floor(Date.now()/minute)*minute,mail=[];
+let now=start;
+const w=await agentRuntime({clock:start,pagingRecorder:{
+ bindings:{MAIL_PROVIDER:'resend',MAIL_RECIPIENTS:'any',MAIL_API_KEY:randomBytes(16).toString('hex'),MAIL_FROM:'Oncall <oncall@kilnbook.invalid>'},
+ async fetch(request){
+  assert.equal(request.url,'https://api.resend.com/emails','Only the captured mail sender may be reached');
+  const {to,text}=await request.json();mail.push({to:[to].flat()[0],text});
+  return Response.json({id:'mail-'+mail.length});
+ }}});
+try{
+ const api=async(path,input,status=200)=>{const response=await w.http(path,input);assert.equal(response.status,status,path+' '+await response.clone().text());return response.json()};
+ const tick=async minutes=>{now+=minutes*minute;await w.time(now);await w.renewPolicy();
+  const response=await fetch(w.origin+'/cdn-cgi/local/scheduled');assert.equal(response.status,200);await response.body?.cancel()};
+ const sent=()=>mail.splice(0).map(message=>message.to);
+ const error=answer=>answer.result?._meta?.['com.runeditrun/error']??answer.body.error?.data;
+ const call=async(name,args,bearer)=>w.tool('oncall.'+name,{...args,idempotency_key:args.idempotency_key??randomUUID()},{},bearer);
+ const done=answer=>{assert.equal(answer.result?.isError,false,JSON.stringify(answer.body));return answer.result.structuredContent.data??answer.result.structuredContent};
+ const incident=async id=>(await api('/api/state')).incidents.find(row=>row.id===id);
+ const person=async(name,role,address)=>{
+  const member=await api('/api/members',{name,role,password:randomBytes(16).toString('hex')},201);
+  await api('/api/members/'+member.id+'/notification-rules',{revision:0,contacts:[{id:'work',type:'email',label:'Work email',address,countryCode:null}],rules:[{id:'now',contact:'work',delayMinutes:0,urgency:'high'}]});
+  return member;
+ };
+ const tom=await person('Tom Okafor','responder','tom@kilnbook.invalid'),priya=await person('Priya Raman','admin','priya@kilnbook.invalid');
+ const toTom='tom@kilnbook.invalid',toPriya='priya@kilnbook.invalid';
+ const service=id=>api('/api/command',{type:'service',id,name:id,environment:'production',owner:priya.id,runbook:['Check the last release'],pager:''});
+ await service('bookings');await service('uncovered');
+ const rota=member=>({anchorLocal:'2026-01-01T00:00',periodDays:7,members:[member.id],ambiguity:'earlier'});
+ await api('/api/paging/schedules',{id:'bookings',service:'bookings',name:'Bookings rota',revision:0,timezone:'UTC',validFrom:'2026-01-01T00:00:00.000Z',validUntil:null,primary:rota(tom),backup:rota(priya),overrides:[]});
+ await api('/api/paging/policies',{service:'bookings',scheduleId:'bookings',revision:0,secondStep:'backup',primaryWaitSeconds:300,backupWaitSeconds:180,retrySeconds:10,maxAttempts:1});
+ assert.equal((await w.adopt(autonomousPolicy())).status,200);
+ const declare=async(title,where='bookings')=>done(await call('incidents.declare',{service:where,title,summary:'No check has failed.',severity:'critical',alerts:[],revision:(await api('/api/state')).revision})).id;
+ const acknowledge=async id=>done(await call('incidents.acknowledge',{incident:id,revision:(await incident(id)).revision,member:tom.id,summary:'Tom has it'}));
+
+ // Declaring still messages nobody. One request pages the primary once, then the backup.
+ const failed=await declare('Bookings failing since release 2.4.0');
+ await tick(1);assert.deepEqual(sent(),[],'A declared incident sends nothing by itself');
+ const request={incident:failed,idempotency_key:randomUUID()},first=await call('incidents.page',request);
+ assert.deepEqual(first.decision.classes.map(row=>row.class),['external']);
+ const answer=done(first);
+ assert.equal(answer.outcome,'paging');
+ assert.deepEqual(answer.recipients.map(row=>[row.step,row.role,row.member,row.status]),[[1,'primary',tom.id,'queued'],[2,'backup',priya.id,'planned']]);
+ assert.deepEqual(done(await call('incidents.page',request)),answer,'A replay returns the saved answer');
+ assert.equal(done(await call('incidents.page',{incident:failed})).outcome,'already_paging');
+ await tick(1);const [message]=mail;assert.deepEqual(sent(),[toTom]);
+ assert.ok(message.text.includes('/incidents/'+failed),'The message opens the incident it is about');
+ await tick(1);assert.deepEqual(sent(),[]);
+ assert.equal(done(await call('incidents.page',{incident:failed})).recipients[0].status,'sent');
+ await tick(4);assert.deepEqual(sent(),[toPriya],'Nobody acknowledged, so the backup is paged');
+ await tick(10);assert.deepEqual(sent(),[]);
+ assert.equal(done(await call('incidents.page',{incident:failed})).outcome,'already_paged');
+ await tick(1);assert.deepEqual(sent(),[],'An ended page is not started again by another call');
+
+ // Acknowledgement ends it before the backup. The page is not evidence of recovery.
+ const answered=await declare('Refunds failing');done(await call('incidents.page',{incident:answered}));
+ await tick(1);assert.deepEqual(sent(),[toTom]);
+ await acknowledge(answered);
+ assert.equal((await incident(answered)).sourceRecovery,undefined);
+ await tick(6);await tick(6);assert.deepEqual(sent(),[],'Nothing follows an acknowledgement');
+ const late=await call('incidents.page',{incident:answered});assert.equal(late.result.isError,true);assert.ok(error(late).reason);
+
+ // Nobody to page is an answer, and nothing is kept that could send later.
+ const alone=await declare('Nobody covers this','uncovered'),before=await api('/api/state');
+ assert.equal(done(await call('incidents.page',{incident:alone})).outcome,'nobody_on_call');
+ assert.equal((await api('/api/state')).alerts.length,before.alerts.length);
+ const triage=done(await w.tool('oncall.triage.list',{}));
+ assert.equal(triage.openAlerts,before.alerts.filter(row=>row.state==='active'&&row.source!=='page:incident').length,'A page is not an open alert');
+
+ await api('/api/command',{type:'policy',service:'uncovered',severity:'*',action:'suppress',owner:null,reason:'Planned maintenance'});
+ assert.equal(done(await call('incidents.page',{incident:alone})).outcome,'held_by_rule');
+ assert.equal((await api('/api/state')).alerts.length,before.alerts.length);
+
+ // An alert already paging about the incident is that page. Its recovery does not stop a person asking.
+ const routing_key=randomBytes(32).toString('hex');
+ await api('/api/intake/sources',{id:'bookings',name:'Bookings monitor',provider:'pagerduty',service:'bookings',key:routing_key,revision:0},201);
+ const signal=event_action=>api('/v2/enqueue',{routing_key,event_action,dedup_key:'slow',...(event_action==='trigger'?{payload:{summary:'Bookings slow',source:'monitor',severity:'critical'}}:{})},202);
+ await signal('trigger');
+ const alert=(await api('/api/state')).alerts.find(row=>row.key==='slow');
+ const listed=done(await w.tool('oncall.triage.list',{kind:'alerts'})).items.find(row=>row.id===alert.id);
+ assert.deepEqual([listed.paging.state,listed.paging.people],['running',[tom.id]],'An alert with no coordination rule still says who is being paged');
+ const monitored=(await api('/api/command',{type:'declare',service:'bookings',title:'Bookings slow',summary:'From the monitor',severity:'critical',alerts:[alert.id]})).id;
+ assert.equal(done(await call('incidents.page',{incident:monitored})).outcome,'already_paging');
+ await tick(1);assert.deepEqual(sent(),[toTom]);
+ await signal('resolve');
+ const noted=(await incident(monitored)).sourceRecovery;assert.ok(noted);
+ assert.equal(done(await call('incidents.page',{incident:monitored})).outcome,'paging');
+ await tick(1);assert.deepEqual(sent(),[toTom]);
+ await acknowledge(monitored);await api('/api/archive');
+ assert.ok((await incident(monitored)).sourceRecovery,'The monitor’s recovery is still what the incident reports');
+
+ // Company policy decides whether the page goes. Held means nothing until a person approves.
+ assert.equal((await w.adopt(heldPolicy())).status,200);
+ const held=(await w.http('/api/command',{type:'manual-page',service:'bookings',title:'Invoices failing',severity:'critical',operationId:randomUUID()}).then(r=>r.json())).id;
+ await tick(1);assert.deepEqual(sent(),[],'A recorded manual page sends nothing');
+ const waiting=await call('incidents.page',{incident:held});
+ assert.equal(waiting.decision.disposition,'approval');
+ await tick(1);assert.deepEqual(sent(),[]);
+ const {approval}=await api('/agents/api/approvals/'+waiting.result._meta['com.runeditrun/approval'].id);
+ assert.ok(JSON.stringify(approval.summary).includes('Tom Okafor'),'The approver sees who will be messaged');
+ assert.equal((await api('/agents/api/approvals/'+approval.id+'/approve',{revision:approval.revision,summary_sha256:approval.summary_sha256})).approval.state,'executed');
+ await tick(1);assert.deepEqual(sent(),[toTom]);
+ const blocked=autonomousPolicy();blocked.rules.push({id:'no-messages',class:'external',do:'blocked'});
+ assert.equal((await w.adopt(blocked)).status,200);
+ const refused=await declare('Policy says no');assert.equal(error(await call('incidents.page',{incident:refused})).code,'policy_blocked');
+ await tick(6);assert.deepEqual(sent(),[toPriya],'The page already approved still reaches the backup');
+
+ // A client reads and pages only its own services, and its page dies with its grant.
+ assert.equal((await w.adopt(autonomousPolicy())).status,200);
+ const token='synthetic-requested-page-client-'+randomBytes(12).toString('hex');
+ const client=await api('/api/automation/clients',{name:'Kilnbook operations',key:token,services:['bookings'],permissions:['incidents:write']},201);
+ assert.equal(error(await call('incidents.page',{incident:alone},token)).code,'not_found');
+ const revoked=await declare('Client page');const own=done(await call('incidents.page',{incident:revoked},token));
+ assert.equal(own.outcome,'paging');assert.ok(!JSON.stringify(own).includes('Tom Okafor'),'Names need a grant that reads responders');
+ await api('/api/automation/clients/'+client.id+'/revoke',{revision:client.revision});
+ await tick(1);assert.deepEqual(sent(),[],'A withdrawn grant stops the unsent message');
+ await acknowledge(revoked);
+
+ // Pause stops the backup of a page that already reached the primary.
+ const paused=await declare('Paused halfway');done(await call('incidents.page',{incident:paused}));
+ await tick(1);assert.deepEqual(sent(),[toTom]);
+ await api('/agents/api/pause',{paused:true});
+ await tick(5);await tick(1);assert.deepEqual(sent(),[]);
+ await api('/agents/api/pause',{paused:false});
+
+ // People in the app use the same sender, and an agent Pause is not theirs.
+ const human=(await api('/api/command',{type:'declare',service:'bookings',title:'Priya noticed',summary:'Seen by a person',severity:'critical',alerts:[]})).id;
+ await api('/api/response/services/bookings',{baseVersion:0,defaultMode:'incident',recoveredNotice:'silent',rules:[],reason:'Declare for every alert'},201);
+ const incidents=async()=>(await api('/api/state')).incidents.length,count=await incidents();
+ assert.equal((await api('/api/command',{type:'page',incident:human})).outcome,'paging');
+ assert.equal(await incidents(),count,'A page never declares a second incident');
+ assert.equal((await api('/api/command',{type:'page',incident:human})).outcome,'already_paging');
+ await api('/agents/api/pause',{paused:true});
+ await tick(1);assert.deepEqual(sent(),[toTom]);
+ await api('/agents/api/pause',{paused:false});
+
+ await acknowledge(human);
+
+ // A revoked agent's unsent page stays unsent.
+ const orphan=await declare('Agent revoked');done(await call('incidents.page',{incident:orphan}));
+ await api('/agents/api/agents/'+encodeURIComponent(w.context.agentId)+'/revoke',{});
+ await tick(1);await tick(6);assert.deepEqual(sent(),[]);
+ w.context.agentId='responder-'+randomUUID();
+
+ // Erasing an incident takes its page along. A business Stop ends an agent's unsent page.
+ const erased=await declare('Erase me');done(await call('incidents.page',{incident:erased}));
+ const pages=async()=>(await api('/api/state')).alerts.filter(row=>row.source==='page:incident'&&row.key===erased).length;
+ assert.equal(await pages(),1);
+ await api('/api/erasure/incident/'+erased,{workspaceRevision:(await api('/api/state')).revision,confirmation:'erase '+erased});
+ assert.equal(await pages(),0);
+ await tick(1);assert.deepEqual(sent(),[]);
+ const stopped=await declare('Stopped before it left');done(await call('incidents.page',{incident:stopped}));
+ // A restored archive keeps the record and never sends it.
+ const archive=await api('/api/archive');
+ await w.db.prepare('UPDATE bs_settings SET stopped=1 WHERE singleton=1').run();
+ now+=minute;await w.time(now);await (await fetch(w.origin+'/cdn-cgi/local/scheduled')).body?.cancel();
+ assert.deepEqual(sent(),[],'Stop reaches a page that was queued before it');
+ await w.db.prepare('UPDATE bs_settings SET stopped=0 WHERE singleton=1').run();
+ const restored=await w.http('/api/restore',{mode:'replace',archive});assert.equal(restored.status,200,await restored.clone().text());await restored.body?.cancel();
+ for(let pass=0;pass<4;pass++){now+=3*minute;await w.time(now);await (await fetch(w.origin+'/cdn-cgi/local/scheduled')).body?.cancel()}
+ assert.deepEqual(sent(),[],'A restored page never sends');
+ console.log('PASS requested pages: agent, client and person; primary then backup, one message each, acknowledgement, replay, policy hold and block, Pause, Stop, revoked grant, nobody on call, erasure and restore');
+}finally{await w.close()}

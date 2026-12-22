@@ -76,6 +76,9 @@ export async function nativeAccess(env: Bindings, ctx: NativePrincipal, permissi
   return { state, member, client, services, guard, principal: ctx }
 }
 
+/** What delayed agent work retains, so it can be refused when that authority ends. */
+export const principalCustody = (access: NativeAccess) => JSON.stringify({person:{id:access.member.id},agent:access.principal.agent,scopes:access.principal.scopes,clientId:access.principal.clientId,consent:access.principal.consent})
+
 export async function persistNative(env: Bindings, access: NativeAccess, extra: (token: string) => D1PreparedStatement[] = () => []) {
   const token = crypto.randomUUID()
   const operation = operations.get(env.DB)
@@ -86,7 +89,7 @@ export async function persistNative(env: Bindings, access: NativeAccess, extra: 
     ;(access.state.apiOperations??=[]).push({...operation})
   }
   const durable = (access.state.apiOutbox ?? []).filter(item => access.state.incidents.some(incident => incident.timeline.some(entry => entry.id === item.entry && entry.metadata?.agent?.agent.id === access.principal.agent.id)))
-  const who=JSON.stringify({person:{id:access.member.id},agent:access.principal.agent,scopes:access.principal.scopes,clientId:access.principal.clientId,consent:access.principal.consent})
+  const who=principalCustody(access)
   const deadlines=access.state.incidents.flatMap(incident=>(incident.deadlines??[]).filter(deadline=>incident.timeline.some(entry=>entry.id==='deadline:'+deadline.id&&entry.metadata?.agent?.agent.id===access.principal.agent.id)))
   const result = await env.DB.batch([...workspaceWrite(env.DB, access.state, access.state.revision, access.guard, token), ...extra(token), ...(operation?[env.DB.prepare('UPDATE oc_agent_operations SET operation=? WHERE id=? AND EXISTS(SELECT 1 FROM workspace_control WHERE write_token=?)').bind(JSON.stringify(operation),operation.id,token)]:[]),
     ...durable.map(item => env.DB.prepare(`INSERT OR IGNORE INTO oc_agent_outbox(outbox,principal) SELECT ?,? WHERE EXISTS(SELECT 1 FROM workspace_control WHERE write_token=?)`).bind(item.id,who,token)),
@@ -107,7 +110,9 @@ export function nativeAudit(env: Bindings, ctx: ToolContext, kind: string, id: s
 
 export async function nativeCall<T>(run: () => Promise<T> | T): Promise<T> {
   try { return await run() } catch (error) {
-    if (error instanceof Fault) throw new ToolRefusal(error.status === 409 ? 'revision_conflict' : error.status === 404 ? 'not_found' : error.status === 403 ? 'native_authority_required' : error.status===401?'unauthenticated':error.status===429?'rate_or_capacity_limit':error.status===413?'request_too_large':error.status===503?'storage_unavailable':'native_request_invalid', error.message, error.conflictFields)
+    if (error instanceof Fault) throw new ToolRefusal(error.status === 409 ? 'revision_conflict' : error.status === 404 ? 'not_found' : error.status === 403 ? 'native_authority_required' : error.status===401?'unauthenticated':error.status===429?'rate_or_capacity_limit':error.status===413?'request_too_large':error.status===503?'storage_unavailable':'native_request_invalid', error.message,
+      // A missing record and one outside this grant must read the same, so that refusal carries no reason.
+      error.status === 404 ? error.conflictFields : { reason: error.message, ...error.conflictFields })
     throw error
   }
 }

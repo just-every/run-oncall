@@ -1,3 +1,4 @@
+import {sourceAlertIds} from '../manual-pages/page-alert.ts';
 import {authority,fail,type Incident,type Member,type State} from '../family/response-operations/domain.ts';
 import type {PolicyContext} from '../manual-pages/model.ts';
 import type {IncidentDeadline} from './types.ts';
@@ -59,8 +60,12 @@ export function afterDeadlineCommand(state:State,incident:Incident,actor:Member,
  }
  if(incident.state==='resolved'||incident.sourceRecovery)cancelDeadlines(incident,at,incident.sourceRecovery?'Source recovered; no re-trigger obligation':'Incident resolved; no re-trigger obligation');
 }
+const sourcesRecovered=(state:State,incident:Incident)=>{
+ const ids=sourceAlertIds(state,incident);
+ return ids.length>0&&ids.every(id=>state.alerts.some(a=>a.id===id&&a.state==='recovered'));
+};
 export function stopRecoveredDeadlines(state:State,at:string) {
- for(const i of state.incidents)if(i.state==='resolved'||i.sourceRecovery||i.alerts.length>0&&i.alerts.every(id=>state.alerts.some(a=>a.id===id&&a.state==='recovered')))cancelDeadlines(i,at,i.state==='resolved'?'Incident resolved; no re-trigger obligation':'Source recovered; no re-trigger obligation');
+ for(const i of state.incidents)if(i.state==='resolved'||i.sourceRecovery||sourcesRecovered(state,i))cancelDeadlines(i,at,i.state==='resolved'?'Incident resolved; no re-trigger obligation':'Source recovered; no re-trigger obligation');
 }
 export function fireDeadline(state:State,incident:Incident,d:IncidentDeadline,at:string,context:PolicyContext) {
  if(d.state!=='pending'||Date.parse(d.dueAt)>Date.parse(at))return false;

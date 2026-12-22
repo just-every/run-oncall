@@ -1,6 +1,6 @@
 # Agents for incident coordination
 
-Keep your existing pager primary. Reading incidents and importing records do not turn on paging. Changing a service-bound direct escalation is a separate live operation governed by company policy.
+Keep your existing pager primary. Reading, declaring or importing records messages nobody. An agent messages a person only by calling [`oncall.incidents.page`](#page-the-person-on-call). Changing a service-bound direct escalation is a separate live operation governed by company policy.
 
 Open Agents (`/agents`) to inspect decisions, pending approvals, reviews and Pause. An agent acts for its current sponsoring person. Company policy chooses autonomous work, review, approval or refusal for each applicable risk class. There is no preset permission to act. Missing or expired policy, unanswered classes, Pause, revoked consent and native access restrictions stop the next agent effect.
 
@@ -13,6 +13,7 @@ Open Agents (`/agents`) to inspect decisions, pending approvals, reviews and Pau
 | Correct alert grouping | A designated agent can inspect, merge and split within one service, retaining both timelines. |
 | Declare, update, acknowledge, resolve and add notes | An attributed coordination timeline; acknowledgment names an active responder and retains the machine actor |
 | Draft or accept a resolved incident review | The timeline records the agent and sponsor, any approvers and each accepted assessment. |
+| Page the person on call about a declared incident | One message to the primary, then the backup if nobody acknowledges, through the saved rota and the ordinary mail path |
 | Create follow-ups and submit evidence | The saved policy decides at every priority. Evidence can complete the record or leave it awaiting a person. |
 | Create schedules, review exact changes and apply overrides | Native revisions, coverage review digests, now/next coverage and retained history; no page is sent |
 | Dispatch an already authorized signed response event | The frozen minimal body goes to the approved recipient; authenticated acceptance and uncertainty remain distinct |
@@ -33,6 +34,50 @@ Start with `tools/list`. Read the service and incident with the agent’s own gr
    ```
 
 4. Read back `accepted` and the matching snapshot in `assertions` with the read tool or `oncall://incidents/{id}/review-material`. Under the original catalogue a draft uses standard and sensitive. Accepting or replacing a current acceptance uses commitment and sensitive. The company can permit, review, hold or block the call. A pending approval changes nothing. Approval records the approver separately from the agent who made the assessment. Earlier snapshots remain on the timeline. This decision cannot accept a human-review follow-up.
+
+## Page the person on call
+
+When you find a problem no check caught, declare the incident and then page about it. These are two calls, because declaring messages nobody.
+
+```json
+{"name":"oncall.incidents.page","arguments":{"incident":"incident-id","idempotency_key":"page-bookings-1"}}
+```
+
+It needs `incidents:write` and a declared incident that nobody has acknowledged. The class is `external` with a known counterparty: a message to a known person outside Oncall. Your company's policy for external messages decides whether it goes, waits for approval or is refused. An approver sees who would be messaged and in what order. A policy that uses the effect catalogue does not cover this tool and refuses it.
+
+Read `outcome` and `message` in the answer:
+
+| Outcome | Meaning |
+| --- | --- |
+| `paging` | The message is queued and leaves within about a minute. `recipients` lists each person, step, time and status. |
+| `already_paging`, `already_paged` | This incident already has a page. Nothing more is sent. `recipients` shows what was sent. |
+| `nobody_on_call` | No one is on call for this service. Nothing was sent. Tell your sponsor another way. |
+| `not_sendable` | Somebody is responsible, but no message can reach them. The reason is given for each person. |
+| `held_by_rule` | A coordination rule or maintenance window on this service is holding notifications. |
+
+Call it again with a new idempotency key to see whether the message was sent. Names appear only for a grant that can also read responders or schedules; otherwise you see member IDs. Stop, Pause, an expired policy or a withdrawn grant stops an agent's page before its next message. A later policy change does not recall a page already accepted. Acknowledge the incident to stop it.
+
+## Record who a manual page names
+
+`oncall.incidents.update` with `change` set to `manual-page` declares a new incident and records who was asked. It messages nobody. Send these fields, and no `incident` or `revision`:
+
+| Field | Value |
+| --- | --- |
+| `service`, `title` | Required |
+| `operationId` | Required: your own ID, 16–100 letters, digits, `_` or `-`. Repeating it returns the same incident. |
+| `severity` | `critical` (default), `warning` or `info` |
+| `urgency`, `priority`, `description`, `incidentType` | Optional |
+| `users` or `policy` | Optional, not both: active responder IDs, or a service ID that has an escalation policy |
+
+```json
+{"name":"oncall.incidents.update","arguments":{"change":"manual-page","service":"bookings","title":"Bookings failing since release 2.4.0","severity":"critical","operationId":"bookings-release-2-4-0","idempotency_key":"manual-1"}}
+```
+
+## See what is open
+
+`oncall.triage.list` lists incidents unless `kind` is `alerts`. `openAlerts` counts every active alert in the services you can read, so an empty incident list does not mean nothing is wrong. With `kind` set to `alerts` it lists alerts that have no incident. On an alert, `decision` explains only who owns it. `paging` says whether Oncall is paging somebody about it, whom and at which step. It is null when no page was started.
+
+When Oncall refuses a call for its own reasons, the error carries a `reason` in plain words beside its code. `not_found` carries none: a missing record and one outside your grant answer alike.
 
 ## Correct alert grouping
 
@@ -337,6 +382,7 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 | `oncall.incidents.grouping` | `incidents:read` | `standard` | `standard`: `tests/agent-door.mjs` (`grouping-inspect`) |
 | `oncall.incidents.list` | `incidents:read` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`incidents-list`); `sensitive`: `tests/agent-door.mjs` (`incidents-list`) |
 | `oncall.incidents.merge` | `grouping:write` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`grouping-merge`); `sensitive`: `tests/agent-door.mjs` (`grouping-merge`) |
+| `oncall.incidents.page` | `incidents:write` | `external` | `external`: `tests/agent-door.mjs` (`page`) |
 | `oncall.incidents.read` | `incidents:read` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`incident-read`, `erase-read`); `sensitive`: `tests/agent-door.mjs` (`incident-read`, `erase-read`) |
 | `oncall.incidents.receipt` | `incidents:write` | `standard` | `standard`: `tests/agent-door.mjs` (`incidents-receipt`) |
 | `oncall.incidents.resolve` | `incidents:write` | `commitment`, `sensitive` | `commitment`: `tests/agent-door.mjs` (`resolve`); `sensitive`: `tests/agent-door.mjs` (`resolve`) |

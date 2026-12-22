@@ -1,3 +1,4 @@
+import {isAgentPage,isPageAlert,pageCustody,pageSource} from './manual-pages/page-alert'
 import { removeServiceDelegation } from './incident-workflows/template-access.ts'
 import { removeStanding } from './incident-workflows/checklist-standing.ts'
 import type {DirectLevel} from './schedule-coordination/direct'
@@ -168,6 +169,15 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
    // A raised run also keeps the incident its earlier epoch was assigned in.
    for(const run of state.alerts.map(a=>a.onCall))for(const epoch of [run,run?.raise?.prior])if(epoch?.incident===id){epoch.incident=null;remember('oc_alerts')}
    remove('incidents','oc_incidents',i=>i.id===id)
+   // The pages asked for about this incident are its own records.
+   if(state.alerts.some(alert=>isPageAlert(alert)&&alert.key===id)){
+    const pages=new Set(state.alerts.filter(alert=>isPageAlert(alert)&&alert.key===id).map(alert=>alert.id))
+    const signals=new Set(state.events.filter(event=>event.source===pageSource&&event.key===id).map(event=>event.id))
+    for(const other of state.incidents)if(other.alerts.some(alert=>pages.has(alert))){other.alerts=other.alerts.filter(alert=>!pages.has(alert));other.revision++;updated.oc_incidents=(updated.oc_incidents??0)+1}
+    remove('audit','oc_audit',entry=>signals.has(entry.id)||!!entry.metadata&&signals.has((entry.metadata as {event?:string}).event??''))
+    remove('events','oc_events',event=>signals.has(event.id))
+    remove('alerts','oc_alerts',alert=>pages.has(alert.id))
+   }
    remove('apiOperations','oc_api_operations',o=>o.entity===id)
    // Relations retain the other incident, but sever the erased source and any
    // copied relation description. A surviving split keeps its declaration.
@@ -203,6 +213,8 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
    if(id===sponsor)fail('Use another administrator to erase this member',409)
    const agentJobs=(await db.prepare("SELECT outbox FROM oc_agent_outbox WHERE json_extract(principal,'$.person.id')=?").bind(id).all<{outbox:string}>()).results.map(row=>row.outbox)
    outbox(row=>agentJobs.includes(row.id))
+   // A page this person's agent asked for loses its authority here, so an unsent message stays unsent.
+   statements.push(db.prepare("DELETE FROM oc_agent_outbox WHERE outbox GLOB 'page:*' AND json_extract(principal,'$.person.id')=?").bind(id))
    const agentDeadlines=(await db.prepare("SELECT deadline FROM oc_agent_deadlines WHERE json_extract(principal,'$.person.id')=?").bind(id).all<{deadline:string}>()).results.map(row=>row.deadline)
    for(const incident of state.incidents)for(const deadline of incident.deadlines??[])if(agentDeadlines.includes(deadline.id)&&deadline.state==='pending'){deadline.state='cancelled';deadline.endedAt=new Date().toISOString();deadline.outcome='Creator erased; no re-trigger obligation';incident.revision++}
    // Native UI events retain the same stable identities and cursor positions,
@@ -360,7 +372,7 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
   validateArchive(state)
   remember('oc_agent_team_receipts');remember('oc_agent_erasure_receipts');remember('oc_agent_schedule_receipts');remember('oc_agent_outbox');remember('oc_agent_operations');remember('oc_agent_deadlines')
   statements.push(db.prepare('DELETE FROM oc_agent_team_receipts'),db.prepare('DELETE FROM oc_agent_erasure_receipts'),...custody,db.prepare('DELETE FROM oc_agent_schedule_receipts'),
-    db.prepare('DELETE FROM oc_agent_outbox WHERE outbox NOT IN (SELECT value FROM json_each(?))').bind(JSON.stringify((state.apiOutbox??[]).map(row=>row.id))),
+    db.prepare('DELETE FROM oc_agent_outbox WHERE outbox NOT IN (SELECT value FROM json_each(?))').bind(JSON.stringify([...(state.apiOutbox??[]).map(row=>row.id),...state.alerts.filter(isAgentPage).map(alert=>pageCustody(alert.id))])),
     db.prepare("DELETE FROM oc_agent_operations WHERE json_extract(operation,'$.entity') NOT IN (SELECT value FROM json_each(?))").bind(JSON.stringify([...state.services.map(row=>row.id),...state.incidents.map(row=>row.id)])),
     db.prepare('DELETE FROM oc_agent_deadlines WHERE deadline NOT IN (SELECT value FROM json_each(?))').bind(JSON.stringify(state.incidents.flatMap(row=>(row.deadlines??[]).map(deadline=>deadline.id)))))
   // The digest holds no subject content. It also rejects old rows maliciously

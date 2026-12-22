@@ -27,6 +27,7 @@
       },
       "tests/intake.mjs",
       "tests/paging-sender.mjs",
+      "tests/requested-page.mjs",
       "tests/paging-urgency-raise.mjs",
       "tests/owner-signin-mail.mjs",
       "tests/routing.mjs"

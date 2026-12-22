@@ -17,6 +17,8 @@ import {validateDeadlines,validDeadlineEntry} from '../../incident-deadlines/arc
 import type {AckTimeout,IncidentDeadline} from '../../incident-deadlines/types.ts';
 import { manualCommand, finishManualRecords, type PolicyContext } from '../../manual-pages/model.ts';
 import { validateManualRecords } from '../../manual-pages/archive.ts';
+import { closeAnsweredPages, pageCommand } from '../../manual-pages/page.ts';
+import { pageSource } from '../../manual-pages/page-alert.ts';
 import type { AssignmentRule, ManualPage, ResponderRequest } from '../../manual-pages/types';
 import type { BusinessService } from '../../business-status/types.ts';
 import { validateBusinessStatus } from '../../business-status/archive.ts';
@@ -459,7 +461,7 @@ export function command(state:State,actor:Member,input:any,at=new Date().toISOSt
       }
       actor={...actor,id:actor.agent.client??actor.agent.agent.id};
     }
-    if(!['service','declare','manual-page','snooze','cancel-deadline','transition','reassign','assign-role','action','complete',...(actor.agent?['merge-incidents','split-incident','note','review','template-check','service-template',...(!actor.agent.client&&state.members.some(m=>m.id===actor.agent!.sponsor&&m.active&&m.role==='admin')?['member']:[])]:[])].includes(input.type))fail('Machine action is not authorized',403);
+    if(!['service','declare','manual-page','snooze','cancel-deadline','transition','reassign','assign-role','action','complete',...(actor.agent?['page','merge-incidents','split-incident','note','review','template-check','service-template',...(!actor.agent.client&&state.members.some(m=>m.id===actor.agent!.sponsor&&m.active&&m.role==='admin')?['member']:[])]:[])].includes(input.type))fail('Machine action is not authorized',403);
     if(input.type==='complete') {
       const action=state.incidents.find(i=>i.id===input.incident)?.actions.find(a=>a.id===input.action);
       if(!actor.agent&&action?.completionPolicy!=='evidence')fail('Human review requires a current human session',403);
@@ -468,7 +470,7 @@ export function command(state:State,actor:Member,input:any,at=new Date().toISOSt
   }
   const responseRevision = isResponseChange(input.type) ? state.incidents.find(i=>i.id===input.incident)?.revision : undefined;
   const beforeLinks = grouping ? state.incidents.map(i=>({id:i.id,alerts:[...i.alerts],marker:i.sourceRecovery?structuredClone(i.sourceRecovery):undefined})) : [];
-  const result=['snooze','cancel-deadline','acknowledgment-timeout'].includes(input.type)?deadlineCommand(state,actor,input,at,context):['manual-page','user-assignment','request-responders','respond-request','cancel-request'].includes(input.type)?manualCommand(state,actor,input,at,context,data=>applyCommand(state,actor,data,at) as Incident):applyCommand(state,actor,input,at);
+  const result=input.type==='page'?pageCommand(state,actor,input,at):['snooze','cancel-deadline','acknowledgment-timeout'].includes(input.type)?deadlineCommand(state,actor,input,at,context):['manual-page','user-assignment','request-responders','respond-request','cancel-request'].includes(input.type)?manualCommand(state,actor,input,at,context,data=>applyCommand(state,actor,data,at) as Incident):applyCommand(state,actor,input,at);
   for (const prior of beforeLinks) {
     const changed=state.incidents.find(i=>i.id===prior.id)!;
     if(JSON.stringify(prior.alerts)===JSON.stringify(changed.alerts))continue;
@@ -487,6 +489,7 @@ export function command(state:State,actor:Member,input:any,at=new Date().toISOSt
       finishManualRecords(incident,actor,at);
       enqueueEvents(state,incident,input,actor);
     }
+    closeAnsweredPages(state,incident,at);
     refreshIncidentRecovery(state,incident,at,undefined,actor);
   }
   if(actor.agent){
@@ -500,7 +503,8 @@ export function command(state:State,actor:Member,input:any,at=new Date().toISOSt
     }
     const attribution=JSON.parse(JSON.stringify(actor.agent)) as AgentAttribution;
     for(const incident of state.incidents)for(const entry of incident.timeline)if(!priorEntries!.has(entry.id))entry.metadata={...entry.metadata,agent:attribution};
-    for(const entry of state.audit.slice(priorAudit))entry.metadata={...entry.metadata,agent:attribution};
+    // The admission of a requested page is the source's own entry, as for every alert.
+    for(const entry of state.audit.slice(priorAudit))if(entry.actor!=='source:'+pageSource)entry.metadata={...entry.metadata,agent:attribution};
   }
   return result;
 }
@@ -690,12 +694,14 @@ function applyCommand(
           !state.alerts.some((a) => a.id === id && (a.service === service.id || a.service===null&&state.intakeSources?.some(source=>a.source==='intake:'+source.id&&source.routing?.scope.includes(service.id)))),
       )
     )
-      fail("Invalid linked alerts");
+      fail("Invalid linked alerts. Each one must be an existing alert on this service; declare one incident per service");
     const linked = state.incidents.find((incident) =>
       incident.alerts.some((id) => ids.includes(id)),
     );
     if (linked)
-      fail(`An incident already exists for this alert: ${linked.title}. Open it from Alerts & events.`, 409);
+      // The linked incident may belong to a service the asking agent cannot read.
+      throw new Fault(409, `An incident already exists for this alert: ${linked.title}. Open it from Alerts & events.`,
+        {reason: 'An incident already exists for one of these alerts'});
     const incident: Incident = {
       id: crypto.randomUUID(),
       title: text(input.title, "title", 300),

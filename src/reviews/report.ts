@@ -1,3 +1,4 @@
+import {sourceAlertIds} from '../manual-pages/page-alert.ts';
 import { fail, type Entry, type Event, type Incident, type State } from '../family/response-operations/domain.ts';
 
 type SourceKind = 'structured' | 'legacy-derived' | 'source-event';
@@ -46,7 +47,7 @@ function sourceRecovery(state: State, incident: Incident, start: number, problem
   const result = (status: ResponseDuration['status'], seconds: number | null, reason: string, event?: Event): ResponseDuration =>
     ({status, seconds, sourceEntryId: event?.id ?? null, sourceAt: event?.acceptedAt ?? null, sourceKind: event ? 'source-event' : null, reason, evidence: event?.evidence || null});
   if (problem) return result('unknown', null, problem);
-  const alerts = incident.alerts.map(id => state.alerts.find(a => a.id === id));
+  const alerts = sourceAlertIds(state, incident).map(id => state.alerts.find(a => a.id === id));
   if (!alerts.length) return result('unknown', null, 'No linked alerts; no source can observe recovery');
   if (alerts.some(a => !a)) return result('unknown', null, 'A linked alert is no longer retained');
   if (alerts.some(a => a!.state === 'active')) return result('censored', (now - start) / 1000, 'A linked alert is still active at generatedAt; seconds is a lower bound');

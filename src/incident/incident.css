@@ -153,3 +153,5 @@ body:has(.incident-sheet[open], .incident-people-dialog[open]) { overflow: hidde
 }
 
 .incident-sheet .recent-changes > summary { display: none; }
+.incident-page-on-call { margin-top: 12px; display: grid; gap: 8px; justify-items: start; }
+.incident-page-on-call > p { margin: 0; }

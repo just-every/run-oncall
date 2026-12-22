@@ -5,6 +5,7 @@ import {leaveAfterSaving} from '../app/autosave/leaveGuard';
 import {IncidentHead} from './IncidentHead';
 import {PeoplePicker} from './PeoplePicker';
 import {NextStep} from './NextStep';
+import {PageOnCall} from '../manual-pages/PageOnCall';
 import {Runbook} from './Runbook';
 import {Timeline} from './Timeline';
 import {MoreMenu, incidentActions, type IncidentAction} from './MoreMenu';
@@ -43,6 +44,7 @@ export function IncidentPage(incidentProps: IncidentProps) {
       <div className="incident-people"><PeoplePicker {...props} field="commander" label="Lead" /><PeoplePicker {...props} field="assignee" label="Assignee" /></div>
       <AcknowledgmentStatus incident={props.incident} state={props.state}/>
       <NextStep {...props} />
+      <PageOnCall {...props} />
       <div className="incident-body"><Runbook {...props} /><Timeline {...props} /></div>
     </section>
     {menu && <MoreMenu demo={props.demo && props.incident.state !== 'resolved'} canEdit={props.canEdit} close={() => setMenu(false)} choose={action => {setMenu(false);setAction(action);}} />}

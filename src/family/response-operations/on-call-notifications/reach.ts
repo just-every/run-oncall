@@ -10,15 +10,15 @@ import {notificationRulesRecord,type NotificationRules} from './rules'
 export type Reach={member:string;ok:boolean;reason:string}
 const roles=['admin','responder']
 
-/** Whether the engine could deliver a high-urgency page to this person today. */
-export async function reach(db:D1Database,env:Bindings,state:State,id:string):Promise<Reach> {
+/** Whether the engine could deliver a page of this urgency to this person today. */
+export async function reach(db:D1Database,env:Bindings,state:State,id:string,urgency:'high'|'low'='high'):Promise<Reach> {
   const no=(reason:string)=>({member:id,ok:false,reason})
   const m=state.members.find(x=>x.id===id)
   if(!m||!m.active||m.erased||m.machine||!roles.includes(m.role))return no('not an active responder or administrator')
   const row=notificationRulesRecord(state,id),data=row?.active?row.data as NotificationRules:{contacts:[],rules:[]}
-  const high=data.rules.filter(r=>r.urgency==='high')
+  const high=data.rules.filter(r=>r.urgency===urgency)
   const live=high.filter(r=>r.enabled!==false)
-  if(!live.length)return no(high.length?'held: only the person can turn their rules on':'no high-urgency notification rule')
+  if(!live.length)return no(high.length?'held: only the person can turn their rules on':`no ${urgency}-urgency notification rule`)
   const mode=pagingMailMode(env),owner=await db.prepare(activeOwner).bind(ownerAddress(env)??'').first<{member_id:string}>()
   const isOwner=owner?.member_id===id
   let why='no deliverable channel'

@@ -4,6 +4,7 @@ import {epochKeys,raisedText,recordBase,type OnCallEpoch,type OnCallRaise} from 
 import {coverage,scheduleServices,type Schedule} from '../schedules.ts';
 import {servicePolicy,type EscalationPolicy} from '../escalation.ts';
 import {fail,updateAdmissionDecision,type Alert,type Event,type State} from '../domain.ts';
+import {isPageAlert} from '../../../manual-pages/page-alert.ts';
 import {memberNotificationRules,type Contact,type NotificationRule} from './rules.ts';
 
 /** The alert retains the recipients, rules and times held for each step of its notification run. */
@@ -217,7 +218,7 @@ export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Sc
 export function stopReason(state:State,alert:Alert):string|null {
   const policy=alert.onCall?.policy;
   if(policy?.secondStep==='direct'&&!currentDirect(state,policy))return 'Direct policy paused or changed';
-  if(alert.state==='recovered')return 'Stopped by source recovery';
+  if(alert.state==='recovered')return isPageAlert(alert)?'Stopped: page closed':'Stopped by source recovery';
   const incidents = linkedIncidents(state,alert);
   if(incidents.some(i=>i.state==='resolved'))return 'Stopped: incident resolved';
   if(incidents.some(i=>i.state!=='declared'))return 'Stopped: incident acknowledged';

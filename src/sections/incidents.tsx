@@ -21,9 +21,13 @@ export function IncidentsSection() {
     <IncidentTriage onUpdated={revision => {setListedRevision(revision); w.observeRevision(revision);}} state={s} actor={actor} current={selected || undefined} select={open} busy={w.busy || listedRevision !== s.revision} run={w.run}>
       <div className="list-toolbar"><strong>Incidents</strong>{canEdit && <button className="primary" aria-label="Declare incident" onClick={() => setDeclare(!declare)}>Declare</button>}</div>
       {(declare || !s.incidents.length) && canEdit && <div className="inline-form"><h2>Declare incident</h2>
-        {s.services.length ? <Declare state={s} busy={w.busy} submit={async data => {
+        {s.services.length ? <Declare state={s} busy={w.busy} submit={async ({page: pageNow, ...data}) => {
           const result = await command(data);
-          if (result) {listScroll.current = window.scrollY;setDeclare(false);await selectIncident(result.id);}
+          if (result) {
+            const paged = pageNow ? await command({type: 'page', incident: result.id}) : null;
+            listScroll.current = window.scrollY;setDeclare(false);await selectIncident(result.id);
+            if (paged) w.setNotice(paged.message);
+          }
           return result;
         }} /> : <a href="/settings/services">Create a service first</a>}
       </div>}

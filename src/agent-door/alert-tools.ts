@@ -46,7 +46,15 @@ export function projectAlert(state: Pick<State, 'events' | 'intakeReceipts'>, al
     key: alert.key, generation: alert.generation, state: alert.state, urgency: alert.urgency ?? null,
     originalSeverity: alert.originalSeverity ?? first?.severity ?? receipts[0]?.severity ?? null,
     originalPriority: alert.originalPriority !== undefined ? alert.originalPriority : first?.priority ?? receipts[0]?.priority ?? null,
-    priority: alert.priority ?? null, suppressed: alert.suppressed, owner: alert.owner, observations }
+    priority: alert.priority ?? null, suppressed: alert.suppressed, owner: alert.owner, paging: alertPaging(alert), observations }
+}
+
+/** The coordination decision only picks an owner. Whether anybody is being paged is the notification run's to say. */
+function alertPaging(alert: Alert) {
+  const run = alert.onCall
+  if (!run) return null
+  const people = [...new Set(run.records.filter(record => record.step === run.step).flatMap(record => record.member ?? []))]
+  return { state: run.state, step: run.step, people, startedAt: run.startedAt, outcome: run.outcome ?? null }
 }
 
 // A whole merge can touch the entire service. Index the input once while

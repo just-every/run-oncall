@@ -1,3 +1,4 @@
+import { isPageAlert } from '../manual-pages/page-alert.ts';
 import type { State } from '../family/response-operations/domain.ts';
 import type { ResponseReport } from './report.ts';
 
@@ -5,7 +6,7 @@ import type { ResponseReport } from './report.ts';
 export function alertNoise(state: State, report: ResponseReport) {
   const from = Date.parse(report.cohort.from), to = Date.parse(report.cohort.to);
   const events = new Map(state.events.map(e => [e.id, e])), inRange = (at: string) => Date.parse(at) >= from && Date.parse(at) < to;
-  const alerts = state.alerts.filter(a => report.cohort.service === null || a.service === report.cohort.service).flatMap(alert => {
+  const alerts = state.alerts.filter(a => !isPageAlert(a)).filter(a => report.cohort.service === null || a.service === report.cohort.service).flatMap(alert => {
     const triggers = alert.events.map(id => events.get(id)).filter(e => e?.intent === 'trigger' && inRange(e.acceptedAt));
     return triggers.length ? [{alert, title: triggers.at(-1)!.title, triggers: triggers.length}] : [];
   });

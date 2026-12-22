@@ -22,6 +22,10 @@ Oncall checks the exact address with the Business relay when requesting consent,
 
 The scheduled job processes due email rules once. When an alert's email and text rules have the same due time, email goes first. A saved escalation policy controls when the next step begins and whether it pages the primary again or the backup. Rules whose delay falls outside their step are skipped. When there is no saved policy, the assigned person's matching rules run as one step. When a later trigger raises an open alert from low to high urgency, the high-urgency rules start from that trigger, at the first step of the same escalation policy. Low-urgency pages already sent stay in the log and pending ones stop. An acknowledged, resolved or recovered alert gets no new pages. Acknowledgment, resolution or source recovery stops later pages. The email contains the alert title, service, urgency and a link to the alert. The alert's delivery log shows the provider outcome, including refusal or failure.
 
+### Page about an incident no check caught
+
+A responder or an agent can [page the person on call](incidents.md#page-the-person-on-call) about a declared incident. The page uses the rules, sender, consent and limits on this page. Read its run and page log on the incident, or with `GET /api/on-call/notifications?incident=<id>`.
+
 ### Check a two-responder incident
 
 To page two people at the first scheduled opportunity, use one active [direct escalation](pagerduty-workspace.md#direct-escalation-to-people) level with **Notify everyone** (`assign_to_everyone`). Put both active responders on that level. Each needs an enabled high-urgency rule with zero delay and a distinct email address. The sender must support both recipients. Setting `MAIL_RECIPIENTS=any` cannot bypass Business permission or paging consent.

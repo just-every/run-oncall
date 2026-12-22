@@ -16,7 +16,7 @@ export function coordinationSummary(operation: string, args: Record<string, unkn
     if (args.priority) lines.push(`Priority ${args.priority}.`);
     if (Array.isArray(args.users)) lines.push(`Responders: ${args.users.map(person).join(', ')}.`);
     if (args.policy) lines.push(`Use ${state.services.find(row => row.id === args.policy)?.name ?? 'the selected escalation policy'}.`);
-    lines.push('Record coordination only; paging remains OFF.');
+    lines.push('Records coordination only. Nobody is messaged.');
   } else if (args.change === 'transition') lines.push(`Mark the incident ${incidentStateLabel(String(args.state))}.`);
   else if (args.change === 'template-check') {
     const item = incident?.template?.checklist.find(row => row.id === args.item);
