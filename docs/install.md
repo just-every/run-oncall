@@ -125,7 +125,7 @@ The update applies Oncall's additive migrations. Your data, owner and password a
 
 **Or let Run Edit Run host it.** [Run Edit Run](https://app.runeditrun.com/?product=oncall&plan=assisted) can set Oncall up on your own Cloudflare account and keep it updated; sign-ups are by request for now.
 
-Release 1 supports hosted incident coordination alongside your team's existing pager. Paging stays OFF; coordination does not need an independent standby. Release 2 paging and independent standby are not built. Keep the pager's routes and notification settings in place.
+Release 1 supports hosted incident coordination alongside your team's existing pager. Paging is off until you configure a [mail sender or text relay](paging.md); coordination does not need an independent standby, and none is built. Keep the pager's routes and notification settings in place.
 
 **Hosting is in `v0.3.0` and later.** Start with email off using your Cloudflare account. First prepare the owner in a separate checkout. Install `rer` first if you have not used the installer above. It provides its own Node and pnpm.
 

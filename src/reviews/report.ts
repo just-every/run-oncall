@@ -1,16 +1,16 @@
 import {sourceAlertIds} from '../manual-pages/page-alert.ts';
-import { fail, type Entry, type Event, type Incident, type State } from '../family/response-operations/domain.ts';
+import { fail, type Event, type Incident, type State } from '../family/response-operations/domain.ts';
+import { acknowledger, marks, type Acknowledger, type Mark } from './acknowledger.ts';
 
 type SourceKind = 'structured' | 'legacy-derived' | 'source-event';
 export type ResponseDuration = {
   status: 'measured' | 'censored' | 'unknown'; seconds: number | null;
   sourceEntryId: string | null; sourceAt: string | null; sourceKind: SourceKind | null;
   reason: string; evidence: string | null;
+  /** On an acknowledgement time only: who recorded it, and for whom. */
+  acknowledgedBy?: Acknowledger;
 };
-type LifecycleEntry = Entry & { lifecycle?: { from: string | null; to: string; evidence?: string } };
-type Mark = { entry: Entry; from: string | null; to: string; kind: SourceKind; evidence?: string };
 const day = 86_400_000;
-const states = ['declared', 'acknowledged', 'mitigating', 'recovered', 'resolved'];
 
 // Date.parse alone silently normalizes dates such as February 30.
 function clock(value: unknown): number {
@@ -23,21 +23,6 @@ function clock(value: unknown): number {
       hour > 23 || minute > 59 || second > 59 || Number(m[8] ?? 0) > 23 || Number(m[9] ?? 0) > 59) return NaN;
   return Date.parse(value);
 }
-function marks(incident: Incident): Mark[] {
-  return incident.timeline.flatMap((entry: LifecycleEntry): Mark[] => {
-    if (entry.lifecycle) return [{entry, ...entry.lifecycle, kind: 'structured'}];
-    if (entry.kind === 'declared') return [{entry, from: null, to: 'declared', kind: 'legacy-derived'}];
-    if (entry.kind === 'bulk-resolve') return [{entry, from: null, to: 'resolved', kind: 'legacy-derived'}];
-    if (entry.kind === 'bulk-acknowledge') return [{entry, from: 'declared', to: 'acknowledged', kind: 'legacy-derived'}];
-    const match = entry.kind === 'transition' && /^(\w+) → (\w+): /u.exec(entry.text);
-    return match && states.includes(match[1]) && states.includes(match[2])
-      ? [{entry, from: match[1], to: match[2], kind: 'legacy-derived'}] : [];
-  });
-}
-/** Who took the incident: the person a machine named when it recorded the acknowledgment, otherwise whoever made the entry. */
-export const acknowledgedBy = (entry: Entry) => (entry as LifecycleEntry & {lifecycle?: {member?: string | null}}).lifecycle?.member ?? entry.actor;
-/** The first explicit acknowledgement entry, the one acknowledgement time is measured to. */
-export const firstAcknowledgement = (incident: Incident) => marks(incident).find(m => m.to === 'acknowledged')?.entry;
 function value(status: ResponseDuration['status'], seconds: number | null, mark: Mark | undefined, reason: string): ResponseDuration {
   return {status, seconds, sourceEntryId: mark?.entry.id ?? null, sourceAt: mark?.entry.at ?? null,
     sourceKind: mark?.kind ?? null, reason, evidence: mark?.evidence ?? null};
@@ -77,7 +62,7 @@ function durations(state: State, incident: Incident, now: number) {
     : value(pending ? 'censored' : 'unknown', pending ? (now - start) / 1000 : null, declaration, reason);
   const acknowledgement = lifecycle.find(m => m.to === 'acknowledged');
   const resolution = lifecycle.findLast(m => m.to === 'resolved');
-  const mtta = acknowledgement ? measured(acknowledgement) : missing(incident.state === 'declared',
+  const mtta: ResponseDuration = acknowledgement ? {...measured(acknowledgement), acknowledgedBy: acknowledger(state, acknowledgement.entry, incident)} : missing(incident.state === 'declared',
     incident.state === 'declared' ? 'No acknowledgement observed by generatedAt; seconds is a lower bound' : 'No acknowledgement entry; later state does not establish an acknowledgement time');
   const mttr = incident.state === 'resolved'
     ? resolution ? measured(resolution) : missing(false, 'Resolved state has no resolution entry')
@@ -144,7 +129,7 @@ export function responseReport(state: State, input: {from?: string; to?: string;
       unassignableDeclarations: state.incidents.filter(i => (input.service === undefined || i.service === input.service) && !Number.isFinite(clock(i.createdAt))).length,
       inclusion: 'createdAt declaration in UTC [from,to); every matching incident retained regardless of state, severity, service configuration or metric availability; endpoints observed through generatedAt'},
     definitions: {
-      mtta: 'Declaration to first explicit acknowledgement; resolution never implies acknowledgement',
+      mtta: 'Declaration to first explicit acknowledgement; resolution never implies acknowledgement. acknowledgedBy says whether a person or an agent recorded it, and the responder an agent named. byAgent counts the measured ones an agent recorded: they are not a person\'s response time',
       mttr: 'Declaration to final resolution; unresolved incidents are right-censored at generatedAt',
       recovery: 'Declaration to last evidenced human recovery attestation after any later mitigation; not independently verified recovery',
       sourceRecovery: 'Declaration to acceptance of the last recovery event reported by the sources of every linked alert; censored while a linked alert is active, unknown without linked alerts',
@@ -160,7 +145,7 @@ export function responseReport(state: State, input: {from?: string; to?: string;
       'Source-reported recovery is what the monitoring sources reported, as accepted by Oncall; neither it nor a human attestation is independent verification of recovery.',
       'Explicitly erased incidents retain only an anonymous declaration case with service and timestamp: all durations are unknown and the denominator stays visible. Earlier erasures made before this capability cannot be reconstructed. Unassignable declaration timestamps are separately counted.',
     ],
-    aggregates: {mtta: aggregate(incidents.map(i => i.mtta)), mttr: aggregate(incidents.map(i => i.mttr)), recovery: aggregate(incidents.map(i => i.recovery)), sourceRecovery: aggregate(incidents.map(i => i.sourceRecovery))},
+    aggregates: {mtta: {...aggregate(incidents.map(i => i.mtta)), byAgent: incidents.filter(i => i.mtta.status === 'measured' && i.mtta.acknowledgedBy?.by === 'agent').length}, mttr: aggregate(incidents.map(i => i.mttr)), recovery: aggregate(incidents.map(i => i.recovery)), sourceRecovery: aggregate(incidents.map(i => i.sourceRecovery))},
     incidents};
 }
 export type ResponseReport = ReturnType<typeof responseReport>;
