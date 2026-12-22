@@ -1,3 +1,76 @@
+# 0.5.87 · 2026-12-22
+
+Pages are more often worth waking for, and the person woken can act. A wrong recovery is refused instead of paging, an agent can quieten one noisy alert for a stated time, a responder without a password signs in from the page email, and an agent can rotate or revoke a source it opened.
+
+**Check your senders: a wrong recovery now gets an error.** It used to get `201` or `202`, and some of them paged somebody. Now nothing changes and nobody is paged:
+
+- `400` names the field to correct: a missing `title` or other required field, an `intent` that is not exactly `recover` (such as `resolved`), or an `evidence` link that is not an absolute HTTP or HTTPS URL. Leave `evidence` out if you have no link.
+- `409` means the `generation` is an old one that already recovered, or was never opened while another is open. The answer names the open ones. Send the generation the trigger carried.
+
+Correct the event and send it again. The alert stays open until a right recovery arrives. A first alert is treated as before: an unreadable one still pages, and an unusable link costs only the link.
+
+- **Quieten one noisy alert.** `oncall.alerts.quieten` holds its pages, or lowers it to low urgency, until a stated time with a stated reason. The longest is seven days. It covers that alert's source, service, environment and key, including the next times it opens. A higher severity, urgency or priority ends it and pages at once, and every other alert pages as before. It ends by itself, or early with `oncall.alerts.end_quiet` or **Let it page again** on the alert. If the alert is then open and unanswered, it pages. The alert list and the week's report show who asked, until when, why and what still arrived.
+- **Sign in from the page email.** A responder with no password and no company sign-in gets a private **Sign in and open** link in the email. It works once, within 12 hours, for the address that person confirmed, and gives a responder's rights only. Everyone else gets the ordinary link.
+- **Rotate or revoke a source.** `oncall.integrations.rotate_source` and `oncall.integrations.revoke_source` work on a source the same agent opened. A source another agent or a person opened, or that a person has since saved, is refused with the reason. Alerts a revoked source opened stay open, and no event can recover them.
+- **Clearer tools.** Every tool has its own description. A call with a missing or wrong argument says which one and what it needs.
+
+What the new tools need:
+
+| Tool | Grant | Policy classes |
+| --- | --- | --- |
+| `oncall.alerts.quieten` | `incidents:write` | live |
+| `oncall.alerts.end_quiet` | `incidents:write` | standard |
+| `oncall.integrations.rotate_source` | `endpoints:write`, administrator sponsor | access |
+| `oncall.integrations.revoke_source` | `endpoints:write`, administrator sponsor | access |
+
+Existing grants stay as they are, and company policy decides each call. A company on the `rer-agent-classes/2` effect catalogue cannot use these four tools yet.
+
+Limits:
+
+- Quiet time holds pages only. Automatic incidents and response rules still run. Nobody can quieten a whole service with it.
+- To lengthen a time set with mode `low`, end it first, or use mode `hold`.
+- On a service with a rota but no saved escalation, an alert that opened during a quiet time pages the person who was on call when it opened.
+- A recovery for a generation that was never opened is accepted when nothing is open, because it may have arrived before its own alert.
+- The sign-in link needs Business mail. Whoever opens it first is signed in, so it must not be forwarded.
+- Stop, turning pages off or changing the address ends an unused link. It does not end a session already opened, which lasts up to 12 hours. Deactivating the person ends it at once. An open session follows the person's current role.
+
+### Upgrade from 0.5.86
+
+Upgrade from v0.5.86 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session. Stop if the view is unavailable or incomplete. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the serving installation database directly. Require two zero counts in one fresh read immediately before the change. Stop on missing or conflicting evidence.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
+
+No new migration. Keep 0189 and 0190, the same stores and bindings, a protected archive, the project pin at rer 0.2.233 and the installed launcher at 0.2.238 or later. For hosted D1, record a Time Travel bookmark and serving Worker version immediately before upgrade. Keep PagerDuty primary.
+
+Refresh tool discovery after the upgrade. A request to open an alert source that was waiting for approval before the upgrade can answer `approval_evidence_changed`. Nothing runs in that case. Make the call again with a new idempotency key.
+
+After the upgrade, look at what your senders get back for a recovery. A `400` or `409` means the recovery was refused and its alert is still open; correct the sender as the answer says.
+
+### Return to 0.5.86
+
+Use the same stores and bindings. No migration needs reversing. Do these steps first; skipping one can lose a page.
+
+1. End every quiet time with `oncall.alerts.end_quiet` or **Let it page again**. The earlier version does not know about quiet time, so an alert left held or lowered would not page when its time ends.
+2. Let running pages finish, or acknowledge them. The earlier version does not page the backup for a page that started when a quiet time ended.
+3. Repeat the two zero counts above, and require zero here too:
+
+```sql
+SELECT count(*) FROM oc_alerts, json_each(oc_alerts.data,'$.quiet') q WHERE json_extract(q.value,'$.ended') IS NULL AND julianday(json_extract(q.value,'$.until'))>julianday('now');
+```
+
+If any alert was ever quietened, even if that has ended, 0.5.86 pages and takes alerts as normal but refuses to erase a record or restore an archive with `Invalid archive object fields`. Both work again on 0.5.87. Archives made by 0.5.87 with quiet times in them restore only on 0.5.87 or later.
+
+Unused sign-in links stop working. Sessions already opened last until they expire. A rotated key keeps working and a revoked source stays closed. Keep incidents, pages, approvals and receipts. Never rewind the store, replay work or resend a page.
+
 # 0.5.86 · 2026-12-22
 
 An agent can now open an alert source, page the person on call about an incident, see who was paged and report the week.
