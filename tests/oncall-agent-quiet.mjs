@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import {createHash,randomBytes,randomUUID} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 import {agentRuntime} from './agent-door-runtime.mjs'
-import {autonomousPolicy} from '../src/modules/agent-door/conformance/crypto.mjs'
+import {readFile} from 'node:fs/promises'
+import {autonomousPolicy,canonical,signJws} from '../src/modules/agent-door/conformance/crypto.mjs'
+import {fixtureDeployment,localRelease} from './oncall-effect-release.mjs'
 
 const relay='https://relay.example.test/api/managed-mail/send',minute=60_000
 /** One noisy alert, quietened by an agent. The mail edge is the only substitute: what it receives is who was woken. */
@@ -84,4 +86,61 @@ export async function quietJourney() {
     console.log('PASS an agent quietens one alert; worse and different alerts, its end and a person still page')
   } finally {await w.close()}
 }
-if(import.meta.url===pathToFileURL(process.argv[1]).href)await quietJourney()
+/** The same agent and the same tools after its company moves to the effect catalogue. The company's own policy, enrollment,
+ * Stop and withdrawal decide each call. The agent opened its source under the first catalogue. */
+export async function effectCatalogueJourney() {
+  const document=JSON.parse(await readFile(new URL('./fixtures/effect-policy.json',import.meta.url)))
+  const ownerId=document.rules.find(rule=>rule.class==='customer-send').approver[0].slice(7),sha=value=>createHash('sha256').update(value).digest('hex')
+  const w=await agentRuntime({deployment:fixtureDeployment,ownerId,clock:Date.now()})
+  try {
+    const json=async(path,input,status=200)=>{const r=await w.http(path,input);assert.equal(r.status,status,path);return r.json()}
+    const alerts='incidents:read incidents:write',sources='endpoints:write integrations:read'
+    const names={[alerts]:['alerts.list','alerts.quieten','alerts.end_quiet','triage.list'],[sources]:['integrations.read','integrations.rotate_source','integrations.revoke_source']}
+    const release=await localRelease(w,true,Object.entries(names)),{signer,business}=w.context
+    assert.equal((await w.adopt()).status,200)
+    let key=randomBytes(32).toString('hex'),sent=0
+    const opened=await w.tool('oncall.integrations.create_source',{id:'probe',service:'agent-service',credential:{sha256:sha(key)},revision:0,idempotency_key:randomUUID()})
+    assert.equal(opened.result?.isError,false,JSON.stringify(opened.body))
+    const send=async(secret=key)=>{const r=await w.request(w.origin+'/api/ingress/probe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret},
+      body:JSON.stringify({source:'probe',eventId:'event-'+ ++sent,environment:'production',key:'index-lag',generation:'1',intent:'trigger',severity:'critical',title:'Index lag',observedAt:new Date(w.context.now()).toISOString()})});await r.body?.cancel();return r.status}
+    assert.equal(await send(),201)
+    const iat=Math.floor(w.context.now()/1000),revision={revision:w.context.revision+1,catalogue:document.catalogue,document_sha256:sha(canonical(document))}
+    const revision_signature=await signJws(signer.privateKey,signer.kid,'rer-agent-policy-revision+jwt',{...revision,v:1,iss:signer.issuer,business,confirmed_by:ownerId,confirmed_at:new Date(iat*1000).toISOString(),iat})
+    const adopt=options=>w.adopt(document,{receiver_authority:release.authority,catalogue:document.catalogue,revision_signature,revision:revision.revision,...options})
+    assert.equal((await adopt()).status,200)
+    const grant=scope=>({seed:'oncall',scope,policy:{...revision,installation_id:signer.installationId,seq:w.context.seq,receiver:release.claim(names[scope][0]).receiver}})
+    const call=async(name,args={},scope=name.startsWith('alerts')||name.startsWith('triage')?alerts:sources)=>{
+      const r=await w.tool('oncall.'+name,/(read|list)$/.test(name)?args:{...args,idempotency_key:randomUUID()},grant(scope)),error=r.result?._meta?.['com.runeditrun/error']??r.body.error?.data
+      if(!error)assert.deepEqual(r.decision.classes.map(row=>row.class),['own-tool-work'],name)
+      return error?{refused:error.code}:r.result.structuredContent
+    }
+    for(const scope of [alerts,sources])assert.deepEqual((await w.mcp('tools/list',{},grant(scope))).result.tools.map(row=>row.name),names[scope].map(name=>'oncall.'+name).sort())
+    const alert=(await call('alerts.list',{service:'agent-service'})).data.alerts.find(row=>row.key==='index-lag')
+    assert.equal(alert.quiet,null)
+    const quiet={alert:alert.id,mode:'hold',until:new Date(w.context.now()+3_600_000).toISOString(),reason:'Flaps and clears itself'}
+    assert.equal((await call('alerts.quieten',quiet)).quiet.state,'active')
+    const found=(await call('triage.list',{kind:'alerts'})).data
+    assert.match(JSON.stringify(found),/Flaps and clears itself/)
+    assert.equal((await call('alerts.end_quiet',{alert:alert.id,reason:'It matters after all'})).quiet.state,'ended')
+    const previous=key;key=randomBytes(32).toString('hex')
+    assert.deepEqual((await call('integrations.rotate_source',{id:'probe',credential:{sha256:sha(key)}})).services,['agent-service'])
+    assert.deepEqual([await send(previous),await send()],[401,201],'Only the new key admits events')
+    assert.equal((await call('integrations.read',{id:'probe'})).data.openedBy.you,true)
+    // A person's source stays theirs, and a scope the company did not grant stays closed.
+    await json('/api/sources',{id:'typed-in-settings',key:randomBytes(32).toString('hex'),scopes:['agent-service']})
+    assert.equal((await call('integrations.revoke_source',{id:'typed-in-settings'})).refused,'native_authority_required')
+    assert.equal((await call('integrations.revoke_source',{id:'probe'},alerts)).refused,'insufficient_scope')
+    // Withdrawing the enrollment ends its tools at once and leaves the others. Pause ends everything.
+    await release.withdraw(alerts)
+    assert.ok((await call('alerts.quieten',quiet)).refused)
+    await json('/agents/api/pause',{paused:true})
+    assert.ok((await call('integrations.revoke_source',{id:'probe'})).refused)
+    assert.equal(await send(),201,'A refused revocation leaves the source open')
+    await json('/agents/api/pause',{paused:false})
+    assert.deepEqual((await call('integrations.revoke_source',{id:'probe'})).openAlerts,[alert.id])
+    assert.equal(await send(),401)
+    assert.deepEqual((await json('/api/state')).alerts.flatMap(row=>row.quiet??[]).length,1)
+    console.log('PASS effect catalogue: an enrolled agent quietens, ends, rotates and revokes; ownership, scope, withdrawal and Pause still refuse')
+  } finally {await w.close()}
+}
+if(import.meta.url===pathToFileURL(process.argv[1]).href)await Promise.all([quietJourney(),effectCatalogueJourney()])
