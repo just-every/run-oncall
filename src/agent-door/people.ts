@@ -105,6 +105,9 @@ export function oncallPeople(env: Bindings): PeopleAdapter {
         .first<{ stopped: number; owner_id: string | null }>()
       return !(state?.stopped === 0 && typeof state.owner_id === 'string' && state.owner_id.length > 0)
     },
+    // The same rule as businessStopped, checked inside the write that depends on it.
+    businessRunningSql: `EXISTS(SELECT 1 FROM bs_settings WHERE singleton=1 AND stopped=0
+      AND typeof(owner_id)='text' AND length(owner_id)>0)`,
     // A native administrator is not implicitly a Business policy editor.
     businessRole: current => rolesById.get(current.id)??null,
     businessMember,

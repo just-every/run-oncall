@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {agentRuntime,agentEffectSnapshot} from './agent-door-runtime.mjs';
+import {agentRuntime,agentEffectSnapshot,told} from './agent-door-runtime.mjs';
 import {actionSubmitReplay} from './oncall-agent-action-submit-replay.mjs';
 
 /** Required parent revision is checked before sensitive submission approval. */
@@ -35,7 +35,7 @@ export async function actionSubmitNativeRevision(runtime,options={}){
    assert.equal(answer.status,200);assert.equal(answer.body.error,undefined);
    assert.equal(answer.result.isError,true,'Stale required revision must refuse before opening an approval');
    assert.deepEqual(answer.result._meta['com.runeditrun/error'],expected);
-   assert.deepEqual(JSON.parse(answer.result.content[0].text),expected);
+   assert.deepEqual(told(JSON.parse(answer.result.content[0].text)),expected);
    assert.equal(answer.result.structuredContent,undefined);
    assert.equal(answer.result._meta['com.runeditrun/approval'],undefined);
    assert.equal(answer.result._meta['com.runeditrun/review'],undefined);

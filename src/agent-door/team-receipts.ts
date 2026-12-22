@@ -27,7 +27,9 @@ async function approvalId(env: Bindings, ctx: ToolContext, args: Args) {
   if (!row) return null
   const saved = JSON.parse(row.saved)
   if (saved.principal.person.id !== ctx.person.id || (saved.principal.clientId ?? null) !== (ctx.clientId ?? null)
-    || (saved.principal.consent ?? null) !== (ctx.consent ?? null) || canonical(saved.args) !== canonical(args)) throw new ToolRefusal('idempotency_conflict')
+    || (saved.principal.consent ?? null) !== (ctx.consent ?? null)
+    // A settled approval no longer holds the call. The receipt compares its own hash of the arguments.
+    || saved.args !== undefined && canonical(saved.args) !== canonical(args)) throw new ToolRefusal('idempotency_conflict')
   return row.id
 }
 

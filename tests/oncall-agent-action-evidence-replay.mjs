@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {agentRuntime,agentEffectSnapshot} from './agent-door-runtime.mjs';
+import {agentRuntime,agentEffectSnapshot,told,shown} from './agent-door-runtime.mjs';
 import {autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
 
 /** Evidence-policy completion occurs once; exact replay cannot replace its evidence. */
@@ -66,7 +66,7 @@ export async function actionEvidenceReplay(runtime,{approve,observe=async()=>{}}
    assert.deepEqual(refused.result._meta['com.runeditrun/error'],expected);
    assert.equal(refused.result.content.length,1);
    assert.equal(refused.result.content[0].type,'text');
-   assert.deepEqual(JSON.parse(refused.result.content[0].text),expected);
+   assert.deepEqual(told(JSON.parse(refused.result.content[0].text)),expected);
    assert.equal(refused.result.structuredContent,undefined);
    assert.equal(refused.result._meta['com.runeditrun/approval'],undefined);
    assert.equal(refused.result._meta['com.runeditrun/review'],undefined);
@@ -86,7 +86,7 @@ export async function actionEvidenceReplay(runtime,{approve,observe=async()=>{}}
   const priorAudit=await audits();
   const first=await tool(name,args);
   assert.equal(first.status,200);assert.equal(first.body.error,undefined);
-  assert.deepEqual(first.decision.classes.map(({class:cls,facts})=>({class:cls,facts})),classes);
+  assert.deepEqual(first.decision.classes.map(({class:cls,facts})=>({class:cls,facts})),shown(first,classes));
   assert.equal(first.decision.disposition,mode==='held'?'approval':'autonomous');
   let handle,savedApproval;
   if(mode==='held'){
@@ -189,7 +189,7 @@ export async function actionEvidenceReplay(runtime,{approve,observe=async()=>{}}
   const conflict=await tool(name,changed),expected={code:'idempotency_conflict'};
   assert.equal(conflict.status,200);assert.equal(conflict.body.error,undefined);assert.notEqual(conflict.body.id,first.body.id);
   assert.equal(conflict.result.isError,true);assert.deepEqual(conflict.result._meta['com.runeditrun/error'],expected);
-  assert.deepEqual(JSON.parse(conflict.result.content[0].text),expected);assert.equal(conflict.result.structuredContent,undefined);
+  assert.deepEqual(told(JSON.parse(conflict.result.content[0].text)),expected);assert.equal(conflict.result.structuredContent,undefined);
   assert.deepEqual(await snapshot(),once,'Conflict preserves native effects, original outcome, approvals, reviews and paging');
   const afterAudit=await audits();assert.deepEqual(afterAudit.slice(0,-1),auditBefore);assert.equal(afterAudit.length,auditBefore.length+1);
   const refusal=JSON.parse(afterAudit.at(-1).row);

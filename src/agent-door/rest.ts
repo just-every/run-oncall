@@ -104,10 +104,10 @@ export function restRefusal(result: CallResult): Response | null {
   const status = result.outcome === 'pending' ? 202
     : ['unauthenticated', 'invalid_token', 'consent_revoked'].includes(code) ? 401
     : code === 'not_found' ? 404
-    : ['revision_conflict', 'idempotency_conflict', 'call_in_progress', 'decision_busy', 'native_operation_replay', 'approval_expired', 'approval_evidence_changed'].includes(code) ? 409
-    : ['invalid_arguments', 'native_request_invalid', 'idempotency_key_required'].includes(code) ? 400
+    : ['revision_conflict', 'idempotency_conflict', 'call_in_progress', 'decision_busy', 'native_operation_replay', 'approval_expired', 'approval_evidence_changed', 'approval_unbound', 'approval_authority_lost', 'approval_uncertain'].includes(code) ? 409
+    : ['invalid_arguments', 'undeclared_arguments','native_request_invalid', 'idempotency_key_required'].includes(code) ? 400
     : ['rate_limited','rate_or_capacity_limit','capacity_exceeded'].includes(code) ? 429
-    : code === 'request_too_large' ? 413
+    : ['request_too_large', 'held_call_too_large'].includes(code) ? 413
     : ['execution_failed', 'output_invalid', 'policy_unavailable'].includes(code) ? 503 : 403
   return Response.json({ error: { code, message: code === 'policy_unset' ? apiClientPolicyUnset : code.replaceAll('_', ' ') }, decision: result.decision, ...(result.fields ? { fields: result.fields } : {}),
     ...(result.approval ? { approval: result.approval } : {}), ...(result.requestState ? { requestState: result.requestState } : {}) },

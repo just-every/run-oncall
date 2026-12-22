@@ -55,8 +55,6 @@ export async function teamReplay(runtime) {
  assert.equal((await http('/agents/api/pause',{paused:true})).status,200);
  assert.equal(code(await tool('oncall.teams.update',args)),'agents_paused');
  assert.equal((await http('/agents/api/pause',{paused:false})).status,200);
- assert.equal((await adopt(held,{revoked:{agents:[],consents:[runtime.context.consent]}})).status,200);
- assert.equal((await tool('oncall.teams.update',args)).status,401);
  assert.equal((await adopt(held,{paused:true})).status,200);
  assert.equal(code(await tool('oncall.teams.update',args)),'agents_paused');
  assert.equal((await adopt(held)).status,200);
@@ -71,6 +69,9 @@ export async function teamReplay(runtime) {
  const demoted=await tool('oncall.teams.update',args);assert.equal(demoted.status,401);assert.equal(demoted.result?.structuredContent,undefined);
  const restore=await runtime.request(runtime.origin+'/api/command',{method:'POST',headers:{Origin:runtime.origin,Cookie:cookie,'Content-Type':'application/json'},body:JSON.stringify({type:'member',id:owner.id,role:'admin',active:true})});
  assert.equal(restore.status,200);await restore.body?.cancel();
+ // Withdrawal comes last: a withdrawn consent never returns.
+ assert.equal((await adopt(held,{revoked:{agents:[],consents:[runtime.context.consent]}})).status,200);
+ assert.equal((await tool('oncall.teams.update',args)).status,401);
  const erased=await http('/api/erasure/member/'+manager.id,{workspaceRevision:(await state()).revision,confirmation:'erase '+manager.id,identitiesReviewed:true,importedPeople:[]});
  assert.equal(erased.status,200);
  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM oc_agent_team_receipts').first()).n,0,'Native subject erasure clears team replay custody');

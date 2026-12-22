@@ -24,7 +24,8 @@ export async function readNativeApproval(rt: Runtime, lookup: NativeLookup) {
       state.effectAdoption?.owner !== bound.owner || !state.effectAdoption.surfaces.includes(bound.surface) ||
       await document_sha256(state.document) !== bound.policyDigest || bound.policyDigest !== grant.policyDigest ||
       (tool.scope && !current.scopes.includes(tool.scope)) || saved.principal.scopes.some(scope => !current.scopes.includes(scope)) ||
-      await digest({summary:saved.summary,effect:bound.fingerprint}) !== saved.summary_sha256) return null
+      // A settled record no longer holds the call or the summary this hash was made from.
+      saved.args !== undefined && await digest({summary:saved.summary,effect:bound.fingerprint}) !== saved.summary_sha256) return null
   const owner = await rt.options.people.sponsor({sub:bound.owner})
   if (!owner?.active || owner.id !== current.person.id || owner.email.trim().toLowerCase() !== grant.email) return null
   const member = await rt.options.people.businessMember?.(owner)
@@ -39,19 +40,20 @@ export async function readNativeApproval(rt: Runtime, lookup: NativeLookup) {
   } else {
     guard = await grantDecisionFence(rt,state,current,bound,owner.id,actBy)
     if (record.state === 'pending') {
-      const ctx = context(rt,current,saved.door,[])
-      const authority = typeof tool.authority === 'function' ? await tool.authority(saved.args,ctx) : null
+      const ctx = context(rt,current,saved.door,[]), {args} = saved
+      if (!args) return null
+      const authority = typeof tool.authority === 'function' ? await tool.authority(args,ctx) : null
       if (tool.widens === false && authority?.widens || selfEscalation(authority,current) ||
-          tool.revision && saved.expected_revision !== undefined && await tool.revision(saved.args,ctx) !== saved.expected_revision) return null
-      const prepared = await prepareEffects(rt,tool,saved.args,ctx,state,current,await classify(tool,saved.args,ctx))
+          tool.revision && saved.expected_revision !== undefined && await tool.revision(args,ctx) !== saved.expected_revision) return null
+      const prepared = await prepareEffects(rt,tool,args,ctx,state,current,await classify(tool,args,ctx))
       if (prepared.binding.fingerprint !== bound.fingerprint || !sameFacts(saved.classes,prepared.classes)) return null
-      const target = await nativeTarget(tool,saved.args,ctx)
+      const target = await nativeTarget(tool,args,ctx)
       const counts = await usage(rt,state.document,current)
       const policy = decidePolicy(rt,{document:state.document,revision:state.revision,call:{
         specialist:current.agent.specialist ?? null,agent:current.agent.id,classes:prepared.classes},usageToday:usageToday(counts)})
-      const company = await companyDecision(rt,saved.tool,saved.args,prepared.classes,target,policy,ctx)
+      const company = await companyDecision(rt,saved.tool,args,prepared.classes,target,policy,ctx)
       const fresh = restrictDecision(policy,company)
-      const display = {...await summary(tool,saved.args,ctx,target), ...(company ? {company_policy:company} : {})}
+      const display = {...await summary(tool,args,ctx,target), ...(company ? {company_policy:company} : {})}
       if (fresh.result !== 'approval' || canonical(fresh.approvers) !== canonical(saved.approvers) ||
           canonical(fresh.classes) !== canonical(saved.evidence.rules) || canonical(display) !== canonical(saved.summary)) return null
       guard = prepared.fence

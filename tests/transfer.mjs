@@ -14,6 +14,7 @@ import {hashToken} from '../src/modules/operator-auth/crypto.mjs'
 import {fixtureDatabase} from './fixture-database.mjs'
 import assert from 'node:assert/strict'
 import {ownerDoor,localWorker} from './worker.mjs'
+import {approvalsKept} from './agent-door-runtime.mjs'
 import {localPart,mail,recoveryRules} from './email-fixtures.mjs'
 import {checkpointRoundTrip,checkpointErasureCli} from './checkpoint-cli.mjs'
 import {autonomousPolicy,heldPolicy,canonical} from '../src/modules/agent-door/conformance/crypto.mjs'
@@ -129,7 +130,7 @@ export function transferDoor(m) {
      assert.equal(refused.status,409);assert.equal(refused.value.code,'approval_expired')
      assert.equal(ok(await m.request('/agents/api/approvals/'+id,undefined,cookie)).approval.state,'expired')
     }
-    assert.deepEqual(approvalRows(),expired,'refused old approvals cannot be marked or executed')
+    approvalsKept(expired,approvalRows()) // Refused old approvals cannot be marked or executed.
     assert.deepEqual(await native(),before,'agent pause and approval refusals preserve native and paging records')
    }
    await refuseApprovals()

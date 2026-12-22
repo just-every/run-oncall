@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {ownerDoor} from './worker.mjs';
+import {shown} from './agent-door-runtime.mjs';
 import {autonomousPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
 
 /** Real MCP approval, native erasure transaction and current-owner admission. */
@@ -55,9 +56,6 @@ export async function eraseReplay(runtime) {
  assert.equal((await http('/agents/api/pause',{paused:true})).status,200);
  assert.equal(code(await tool('oncall.privacy.erase',args)),'agents_paused');
  assert.equal((await http('/agents/api/pause',{paused:false})).status,200);
- assert.equal((await adopt(held,{revoked:{agents:[],consents:[runtime.context.consent]}})).status,200);
- assert.equal((await tool('oncall.privacy.erase',args)).status,401);
- assert.equal((await adopt(held)).status,200);
  assert.equal((await adopt(held,{paused:true})).status,200);
  assert.equal(code(await tool('oncall.privacy.erase',args)),'agents_paused');
  assert.equal((await adopt(held)).status,200);
@@ -77,6 +75,11 @@ export async function eraseReplay(runtime) {
  assert.equal(demoted.status,401);assert.equal(demoted.result?.structuredContent,undefined);
  const restore=await runtime.request(runtime.origin+'/api/command',{method:'POST',headers:{Origin:runtime.origin,Cookie:cookie,'Content-Type':'application/json'},body:JSON.stringify({type:'member',id:owner.id,role:'admin',active:true})});
  assert.equal(restore.status,200);await restore.body?.cancel();
+ // Withdrawal comes last: a withdrawn consent never returns.
+ const withdrawn=await state();
+ assert.equal((await adopt(held,{revoked:{agents:[],consents:[runtime.context.consent]}})).status,200);
+ assert.equal((await tool('oncall.privacy.erase',args)).status,401);
+ assert.deepEqual(await state(),withdrawn);
  assert.equal((await adopt()).status,200);
  console.log('PASS native erasure receipts: atomic rollback, held approval, equal one-effect replay, no retained content; new key, changed arguments, scope, consent, client, Pause and owner demotion refused');
 }
@@ -173,7 +176,7 @@ export async function eraseClasses(runtime) {
    const cursor=(await db.prepare('SELECT COALESCE(MAX(sequence),0) AS n FROM agent_door_audit').first()).n;
    const refused=await tool('oncall.privacy.erase',{...args,idempotency_key:fresh()});
    assert.equal(code(refused),'policy_blocked',type+' '+risk);
-   assert.deepEqual(facts(refused),expected,type);
+   assert.deepEqual(facts(refused),shown(refused,expected),type);
    assert.deepEqual(await snapshot(),before,'Blocked erasure has no native or credential effect');
    const audit=(await json('/agents/api/audit?agent='+runtime.context.agentId+'&after='+cursor)).rows.find(row=>row.id===refused.decision.id);
    assert.deepEqual(audit.classes.map(({class:risk,facts})=>({class:risk,facts})),expected);
@@ -202,7 +205,7 @@ export async function eraseClasses(runtime) {
    args.workspaceRevision=before.state.revision;args.idempotency_key=fresh();
   }
   const result=await tool('oncall.privacy.erase',args);
-  assert.deepEqual(facts(result),expected,type+' admitted facts');
+  assert.deepEqual(facts(result),shown(result,expected),type+' admitted facts');
   if(mode==='held') {
    const approval=result.result?._meta?.['com.runeditrun/approval'];assert.ok(approval,JSON.stringify(result.body));
    assert.deepEqual(await snapshot(),before,'Held erasure changes nothing before approval');
@@ -261,7 +264,7 @@ export async function eraseClasses(runtime) {
    const blocked=autonomousPolicy();blocked.rules.unshift({id:'completed-stop-'+risk,class:risk,do:'blocked'});
    assert.equal((await adopt(blocked)).status,200);
    const denied=await tool('oncall.privacy.erase',args);
-   assert.equal(code(denied),'policy_blocked');assert.deepEqual(facts(denied),expected);
+   assert.equal(code(denied),'policy_blocked');assert.deepEqual(facts(denied),shown(denied,expected));
    assert.equal(denied.result.structuredContent,undefined);
    assert.deepEqual(await snapshot(),once,'Current policy fences completed erased targets');
   }

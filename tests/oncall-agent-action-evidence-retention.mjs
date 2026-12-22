@@ -6,7 +6,7 @@ import {accessToken,seconds,autonomousPolicy,heldPolicy} from '../src/modules/ag
 const day=86_400_000;
 const claims=token=>JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString());
 const tokenIdentity=({iat,exp,jti,...identity})=>identity;
-const policyContents=({iat,exp,...policy})=>policy;
+const policyContents=({iat,exp,receipt_sha256,...policy})=>policy;
 
 async function completeEvidenceAction(runtime,{mode,policy,approve,bearer}){
  const {db,http,tool,context}=runtime,name='oncall.actions.submit';
@@ -188,7 +188,7 @@ async function retainedEvidenceCompletion(runtime,{mode,policy,approve,observe=a
 export async function agedActionEvidenceRetention({connect=async()=>({})}={}){
  // Freeze a current whole hour so native SQLite sessions remain usable while
  // the platform clock advances through both retention boundaries.
- const started=Math.floor(Date.now()/3_600_000)*3_600_000;
+ const started=Math.ceil(Date.now()/3_600_000)*3_600_000;
  for(const [mode,policy] of [['autonomous',autonomousPolicy()],['held',heldPolicy()]]){
   const runtime=await agentRuntime({clock:started});
   let hooks;

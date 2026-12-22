@@ -74,7 +74,7 @@ async function admissions(runtime){
 /** Scoped alerts and retained observations through emitted Worker MCP under both policies. */
 export async function alertReads(){
  // SQLite checks session expiry against real time, so freeze a current hour.
- const runtime=await agentRuntime({clock:Math.floor(Date.now()/3600000)*3600000});
+ const runtime=await agentRuntime({clock:Math.ceil(Date.now()/3600000)*3600000});
  try{
   const fixture=await admissions(runtime),{http,tool,mcp}=runtime;
   const ownerJson=async(path,input,status=200)=>{const response=await http(path,input);assert.equal(response.status,status);return response.json()};

@@ -14,7 +14,7 @@ export async function recoverCommittedResult(rt: Runtime, tool: ToolDefinition, 
   const expires = claim.created_at + REPLAY_WINDOW_MS
   if (!tool.committedResult || rt.now() >= expires) return null
   const cached: CallResult | null = claim.outcome === null ? null : JSON.parse(claim.outcome)
-  if (cached && cached.outcome !== 'pending' && cached.code !== 'execution_failed') return null
+  if (cached && cached.outcome !== 'pending' && !['execution_failed', 'approval_uncertain'].includes(cached.code ?? '')) return null
 
   const db = rt.options.db
   const admission = await db.prepare('SELECT row,evidence FROM agent_door_audit WHERE id=?').bind(claim.decision_id).first<{ row: string; evidence: string | null }>()
@@ -34,7 +34,7 @@ export async function recoverCommittedResult(rt: Runtime, tool: ToolDefinition, 
         AND json_extract(e.row,'$.approval.id')=a.id AND json_extract(e.row,'$.tool')=?
       WHERE json_extract(a.saved,'$.decision_id')=? AND json_extract(a.saved,'$.tombstone') IS NULL
         AND json_extract(e.row,'$.tombstone') IS NULL AND e.evidence IS NOT NULL
-        AND (a.state='executing' OR a.state='refused' AND json_extract(a.result,'$.code')='execution_failed')`)
+        AND (a.state IN ('executing','uncertain') OR a.state='refused' AND json_extract(a.result,'$.code')='execution_failed')`)
       .bind(row.id, tool.name, row.id).first<ApprovalWitness>()
     if (!approval) return null
     const saved: SavedApproval = JSON.parse(approval.saved), marks: ApprovalMark[] = JSON.parse(approval.approvals)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {agentEffectSnapshot} from './agent-door-runtime.mjs';
+import {agentEffectSnapshot,told,shown} from './agent-door-runtime.mjs';
 import {autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
 
 /** Optional revision conflicts precede policy decisions and diagnose only an authorized parent. */
@@ -47,7 +47,7 @@ export async function staleActionSubmitExpectedRevision(runtime,{approve,observe
   assert.equal(stale.status,200);assert.equal(stale.body.error,undefined);assert.equal(stale.result.isError,true);
   const error={code:'revision_conflict',current_revision:incident.revision};
   assert.deepEqual(stale.result._meta['com.runeditrun/error'],error);
-  assert.deepEqual(JSON.parse(stale.result.content[0].text),error);assert.equal(stale.result.structuredContent,undefined);
+  assert.deepEqual(told(JSON.parse(stale.result.content[0].text)),error);assert.equal(stale.result.structuredContent,undefined);
   assert.deepEqual(await snapshot(),before,'Pre-decision mismatch preserves all native and original outcome custody, including approvals and reviews');
   const refusedAudit=await audits();assert.deepEqual(refusedAudit.slice(0,-1),priorAudit);assert.equal(refusedAudit.length,priorAudit.length+1);
   const refusal=JSON.parse(refusedAudit.at(-1).row);
@@ -60,7 +60,7 @@ export async function staleActionSubmitExpectedRevision(runtime,{approve,observe
   assert.notEqual(args.idempotency_key,staleArgs.idempotency_key);
   const first=await tool(name,args);
   assert.equal(first.status,200);assert.equal(first.body.error,undefined);
-  assert.deepEqual(first.decision.classes.map(({class:cls,facts})=>({class:cls,facts})),classes);
+  assert.deepEqual(first.decision.classes.map(({class:cls,facts})=>({class:cls,facts})),shown(first,classes));
   assert.equal(first.decision.disposition,mode==='held'?'approval':'autonomous');
   let handle,savedApproval;
   if(mode==='held'){
@@ -165,7 +165,7 @@ export async function staleActionSubmitExpectedRevision(runtime,{approve,observe
    const prior=await audits(),permanentPrior=await permanent(),denied=await tool(name,deniedArgs,{},credential);
    assert.equal(denied.status,200);assert.equal(denied.body.error,undefined);assert.equal(denied.result.isError,true);
    assert.deepEqual(denied.result._meta['com.runeditrun/error'],{code:'not_found'});
-   assert.deepEqual(JSON.parse(denied.result.content[0].text),{code:'not_found'});assert.equal(denied.result.structuredContent,undefined);
+   assert.deepEqual(told(JSON.parse(denied.result.content[0].text)),{code:'not_found'});assert.equal(denied.result.structuredContent,undefined);
    denials.push({error:denied.result._meta['com.runeditrun/error'],content:denied.result.content});
    assert.deepEqual(await snapshot(),privateBefore,'Missing and scoped-out refusals preserve native, replay, approval, review and paging custody');
    const after=await audits();assert.deepEqual(after.slice(0,-1),prior);assert.equal(after.length,prior.length+1);
