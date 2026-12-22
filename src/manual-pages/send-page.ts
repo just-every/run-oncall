@@ -8,26 +8,28 @@ import {coverage} from '../family/response-operations/schedules';
 import {servicePolicy} from '../family/response-operations/escalation';
 import {pagingInputs} from '../paging/channels';
 import type {PagingSnapshot} from '../paging-store';
+import {handoffOf, type Delivery as LoggedDelivery} from '../paging/deliveries';
 import type {WriteGuard} from '../workspace-write';
 import {openPage} from './page';
 
 export type PageOutcome = 'paging' | 'already_paging' | 'already_paged' | 'held_by_rule' | 'nobody_on_call' | 'not_sendable';
 export type PageRecipient = {
   step: number; role: 'primary' | 'backup' | 'responder'; member: string | null; name: string | null; at: string;
-  status: 'planned' | 'queued' | 'sending' | 'sent' | 'retry' | 'failed' | 'skipped' | 'stopped' | 'not_sendable';
+  status: 'planned' | 'queued' | 'sending' | 'accepted' | 'unknown' | 'retry' | 'failed' | 'skipped' | 'stopped' | 'not_sendable';
   channel?: 'email' | 'sms'; detail?: string;
 };
 export type PageResult = {
   id: string; revision: number; outcome: PageOutcome; message: string; urgency: 'high' | 'low' | null;
   alert: string | null; recipients: PageRecipient[];
 };
-type Delivery = {id: string; alert: string; status: string; detail: string | null};
+type Delivery = Pick<LoggedDelivery, 'id' | 'alert' | 'status' | 'detail'>;
 type Prepared = {result: PageResult; alert?: Alert; guard?: WriteGuard};
 
 // A row that may have reached somebody. An unknown provider outcome counts:
 // a second page must never be the way to find out.
 const mayHaveSent = `(status IN ('sending','sent','retry') OR status='failed' AND detail IN ('Mail provider outcome unknown','Text relay outcome unknown'))`;
-const reached = (row: Delivery) => ['sending', 'sent', 'retry'].includes(row.status) || row.status === 'failed' && !!row.detail?.endsWith('outcome unknown');
+const handoff = (row: Delivery) => handoffOf(row.status, !!row.detail?.endsWith('outcome unknown'));
+const reached = (row: Delivery) => ['sending', 'accepted', 'unknown', 'retry'].includes(handoff(row));
 const shortUtc = (at: number) => new Date(at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 const temporary = 'Business email permission unavailable';
 
@@ -107,7 +109,7 @@ async function describe(env: Bindings, snapshot: PagingSnapshot, incident: Incid
   for (const record of run.records) {
     const channel = pageChannel(record.contact), row = rows.find(row => row.id.endsWith(':' + record.id));
     const base = {step: record.step, role: roleOf(record.step), member: record.member, name: record.member && names(record.member), at: record.dueAt};
-    if (row) recipients.push({...base, channel: row.id.startsWith('email:') ? 'email' : 'sms', status: row.status as PageRecipient['status'], ...(row.detail ? {detail: row.detail} : {})});
+    if (row) recipients.push({...base, channel: row.id.startsWith('email:') ? 'email' : 'sms', status: handoff(row), ...(row.detail ? {detail: row.detail} : {})});
     else if (!channel || !channels[channel]) {
       if (!recipients.some(item => item.step === record.step && item.member === record.member))
         recipients.push({...base, status: 'not_sendable', detail: record.member === null ? 'Nobody is on call for this step' : record.contact ? 'No sender for this contact' : record.outcome});
@@ -140,13 +142,13 @@ function sentence(outcome: PageOutcome, recipients: PageRecipient[], run: OnCall
   const why = [...new Set(recipients.filter(item => item.status === 'not_sendable').map(item => item.member ? `${label(item)}: ${item.detail}` : `Step ${item.step}: ${item.detail}`))].join('. ');
   if (outcome === 'nobody_on_call') return 'Nobody was paged: no one is on call for this service.';
   if (outcome === 'not_sendable') return `Nobody was paged: no message can reach the people on call. ${why}.`;
-  const sent = recipients.filter(item => item.status === 'sent'), next = recipients.filter(item => ['queued', 'sending', 'retry'].includes(item.status));
+  const sent = recipients.filter(item => item.status === 'accepted'), next = recipients.filter(item => ['queued', 'sending', 'retry'].includes(item.status));
   const soon = next.filter(item => Date.parse(item.at) <= now + 60_000), delayed = next.filter(item => !soon.includes(item));
   const later = recipients.filter(item => item.status === 'planned');
   const first = Math.min(...later.map(item => Date.parse(item.at)));
   return [
     outcome === 'already_paged' ? `This incident was already paged. ${run.outcome}.` : outcome === 'already_paging' ? 'This incident is already being paged.' : '',
-    sent.length ? `Sent to ${unique(sent)}.` : '',
+    sent.length ? `The sender accepted the message for ${unique(sent)}. That does not show it arrived.` : '',
     soon.length ? `Paging ${unique(soon)}: the message leaves within about a minute.` : '',
     delayed.length ? `${unique(delayed)}: paged at ${shortUtc(Math.min(...delayed.map(item => Date.parse(item.at))))}, as their own rules ask.` : '',
     later.length ? `If nobody acknowledges, ${unique(later)} ${sent.length || next.length ? 'is' : 'is the first person'} paged at ${shortUtc(first)}.` : '',

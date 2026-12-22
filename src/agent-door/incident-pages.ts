@@ -1,6 +1,6 @@
 import type { Bindings } from '../auth.server'
 import type { Alert } from '../family/response-operations/domain'
-import type { Delivery } from '../paging/deliveries'
+import { handoffOf, type Delivery } from '../paging/deliveries'
 import { ToolRefusal, type ToolContext } from '../modules/agent-door/index'
 import { nativeAccess } from './native'
 import { pagingConfiguration, visibleIncidents } from './incident-list'
@@ -12,11 +12,7 @@ export const pageColumns = `alert, member, step, status, attempts, next_attempt 
         CASE WHEN id GLOB 'email:*' THEN 'email' ELSE 'sms' END AS channel,
         detail IN ('Mail provider outcome unknown', 'Text relay outcome unknown') AS uncertain`
 
-export function handoff(page: Page) {
-  if (page.status === 'sent') return 'accepted'
-  if (page.status === 'failed' && page.uncertain) return 'unknown'
-  return page.status
-}
+export const handoff = (page: Page) => handoffOf(page.status, !!page.uncertain)
 
 const pageRows = `SELECT ${pageColumns}
       FROM oc_page_deliveries WHERE alert IN (SELECT value FROM json_each(?))

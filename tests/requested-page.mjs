@@ -51,7 +51,10 @@ try{
  await tick(1);const [message]=mail;assert.deepEqual(sent(),[toTom]);
  assert.ok(message.text.includes('/incidents/'+failed),'The message opens the incident it is about');
  await tick(1);assert.deepEqual(sent(),[]);
- assert.equal(done(await call('incidents.page',{incident:failed})).recipients[0].status,'sent');
+ assert.equal(done(await call('incidents.page',{incident:failed})).recipients[0].status,'accepted');
+ // The incident, its alert and the page tool tell the same story about one page.
+ const evidence=(await w.tool('oncall.incidents.read',{id:failed})).result.structuredContent.pageEvidence,listedPages=done(await w.tool('oncall.alerts.list',{service:'bookings'})).pageEvidence;
+ for(const pages of [evidence.pages,listedPages[0].pages])assert.deepEqual(pages.map(page=>[page.member,page.step,page.handoff]),[[tom.id,1,'accepted']]);
  await tick(4);assert.deepEqual(sent(),[toPriya],'Nobody acknowledged, so the backup is paged');
  await tick(10);assert.deepEqual(sent(),[]);
  assert.equal(done(await call('incidents.page',{incident:failed})).outcome,'already_paged');

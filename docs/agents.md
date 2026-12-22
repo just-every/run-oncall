@@ -55,7 +55,7 @@ Read `outcome` and `message` in the answer:
 | `not_sendable` | Somebody is responsible, but no message can reach them. The reason is given for each person. |
 | `held_by_rule` | A coordination rule or maintenance window on this service is holding notifications. |
 
-Call it again with a new idempotency key to see whether the message was sent. Names appear only for a grant that can also read responders or schedules; otherwise you see member IDs. Stop, Pause, an expired policy or a withdrawn grant stops an agent's page before its next message. A later policy change does not recall a page already accepted. Acknowledge the incident to stop it.
+Call it again with a new idempotency key to see what became of the message. `accepted` means the mail or text sender took it, not that it arrived. The same word appears in `pageEvidence` and in the `pages` view. Names appear only for a grant that can also read responders or schedules; otherwise you see member IDs. Stop, Pause, an expired policy or a withdrawn grant stops an agent's page before its next message. A later policy change does not recall a page already accepted. Acknowledge the incident to stop it.
 
 ## Record who a manual page names
 
