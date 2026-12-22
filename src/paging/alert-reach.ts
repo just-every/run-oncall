@@ -1,0 +1,87 @@
+import type {Bindings} from '../auth.server';
+import {admit, type State} from '../family/response-operations/domain';
+import {directPolicies} from '../schedule-coordination/direct';
+import {servicePolicy} from '../family/response-operations/escalation';
+import {advanceOnCall, pageChannel, startOnCall, unmatchedRotaPrimary, type OnCallRecord} from '../family/response-operations/on-call-notifications/model';
+import {reach} from '../family/response-operations/on-call-notifications/reach';
+import {coverage, scheduleServices} from '../family/response-operations/schedules';
+import type {PagingSnapshot} from '../paging-store';
+import {finishResponseAdmission} from '../response-policy/model';
+import {pagingInputs} from './channels';
+
+type Person = {step: number; role: 'primary' | 'backup' | 'responder' | 'assigned'; member: string | null; name: string | null;
+  channel: 'email' | 'sms' | null; afterSeconds: number; paged: boolean; reason?: string};
+type Outcome = 'pages' | 'held_by_rule' | 'nobody_assigned' | 'not_sendable';
+const severities = ['critical', 'warning', 'info'] as const;
+
+const wait = (seconds: number) => seconds < 60 ? seconds ? `after ${seconds} seconds` : 'at once' : `after ${Math.round(seconds / 6) / 10} min`;
+const label = (person: Person) => person.member ? `${person.name} (${person.role})` : `Step ${person.step}`;
+function sentence(outcome: Outcome, severity: string, urgency: string, people: Person[], held: string) {
+  const start = `A new ${severity} alert is ${urgency} urgency`;
+  if (!people.length && outcome === 'nobody_assigned') return `${start} and pages nobody: no escalation covers this service and its rotas do not give one primary on call now.`;
+  if (outcome === 'held_by_rule') return `${start} and pages nobody: a coordination rule is holding notifications. ${held}`;
+  const paged = people.filter(person => person.paged).map(person => `${label(person)} by ${person.channel === 'sms' ? 'text' : 'email'} ${wait(person.afterSeconds)}`);
+  const missed = [...new Set(people.filter(person => !person.paged).map(person => `${label(person)}${person.channel ? person.channel === 'sms' ? ' by text' : ' by email' : ''}: ${person.reason}`))];
+  return `${start} and pages ${paged.length ? paged.join(', then ') + ', until someone acknowledges' : 'nobody'}.${missed.length ? ` Not paged: ${missed.join('; ')}.` : ''}`;
+}
+
+/** Admit one alert to a private copy and run the pager's own clock over it. Nothing is saved or sent. */
+async function simulate(env: Bindings, snapshot: PagingSnapshot, serviceId: string, severity: typeof severities[number], now: number) {
+  const {policies, schedules} = snapshot.archive, channels = pagingInputs(env);
+  const state: State = structuredClone({...snapshot.workspace, events: [], alerts: [], incidents: [], audit: [], triage: [], intakeReceipts: []});
+  const service = state.services.find(row => row.id === serviceId)!, at = new Date(now).toISOString();
+  const {event, alert: id} = admit(state, {source: 'reach-check', eventId: 'reach-check', key: 'reach-check', generation: 'reach-check', intent: 'trigger',
+    service: service.id, environment: service.environment, severity, title: 'Reach check', observedAt: at, evidence: ''}, at);
+  const alert = state.alerts.find(row => row.id === id)!;
+  finishResponseAdmission(state, alert, event, event.id);
+  startOnCall(state, policies, schedules, now, channels);
+  const urgency = alert.urgency ?? 'high', name = (member: string | null) => state.members.find(row => row.id === member)?.name ?? member;
+  const answer = (outcome: Outcome, people: Person[]) =>
+    ({severity, urgency, outcome, message: sentence(outcome, severity, urgency, people, event.decision.reason), people});
+  if (alert.suppressed) return answer('held_by_rule', []);
+
+  // A coordination rule can name somebody other than the primary on call.
+  const first = event.decision.policy !== null && event.decision.owner ? 'assigned' as const : 'primary' as const;
+  const run = alert.onCall;
+  if (!run) {
+    const member = alert.owner ?? unmatchedRotaPrimary(state, serviceId, schedules, now)?.primary ?? null;
+    if (!member) return answer('nobody_assigned', []);
+    const {reason} = await reach(env.DB, env, state, member, urgency);
+    return answer('not_sendable', [{step: 1, role: first, member, name: name(member), channel: null, afterSeconds: 0, paged: false, reason}]);
+  }
+
+  const direct = run.policy.secondStep === 'direct', steps = run.policy.secondStep === 'direct' ? run.policy.waits.length : 2;
+  const due = new Set<OnCallRecord>();
+  // The scheduled job runs inside a step and again at its end. Repeats of a direct escalation reach the same levels.
+  while (run.state === 'running' && run.step <= steps) {
+    const end = Date.parse(!direct && run.step === 1 ? run.secondStepAt : run.endsAt);
+    for (const tick of [end - 1, end]) for (const page of advanceOnCall(state, schedules, tick)) due.add(page.record);
+  }
+  const people = await Promise.all(run.records.filter(record => record.step <= steps).map(async (record): Promise<Person> => {
+    const role = direct ? 'responder' : record.step === 1 ? first : run.policy.secondStep === 'primary' ? 'primary' : 'backup';
+    const channel = pageChannel(record.contact), {member} = record;
+    const base = {step: record.step, role, member, name: name(member), channel: channel === 'text' ? 'sms' as const : channel,
+      afterSeconds: Math.round((Date.parse(record.dueAt) - now) / 1000)} as const;
+    if (member === null) return {...base, paged: false, reason: 'nobody is on call for this step'};
+    if (record.state === 'stopped') return {...base, paged: false, reason: 'the rule’s delay is longer than this step'};
+    const known = await reach(env.DB, env, state, member, urgency, {rule: record.rule?.id});
+    return known.ok && due.has(record) ? {...base, paged: true} : {...base, paged: false, reason: known.ok ? record.outcome : known.reason};
+  }));
+  return answer(people.some(person => person.paged) ? 'pages' : people.every(person => person.member === null) ? 'nobody_assigned' : 'not_sendable', people);
+}
+
+/** Who a new alert on this service would reach now, and how. */
+export async function alertReach(env: Bindings, snapshot: PagingSnapshot, service: string, now: number) {
+  const {workspace: state, archive} = snapshot, person = (id: string | null) => id && {member: id, name: state.members.find(row => row.id === id)?.name ?? id};
+  return {
+    at: new Date(now).toISOString(),
+    escalation: servicePolicy(archive.policies, service) ? 'rota' as const
+      : directPolicies(state).some(row => row.active && row.data.services.includes(service)) ? 'direct' as const : 'none' as const,
+    onCall: archive.schedules.filter(row => scheduleServices(row).includes(service)).map(schedule => {
+      const {primary, backup} = coverage(schedule, state.members, now);
+      return {schedule: schedule.id, name: schedule.name, primary: person(primary), backup: person(backup)};
+    }),
+    alerts: await Promise.all(severities.map(severity => simulate(env, snapshot, service, severity, now))),
+    basis: 'Worked out by the pager’s own code for a new alert at this time that only this service’s rules decide. An incident, a quiet time or a rule about that alert’s own text can change it. Nothing was saved or sent.',
+  };
+}

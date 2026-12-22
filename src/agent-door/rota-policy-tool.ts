@@ -3,7 +3,9 @@ import {directPolicies} from '../schedule-coordination/direct'
 import {fail} from '../family/response-operations/domain'
 import {policyServices,validatePolicy,type EscalationPolicy} from '../family/response-operations/escalation'
 import {reach} from '../family/response-operations/on-call-notifications/reach'
+import {alertReach} from '../paging/alert-reach'
 import {emailChoice} from './email-choice-tool'
+import {pagingConfiguration} from './incident-list'
 import {ToolRefusal,type ToolContext,type ToolDefinition} from '../modules/agent-door/index'
 import {pagingSnapshot,putPolicy,type PagingSnapshot} from '../paging-store'
 import {requireTeamCoverage} from '../teams/model'
@@ -78,20 +80,21 @@ export function rotaPolicyTools(env:Bindings):ToolDefinition[] {
     }),
   },{
     ...base,name:'oncall.policies.read_rota',title:'Read a service’s rota escalation and who it reaches',scope:'policies:read',readOnly:true,classes:['standard','sensitive'],
-    description:'Read the saved primary-then-backup escalation for a service, each level’s people from the rota, and whether the installation can reach each one now.',
+    description:'Read the saved primary-then-backup escalation for a service, each level’s people from the rota, and whether the installation can reach each one now. With or without a saved escalation, now says who a new critical, warning or info alert would page, how and when, and paging says whether the installation can page at all.',
     inputSchema:input({service:string},['service']),
     classify:async(args,ctx)=>{await nativeAccess(env,ctx,'policies:read',undefined,true);return [...standard,...peopleFacts]},
     run:(args,ctx)=>nativeCall(async()=>{
       const {access,snapshot}=await load(env,ctx,'policies:read',true)
-      const policy=snapshot.archive.policies.find(x=>policyServices(x).includes(String(args.service)))
-      if(!policy)throw new ToolRefusal('not_found')
-      const schedule=snapshot.archive.schedules.find(x=>x.id===policy.scheduleId)!
-      const levels=await levelsOf(env,access.state,schedule)
+      const service=String(args.service)
+      if(!access.state.services.some(x=>x.id===service))throw new ToolRefusal('not_found')
+      const policy=snapshot.archive.policies.find(x=>policyServices(x).includes(service))??null
+      const levels=policy?await levelsOf(env,access.state,snapshot.archive.schedules.find(x=>x.id===policy.scheduleId)!):[]
+      const now=await alertReach(env,snapshot,service,ctx.now())
       // A relay round trip may cross a rule edit, revoked sponsor or rota change.
       if(!await env.DB.prepare('SELECT 1 WHERE '+access.guard.sql+
         ' AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)')
         .bind(...access.guard.values,access.state.revision,snapshot.revision).first())throw new ToolRefusal('revision_conflict')
-      return {result:{policy,levels:levels.map(l=>({...l,people:l.people.map(x=>({...x,name:name(access.state,x.member)}))}))}}
+      return {result:{policy,levels:levels.map(l=>({...l,people:l.people.map(x=>({...x,name:name(access.state,x.member)}))})),...pagingConfiguration(env),now}}
     }),
   }]
 }

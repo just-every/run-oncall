@@ -69,7 +69,7 @@ export function ResponseReport({state}: {state: State}) {
           const aggregate = report.aggregates[key];
           return <article className="response-metric" key={key}><h3>{label}</h3>
             <dl className="review-stat-grid">{(['mean', 'p50', 'p90', 'p95'] as const).map(stat => <div key={stat}><dt>{stat === 'mean' ? 'Average' : stat}</dt><dd>{duration(aggregate[stat])}</dd></div>)}</dl>
-            <p className="review-meta">Total {aggregate.total} · measured {aggregate.measured} · censored {aggregate.censored} · unknown {aggregate.unknown}</p>
+            <p className="review-meta">Total {aggregate.total} · measured {aggregate.measured} · censored {aggregate.censored} · unknown {aggregate.unknown}{'byAgent' in aggregate && aggregate.byAgent > 0 && ` · acknowledged by an agent ${aggregate.byAgent}`}</p>
             <details><summary>Distribution</summary>
               <ul className="response-distribution">{aggregate.histogram.map(bucket => <li key={bucket.fromSeconds}>
                 <span>{duration(bucket.fromSeconds)} to {bucket.toSeconds === null ? '∞' : duration(bucket.toSeconds)} (end excluded)</span>

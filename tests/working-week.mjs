@@ -84,6 +84,8 @@ try {
       primary:side(['marcus', 'priya', 'dana', 'theo']), backup:side(['priya', 'dana', 'theo', 'marcus']), overrides:[]}})
     await act('oncall.policies.save_rota', {service:id, scheduleId:id + '-rota', revision:0, secondStep:'backup', primaryWaitSeconds:300, backupWaitSeconds:300, retrySeconds:60, maxAttempts:3})
   }
+  const {now:expected} = await ask('oncall.policies.read_rota', {service:'booking'})
+  assert.deepEqual(expected.alerts[0].people.map(row => [row.member, row.channel, row.afterSeconds, row.paged]), [['marcus', 'email', 0, true], ['priya', 'email', 300, true]])
   const key = randomBytes(32).toString('hex')
   await owner('/api/sources', {id:'monitor', key, scopes:['booking', 'search']})
   await cover('mlk-day', 'primary', et(18, '00:00'), et(19, '00:00'), 'theo')
@@ -198,23 +200,25 @@ try {
   console.log(`${week.totals.pages} pages for ${week.totals.alerts} alerts, ${woken.length} of them between 22:00 and 07:00.`)
   for (const person of week.people) {
     const nights = woken.filter(page => page.member === person.member)
-    console.log(`- ${person.name}: ${person.pages} pages, ${nights.length} at night${nights.length ? ' (' + nights.map(page => local(page.at)).join('; ') + ')' : ''}. Answered ${person.answered}.`)
+    console.log(`- ${person.name}: ${person.pages} pages, ${nights.length} at night${nights.length ? ' (' + nights.map(page => local(page.at)).join('; ') + ')' : ''}. Answered ${person.answered}; an agent recorded ${person.answeredByAgent} for them.`)
   }
   console.log('How fast:')
-  for (const row of week.alerts.filter(row => row.answered)) console.log(`- ${local(row.startedAt)} ${row.title}: ${row.answered.name} after ${row.answered.seconds / 60} min.`)
+  for (const row of week.alerts.filter(row => row.answered)) console.log(`- ${local(row.startedAt)} ${row.title}: ${row.answered.by === 'agent' ? row.answered.agent + ', an agent, for ' : ''}${row.answered.name} after ${row.answered.seconds / 60} min.`)
   console.log(`Noise: ${noise.title}, ${noise.alerts} alerts and ${noise.pages} pages, ${noise.unanswered} that nobody answered.`)
   console.log('Next week:')
   for (const row of followups) console.log(`- ${row.priority} ${row.title}. ${week.people.find(person => person.member === row.owner).name}, due ${row.due}.`)
 
   // The report against the mail edge and the week above, neither of which it was built from.
   assert.deepEqual(pages.map(page => [page.at, page.member]).sort(), ledger.map(page => [page.at, page.member]).sort())
-  assert.deepEqual(week.people.map(row => [row.member, row.pages, row.answered]), [['theo', 5, 2], ['priya', 4, 1], ['dana', 2, 0], ['marcus', 2, 0]])
+  // The agent recorded every acknowledgment, so no person answered in Oncall. The report still says for whom.
+  assert.deepEqual(week.people.map(row => [row.member, row.pages, row.answered, row.answeredByAgent]), [['theo', 5, 0, 2], ['priya', 4, 0, 1], ['dana', 2, 0, 0], ['marcus', 2, 0, 0]])
+  assert.deepEqual([week.totals.answered, week.totals.answeredByAgent, ...week.alerts.flatMap(row => row.answered?.by ?? [])], [3, 3, 'agent', 'agent', 'agent'])
   assert.deepEqual(woken.map(page => page.member), ['marcus', 'priya', 'dana', 'priya', 'priya', 'theo'])
   assert.deepEqual(week.alerts.filter(row => row.answered).map(row => [row.key, row.answered.member, row.answered.seconds]),
     [['api-errors', 'priya', 480], ['db-pool', 'theo', 360], ['checkout-errors', 'theo', 240]])
   assert.deepEqual([noise.key, noise.alerts, noise.pages, noise.unanswered], ['index-lag', 7, 8, 7])
   const load = Object.fromEntries(response.load.responders.map(row => [row.member, row.acknowledgements]))
-  assert.deepEqual([load.priya, load.theo, load[w.context.agentId]], [1, 2, undefined])
+  assert.deepEqual([load.priya, load.theo, load[w.context.agentId], response.load.acknowledgedByAgent], [1, 2, undefined, 3])
   assert.equal(followups.length, 3)
   console.log('\nPASS the week ran and the report matches the mail edge')
 } finally {

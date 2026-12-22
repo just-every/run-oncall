@@ -10,7 +10,7 @@ export function CoverageLoad({load,showBasis=true,zone=browserZone()}: {load: Lo
     <h3 id="coverage-load-heading">Load by scheduled coverage</h3>
     <p>Scheduled hours from <time>{shortTime(load.from,zone)}</time> to <time>{shortTime(load.through,zone)}</time>.</p>
     <p>{load.schedules.length ? <>Current schedules: {load.schedules.map(s => `${s.name} (${s.timezone})`).join('; ')}.</> : 'No schedule covers this cohort, so load cannot be normalised by coverage.'}</p>
-    <p className="muted">Scheduled hours, not worked hours. Attributed acknowledgements: {load.acknowledged} · unacknowledged incidents, left unattributed: {load.unacknowledged} · erased cases with unknown acknowledgement: {load.unknownAcknowledgements}.</p>
+    <p className="muted">Scheduled hours, not worked hours. Acknowledgements: {load.acknowledged}, {load.acknowledgedByAgent} by an agent{load.unnamedAcknowledgements ? `, ${load.unnamedAcknowledgements} naming no responder` : ''} · unacknowledged incidents, left unattributed: {load.unacknowledged} · erased cases with unknown acknowledgement: {load.unknownAcknowledgements}.</p>
     <h4>Responders</h4>
     {!load.responders.length && <p>No responder holds a schedule slot or acknowledged an incident in this cohort.</p>}
     <div className="coverage-load-grid">{load.responders.map(r => <article className="response-metric" key={r.member}>
@@ -22,7 +22,7 @@ export function CoverageLoad({load,showBasis=true,zone=browserZone()}: {load: Lo
         <div><dt>Per 24 primary hours</dt><dd>{rate(r.per24PrimaryHours, 'No primary hours')}</dd></div>
       </dl>
       <p className="review-meta">Acknowledgement share {share(r.acknowledgementShare)} · primary-hour share {share(r.primaryShare)} · load to coverage {rate(r.loadToCoverage, 'unavailable')}<br />
-        Outside scheduled coverage {r.outsideCoverage}{r.unknownTime ? ` · unknown time ${r.unknownTime}` : ''}</p>
+        {r.acknowledgedByAgent > 0 && <>Acknowledged by an agent for them {r.acknowledgedByAgent} · </>}Outside scheduled coverage {r.outsideCoverage}{r.unknownTime ? ` · unknown time ${r.unknownTime}` : ''}</p>
     </article>)}</div>
     <h4>Services</h4>
     <div className="coverage-load-grid">{load.services.map(s => <article className="response-metric" key={s.service}>
