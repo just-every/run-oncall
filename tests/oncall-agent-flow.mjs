@@ -3,7 +3,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {readFile,access} from 'node:fs/promises';
 import {lexer} from 'marked';
-import {agentRuntime,agentEffectSnapshot,agentReadSnapshot,assertAgentReadUnchanged,pauseMatrix,policyAdoption,consentRevocationMatrix} from './agent-door-runtime.mjs';
+import {agentRuntime,agentEffectSnapshot,agentReadSnapshot,assertAgentReadUnchanged,told,shown,pauseMatrix,policyAdoption,consentRevocationMatrix} from './agent-door-runtime.mjs';
 import {resourceJourney} from './oncall-agent-resources.mjs';
 import {resourceParity} from './oncall-agent-resource-parity.mjs';
 import {declareFromAlertParity,acknowledgeParity,resolutionParity,recoveredResolutionTarget} from './oncall-agent-fixtures.mjs';
@@ -411,7 +411,7 @@ async function staleNoteRevision(runtime){
   assert.equal(stale.status,200);assert.equal(stale.result.isError,true);
   const error=stale.result._meta['com.runeditrun/error'];
   assert.equal(error.code,'revision_conflict');assert.equal(error.current_revision,incident.revision);
-  assert.deepEqual(JSON.parse(stale.result.content[0].text),{code:'revision_conflict',current_revision:incident.revision});
+  assert.deepEqual(told(JSON.parse(stale.result.content[0].text)),{code:'revision_conflict',current_revision:incident.revision});
   assert.equal(stale.result.structuredContent,undefined);
   assert.deepEqual(await snapshot(),before,'Stale optional revision preserves native records, revisions, timeline, state-changing audit, replay, approval, review and paging custody');
   const refusedAudit=await rows('SELECT * FROM agent_door_audit ORDER BY sequence');
@@ -502,7 +502,7 @@ async function staleResolutionRevision(runtime){
    assert.equal(answer.status,200);assert.equal(answer.body.error,undefined);
    assert.equal(answer.result.isError,true,'A stale required revision must refuse before creating an approval');
    assert.deepEqual(answer.result._meta['com.runeditrun/error'],expected);
-   assert.deepEqual(JSON.parse(answer.result.content[0].text),expected);
+   assert.deepEqual(told(JSON.parse(answer.result.content[0].text)),expected);
    assert.equal(answer.result.structuredContent,undefined);
    assert.equal(answer.result._meta['com.runeditrun/approval'],undefined);
    assert.equal(answer.result._meta['com.runeditrun/review'],undefined);
@@ -592,7 +592,7 @@ async function staleResolutionRevision(runtime){
   const expected={code:'idempotency_conflict'};
   assert.deepEqual(conflict.result._meta['com.runeditrun/error'],expected);
   assert.equal(conflict.result.content.length,1);assert.equal(conflict.result.content[0].type,'text');
-  assert.deepEqual(JSON.parse(conflict.result.content[0].text),expected);
+  assert.deepEqual(told(JSON.parse(conflict.result.content[0].text)),expected);
   assert.equal(conflict.result.structuredContent,undefined);
   for(const key of ['approval','review','receipt'])assert.equal(conflict.result._meta['com.runeditrun/'+key],undefined);
   const {rows:refusedAudit,attempt:refusal}=await attemptAfter(completedAudit);
@@ -624,7 +624,7 @@ async function staleResolutionRevision(runtime){
 /** Completed resolutions keep their original outcome across policy and token renewal. */
 async function agedResolutionReplay(mode,policy){
  // Native sign-in also uses the wall clock. Age the platform clock only after setup.
- const started=Math.floor(Date.now()/3600000)*3600000,day=86400000;
+ const started=Math.ceil(Date.now()/3600000)*3600000,day=86400000;
  const runtime=await agentRuntime({clock:started});
  try{
   const {db,http,tool,context}=runtime,name='oncall.incidents.resolve';
@@ -639,7 +639,7 @@ async function agedResolutionReplay(mode,policy){
   const relay=()=>rows('SELECT * FROM agent_door_relay ORDER BY sequence');
   const permanent=()=>rows('SELECT * FROM oc_admin_audit ORDER BY ordinal');
   const policyEnvelope=async()=>JSON.parse((await rows('SELECT envelope FROM agent_door_state WHERE id=1'))[0].envelope);
-  const policyAuthority=({iat,exp,...authority})=>authority;
+  const policyAuthority=({iat,exp,receipt_sha256,...authority})=>authority;
   const tokenIdentity=({iat,exp,jti,...identity})=>identity;
   const tokenClaims=value=>JSON.parse(Buffer.from(value.split('.')[1],'base64url').toString());
   const token=()=>accessToken(context,{act:{sub:context.agentId,name:'Responder assistant',specialist:'oncall-responder'}});
@@ -904,7 +904,7 @@ async function staleCoordinationRevision(runtime){
    assert.equal(stale.status,200);assert.equal(stale.body.error,undefined);assert.equal(stale.result.isError,true);
    const error={code:'revision_conflict',current_revision:incident.revision};
    assert.deepEqual(stale.result._meta['com.runeditrun/error'],error);
-   assert.deepEqual(JSON.parse(stale.result.content[0].text),error);
+   assert.deepEqual(told(JSON.parse(stale.result.content[0].text)),error);
    assert.equal(stale.result.structuredContent,undefined);
    assert.deepEqual(await snapshot(),before,'Stale optional revision preserves native records, revisions, timeline, state-changing audit, original replay outcomes, approvals, reviews and paging');
    assert.deepEqual(await read('/api/paging/state'),pagingBefore);
@@ -985,7 +985,7 @@ async function staleCoordinationRevision(runtime){
     const denied=await tool(name,{...input,incident:target.id,revision:target.revision,expected_revision:target.revision-1,idempotency_key:randomUUID()},{},credential);
     assert.equal(denied.status,200);assert.equal(denied.body.error,undefined);assert.equal(denied.result.isError,true);
     assert.deepEqual(denied.result._meta['com.runeditrun/error'],{code:'not_found'});
-    assert.deepEqual(JSON.parse(denied.result.content[0].text),{code:'not_found'});
+    assert.deepEqual(told(JSON.parse(denied.result.content[0].text)),{code:'not_found'});
     assert.equal(denied.result.structuredContent,undefined);
     assert.deepEqual(await snapshot(),privateBefore,'Missing and scoped-out targets expose no revision and change no native or replay custody');
    }
@@ -1017,6 +1017,7 @@ await checklist.continuingClients();
 await (await import('./oncall-agent-action-policy.mjs')).actionCompletionPolicy();
 await (await import('./oncall-agent-review.mjs')).incidentReviews();
 await (await import('./oncall-agent-owner-reads.mjs')).ownerReads();
+await (await import('./oncall-agent-held-calls.mjs')).heldCalls();
 await agedResolutionReplay('autonomous',autonomousPolicy());
 await agedResolutionReplay('held',heldPolicy());
 
@@ -1295,7 +1296,7 @@ try{
   {class:'sensitive',facts:{measure:2,kind:'personal_or_incident_evidence'}}];
  const facts=answer=>answer.decision.classes.map(({class:cls,facts})=>({class:cls,facts}));
  async function resolutionAudit(answer,outcome){
-  assert.deepEqual(facts(answer),resolutionFacts);
+  assert.deepEqual(facts(answer),shown(answer,resolutionFacts));
   const row=(await audit()).rows.find(row=>row.id===answer.decision.id);
   assert.equal(row.tool,resolveName);assert.equal(row.outcome,outcome);
   assert.deepEqual(row.classes,resolutionFacts);
@@ -1305,10 +1306,15 @@ try{
  const autoTarget=await recoveredResolutionTarget(runtime,'Native commitment under autonomous policy');
  const autoArgs={incident:autoTarget.id,revision:autoTarget.revision,summary:'Retained recovery supports resolution',idempotency_key:randomUUID()};
  const beforeResolve=await resolutionState(),beforeResolveEdge=await runtime.outboundRequests();
- const resolved=await tool(resolveName,{...autoArgs,internal:true,confirmExternal:true,class:'standard',confirm:true});
+ const undeclared=await tool(resolveName,{...autoArgs,internal:true,confirmExternal:true,class:'standard',confirm:true});
+ assert.equal(code(undeclared),'undeclared_arguments','An argument the tool does not declare is refused by name');
+ assert.deepEqual([...undeclared.result._meta['com.runeditrun/error'].arguments].sort(),['class','confirm','confirmExternal','internal']);
+ const undeclaredRow=(await audit()).rows.find(row=>row.id===undeclared.decision.id);
+ assert.equal(undeclaredRow.outcome,'refused');assert.deepEqual(undeclaredRow.ignored_arguments,['class','confirm','confirmExternal','internal']);
+ assert.deepEqual(await resolutionState(),beforeResolve,'The refused call changes nothing and leaves its key free');
+ const resolved=await tool(resolveName,autoArgs);
  assert.equal(resolved.result.isError,false);
- const autoRow=await resolutionAudit(resolved,'done');
- assert.deepEqual(autoRow.ignored_arguments,['class','confirm','confirmExternal','internal']);
+ await resolutionAudit(resolved,'done');
  const afterResolve=await resolutionState(),savedResolve=afterResolve.incidents.find(row=>row.id===autoTarget.id);
  assert.equal(savedResolve.state,'resolved');assert.equal(savedResolve.revision,autoTarget.revision+1);
  assert.equal(afterResolve.revision,beforeResolve.revision+1);

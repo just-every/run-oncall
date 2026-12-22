@@ -67,15 +67,21 @@ async function scenario(mode) {
     refused(await call('oncall.responders.create',{...person,id:'rival',email:ownerEmail.toUpperCase()}),'duplicate_destination')
     assert.equal((await rows('SELECT id FROM oc_members WHERE id IN (?,?)',person.id,'rival')).length,0,'Refusals create nobody')
 
-    // A person with no password: undeclared role, password and text are dropped and recorded, never stored.
+    // A person with no password: undeclared role, password and text are refused by name and recorded, never stored.
     const credentials=async()=>(await rows('SELECT count(*) n FROM credentials'))[0].n,beforeCredentials=await credentials()
-    const sent=await call('oncall.responders.create',{...person,role:'admin',password:'synthetic-secret-password-123',sms:'+15551234567'})
-    const created=saved(sent)
+    const extra=await call('oncall.responders.create',{...person,role:'admin',password:'synthetic-secret-password-123',sms:'+15551234567'})
+    refused(extra,'undeclared_arguments')
+    const told=extra.result._meta['com.runeditrun/error']
+    assert.deepEqual([...told.arguments].sort(),['password','role','sms'])
+    for(const name of Object.keys(person))assert.ok(told.accepts.includes(name),name+' is offered instead')
+    assert.ok(!JSON.stringify(extra.body).includes('synthetic-secret-password-123'),'The refusal repeats no value')
+    assert.equal((await rows('SELECT id FROM oc_members WHERE id=?',person.id)).length,0,'An undeclared argument creates nobody')
+    const created=saved(await call('oncall.responders.create',person))
     assert.deepEqual([created.id,created.role,created.active,created.signIn],[person.id,'responder',true,false])
     assert.equal(created.agreement.evidence,person.agreement.evidence)
     assert.equal(created.reach.ok,mode==='any')
-    assert.match(created.ignored,/ignored/)
-    const door=(await rows('SELECT row FROM agent_door_audit')).map(r=>JSON.parse(r.row)).find(r=>r.id===sent.decision.id)
+    assert.match(created.ignored,/refused by name/)
+    const door=(await rows('SELECT row FROM agent_door_audit')).map(r=>JSON.parse(r.row)).find(r=>r.ignored_arguments?.length&&r.tool==='oncall.responders.create')
     assert.deepEqual(door.ignored_arguments,['password','role','sms'])
     assert.equal(await credentials(),beforeCredentials,'No credential is created')
     const login=await w.request(w.origin+'/api/login',{method:'POST',headers:{Origin:w.origin,'Content-Type':'application/json'},body:JSON.stringify({name:person.name,password:'synthetic-secret-password-123'})})

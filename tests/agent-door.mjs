@@ -79,7 +79,22 @@ async function adoption() {
   await db.prepare("INSERT INTO oc_alerts(id,ordinal,data) VALUES('held-live-alert',0,?)").bind(JSON.stringify({id:'held-live-alert',state:'active',suppressed:false})).run();
   const heldPaging=async()=>JSON.stringify((await db.batch([db.prepare('SELECT * FROM oc_intake_credentials'),db.prepare('SELECT * FROM oc_alerts')])).map(r=>r.results));
   const beforeDrill=await heldPaging();
-  for (const name of ledger.filter(name=>name>=drillMigration)) await apply(name);
+  const authorityMigration='0191_agent_access_revocations.sql';
+  for (const name of ledger.filter(name=>name>=drillMigration && name<authorityMigration)) await apply(name);
+  const savedCall=JSON.stringify({decision_id:'held-call',tool:'oncall.notes.add',args:{text:'Synthetic held note'}});
+  await db.batch([
+   db.prepare("INSERT INTO agent_door_approvals(id,state,saved,approvals,result,version) VALUES('held-approval','pending',?,'[]','{}',2)").bind(savedCall),
+   db.prepare("INSERT INTO agent_door_reviews(id,state,saved,marked_by,marked_at) VALUES('held-review','open',?,NULL,NULL)").bind(savedCall),
+  ]);
+  const heldAgents=async()=>JSON.stringify((await db.batch(['SELECT * FROM agent_door_approvals','SELECT id,state,saved,marked_by,marked_at FROM agent_door_reviews',
+   'SELECT * FROM agent_door_audit','SELECT * FROM agent_door_calls','SELECT * FROM agent_door_state'].map(sql=>db.prepare(sql)))).map(r=>r.results));
+  const beforeAuthority=await heldAgents();
+  for (const name of ledger.filter(name=>name>=authorityMigration)) await apply(name);
+  assert.equal(await heldAgents(),beforeAuthority,'The saved-authority migrations rewrite no held approval, review, audit, call or policy');
+  assert.equal(await db.prepare("SELECT version FROM agent_door_reviews WHERE id='held-review'").first('version'),0);
+  assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM agent_door_access_revocations').first('n'),0);
+  assert.ok(!excludedTable('agent_door_access_revocations',portabilityPolicy),'A withdrawn access token stays withdrawn in a restored archive');
+  console.log('PASS held approval, review and audit survive the saved-authority migrations');
   assert.equal(await heldPaging(),beforeDrill);
   assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM oc_intake_drills').first('n'),0);
   console.log('PASS held intake credential and ordinary alert survive drill migration; no route enabled');

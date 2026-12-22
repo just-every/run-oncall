@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
-import {agentReadSnapshot,assertAgentReadUnchanged} from './agent-door-runtime.mjs';
+import {agentReadSnapshot,assertAgentReadUnchanged,shown} from './agent-door-runtime.mjs';
 import {accessToken,autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
 
-const start=Date.parse('2026-11-04T12:01:00.000Z'),end=start+60000;
+// The database checks a signed policy against its own clock too, so frozen Worker time is the next noon that has a whole day before it in its UTC month.
+const next=new Date(Date.now()+86400000);
+export const observed=Date.UTC(next.getUTCFullYear(),next.getUTCMonth(),Math.max(3,next.getUTCDate()),12);
+export const monthStart=offset=>new Date(Date.UTC(next.getUTCFullYear(),next.getUTCMonth()+offset,1)).toISOString();
+const start=observed+60000,end=start+60000;
 const scopes=['incidents:read','services:read','schedules:read','analytics:read'];
 const json=async(http,path,input,status=200)=>{
  const response=await http(path,input);assert.equal(response.status,status,path);return response.json();
@@ -25,9 +29,9 @@ export async function coverageParity({runtime,people,browser,receipt}){
  }
  const schedule=await json(admin.http,'/api/paging/schedules',{
   id:'synthetic-oncall-coverage-parity',name:'Synthetic native coverage rota',service:'agent-service',revision:0,
-  timezone:'UTC',validFrom:'2026-11-01T00:00:00.000Z',validUntil:null,
-  primary:{anchorLocal:'2026-11-01T00:00',periodDays:1,members:[participants.primary.id],ambiguity:'earlier'},
-  backup:{anchorLocal:'2026-11-01T00:00',periodDays:1,members:[participants.backup.id],ambiguity:'earlier'},
+  timezone:'UTC',validFrom:monthStart(0),validUntil:null,
+  primary:{anchorLocal:monthStart(0).slice(0,16),periodDays:1,members:[participants.primary.id],ambiguity:'earlier'},
+  backup:{anchorLocal:monthStart(0).slice(0,16),periodDays:1,members:[participants.backup.id],ambiguity:'earlier'},
   overrides:[{id:'synthetic-oncall-coverage-override',role:'primary',member:participants.override.id,start:new Date(start).toISOString(),end:new Date(end).toISOString()}],
  });
  const uri='oncall://schedules/'+schedule.id+'/coverage';
@@ -80,10 +84,11 @@ export async function coverageParity({runtime,people,browser,receipt}){
     assert.equal(read.content.uri,uri);assert.equal(read.content.mimeType,'application/json');
     assert.equal(read.content._meta['com.runeditrun/untrusted'],true);
     assert.deepEqual(read.value,expected,p.member.role+' '+mode+' '+boundary+' every coverage field');
-    assert.deepEqual(read.initial.decision.classes.map(({class:kind,facts})=>({class:kind,facts})),[
+    const classes=[
      {class:'standard',facts:{measure:1}},
      {class:'sensitive',facts:{measure:expectedPeople.length,kind:'personal_or_incident_evidence'}},
-    ]);
+    ];
+    assert.deepEqual(read.initial.decision.classes.map(({class:kind,facts})=>({class:kind,facts})),shown(read.initial,classes));
     assert.equal(read.initial.decision.revision,runtime.context.revision);
     assert.equal(read.initial.decision.disposition,mode==='held'?'approval':'autonomous');
     assert.ok(read.initial.decision.classes.every(row=>row.do===(mode==='held'?(row.class==='standard'?'review':'approval'):'autonomous')));
@@ -97,6 +102,7 @@ export async function coverageParity({runtime,people,browser,receipt}){
      const {approval}=await json(p.http,'/agents/api/approvals/'+approvalId);
      assert.equal(approval.state,'executed');assert.equal(approval.decision_id,read.initial.decision.id);
      assert.equal(approval.prepared_by.for.id,p.member.id);assert.equal(approval.prepared_by.agent.id,p.agent);
+     assert.deepEqual(approval.classes,classes);
      assert.deepEqual(approval.approvals.map(row=>row.person),[p.member.id],'Only the actual signed-in sponsor approves its own read');
      assert.deepEqual(afterApprovals.filter(row=>!approvals.some(prior=>prior.id===row.id)).map(row=>row.id),[approvalId]);
     }else assert.deepEqual(afterApprovals,approvals);

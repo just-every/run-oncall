@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {agentEffectSnapshot} from './agent-door-runtime.mjs';
+import {agentEffectSnapshot,told} from './agent-door-runtime.mjs';
 import {autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
 
 /** Evidence-free mitigation keeps its original outcome across conflicts and response loss. */
@@ -54,7 +54,7 @@ export async function transitionReplay(runtime){
  function error(answer,expected){
   assert.equal(answer.status,200);assert.equal(answer.body.error,undefined);assert.equal(answer.result.isError,true);
   assert.deepEqual(answer.result._meta['com.runeditrun/error'],expected);
-  assert.deepEqual(JSON.parse(answer.result.content[0].text),expected);assert.equal(answer.result.structuredContent,undefined);
+  assert.deepEqual(told(JSON.parse(answer.result.content[0].text)),expected);assert.equal(answer.result.structuredContent,undefined);
  }
  async function committed(incident,args,before,priorAudit,mode,disposition){
   const retained=await calls(args.idempotency_key);assert.equal(retained.length,1);

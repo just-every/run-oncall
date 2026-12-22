@@ -1,8 +1,11 @@
 import { decisionDocument } from './legacy-policy.ts'
 import { executingOwnerFence, type NativeOwnerResponse } from './owner-response.ts'
 import { prepareEffects, usesEffects } from './effect-admission.ts'
+import type { EffectGuard } from './effect-types.ts'
+import { checkApproval, type ApprovalExecution } from './saved-authority.ts'
+import { payloadDropped, withoutPayload } from './held-payload.ts'
 import { retire } from './retired-refs.ts'
-import { REPLAY_WINDOW_MS } from './erasure.ts'
+import { captureFence, REPLAY_WINDOW_MS } from './erasure.ts'
 import type { SavedApproval, ApprovalMark } from './approvals.ts'
 import type { Runtime } from './types.ts'
 import { audit, newAudit, recordDecision, outcomeRow, usage, usageToday } from './audit.ts'
@@ -13,23 +16,27 @@ import { acquireDecision, releaseDecision, startExecution } from './counting.ts'
 import { decidePolicy } from './audit.ts'
 import { companyDecision, restrictDecision } from './company-policy.ts'
 import { ToolRefusal } from './errors.ts'
+import { refused } from './answers.ts'
 import { canonical } from './policy/document.ts'
 import { policyRefusal, policyState } from './policy-store.ts'
 import { savedTool } from './resource-tool.ts'
 import { nativeTarget } from './target.ts'
-import { savedPrincipal } from './principal.ts'
+import { narrowPrincipal, savedPrincipal } from './principal.ts'
+import { fixedRead, readResult } from './fixed-read.ts'
 
 /** This person request executes once and has an audit separate from the held call. */
 export async function executeApproval(rt: Runtime, id: string, saved: SavedApproval, approvals: ApprovalMark[], ownerResponse?:NativeOwnerResponse) {
-  const tool = savedTool(rt, saved.tool, saved.args, saved.principal)
+  const args = saved.args!
+  const tool = savedTool(rt, saved.tool, args, saved.principal)
   const recoverable = !!tool && !tool.readOnly && !!tool.committedResult
   const row = newAudit(rt, saved.principal, saved.tool, saved.door, null)
   row.decision_id = saved.decision_id
   row.operation_id = saved.principal.operationId ?? saved.decision_id
   row.idempotency_key = saved.key
-  if (saved.tool === 'resources/read') row.resource = String(saved.args.uri)
+  if (saved.tool === 'resources/read') row.resource = String(args.uri)
   else row.resource = saved.summary.nativeTarget ?? null
   let result = { ...saved.result }, locked = false, effects: Effect[] = [], evidence = saved.evidence
+  let execution: ApprovalExecution | undefined
   const by = [...new Set(approvals.map(mark => mark.person))]
   const approvers: Array<{ id: string; name: string }> = []
   try {
@@ -43,21 +50,23 @@ export async function executeApproval(rt: Runtime, id: string, saved: SavedAppro
     else if (refusal) result = { ...result, outcome: 'refused', ...refusal }
     else if (state.revision !== saved.revision) result = { ...result, outcome: 'refused', code: 'approval_evidence_changed' }
     else {
+      execution = { id, saved, seq: state.seq }
+      await checkApproval(rt, execution)
       for (const mark of approvals) {
         const person = await rt.options.people.person(mark.person)
         if (!person?.active || !(await matchingRefs(rt, person, principal.person.id, [mark.ref])).length) throw new Error('approval_evidence_changed')
         if (!approvers.some(item => item.id === person.id)) approvers.push({ id: person.id, name: person.name })
       }
       let ctx = context(rt, principal, saved.door, [], approvers)
-      const target = await nativeTarget(tool, saved.args, ctx)
+      const target = await nativeTarget(tool, args, ctx)
       if (saved.tool !== 'resources/read') row.resource = target
-      const authority = typeof tool.authority === 'function' ? await tool.authority(saved.args, ctx) : null
-      const currentRevision = tool.revision && saved.expected_revision !== undefined ? await tool.revision(saved.args, ctx) : undefined
+      const authority = typeof tool.authority === 'function' ? await tool.authority(args, ctx) : null
+      const currentRevision = tool.revision && saved.expected_revision !== undefined ? await tool.revision(args, ctx) : undefined
       if (tool.widens === false && authority?.widens) result = { ...result, outcome: 'refused', code: 'narrowing_contract_violation' }
       else if (selfEscalation(authority, principal)) result = { ...result, outcome: 'refused', code: 'self_escalation' }
       else if (tool.revision && saved.expected_revision !== undefined && currentRevision !== saved.expected_revision) result = { ...result, outcome: 'refused', code: 'revision_conflict', fields: { current_revision: currentRevision } }
       else {
-        let classes = await classify(tool, saved.args, ctx)
+        let classes = await classify(tool, args, ctx)
         row.classes = classes
         const admission = await acquireDecision(rt, row.id)
         locked = !!admission
@@ -65,77 +74,107 @@ export async function executeApproval(rt: Runtime, id: string, saved: SavedAppro
         if (admission === 'waited' || saved.evidence.effect || usesEffects(state)) {
           const current = await livePrincipal(rt, principal)
           state = await policyState(rt)
-          if (principal.consent && state.revoked.consents.includes(principal.consent)) throw new ToolRefusal('consent_revoked')
-          if (!current || revoked(state, principal)) throw new ToolRefusal('sponsor_unavailable')
+          if (principal.consent && state.revoked.consents.includes(principal.consent)) throw refused('consent_revoked')
+          if (!current || revoked(state, principal)) throw refused('sponsor_unavailable')
           const agent = await rt.options.db.prepare('SELECT revoked,sponsor FROM agent_door_agents WHERE id=?').bind(principal.agent.id).first<{ revoked: number; sponsor: string }>()
-          if (agent?.revoked || agent && agent.sponsor !== principal.person.id) throw new ToolRefusal('sponsor_unavailable')
-          if (saved.principal.scopes.some(scope => !current.scopes.includes(scope)) || tool.scope && !current.scopes.includes(tool.scope)) throw new ToolRefusal('insufficient_scope')
+          if (agent?.revoked || agent && agent.sponsor !== principal.person.id) throw refused('sponsor_unavailable')
+          if (saved.principal.scopes.some(scope => !current.scopes.includes(scope)) || tool.scope && !current.scopes.includes(tool.scope)) throw refused('insufficient_scope')
           const refusal = policyRefusal(rt, state, tool.classes)
-          if (refusal) throw new ToolRefusal(refusal.code, undefined, refusal.fields)
-          if (state.revision !== saved.revision) throw new ToolRefusal('approval_evidence_changed')
-          if (rt.now() >= Date.parse(saved.expires_at)) throw new ToolRefusal('approval_expired')
+          if (refusal) throw refused(refusal.code, refusal.fields)
+          if (state.revision !== saved.revision) throw refused('approval_evidence_changed')
+          if (rt.now() >= Date.parse(saved.expires_at)) throw refused('approval_expired')
           principal = current
           approvers.length = 0
           for (const mark of approvals) {
             const person = await rt.options.people.person(mark.person)
-            if (!person?.active || !(await matchingRefs(rt, person, principal.person.id, [mark.ref])).length) throw new ToolRefusal('approval_evidence_changed')
+            if (!person?.active || !(await matchingRefs(rt, person, principal.person.id, [mark.ref])).length) throw refused('approval_evidence_changed')
             if (!approvers.some(item => item.id === person.id)) approvers.push({ id: person.id, name: person.name })
           }
           ctx = context(rt, principal, saved.door, [], approvers)
-          const authority = typeof tool.authority === 'function' ? await tool.authority(saved.args, ctx) : null
-          if (tool.widens === false && authority?.widens) throw new ToolRefusal('narrowing_contract_violation')
-          if (selfEscalation(authority, principal)) throw new ToolRefusal('self_escalation')
+          const authority = typeof tool.authority === 'function' ? await tool.authority(args, ctx) : null
+          if (tool.widens === false && authority?.widens) throw refused('narrowing_contract_violation')
+          if (selfEscalation(authority, principal)) throw refused('self_escalation')
           if (tool.revision && saved.expected_revision !== undefined) {
-            const current = await tool.revision(saved.args, ctx)
-            if (current !== saved.expected_revision) throw new ToolRefusal('revision_conflict', undefined, { current_revision: current })
+            const current = await tool.revision(args, ctx)
+            if (current !== saved.expected_revision) throw refused('revision_conflict', { current_revision: current })
           }
-          classes = await classify(tool, saved.args, ctx)
+          classes = await classify(tool, args, ctx)
           row.classes = classes
         }
-        let fence: import('./effect-types.ts').EffectGuard | undefined
-        if (usesEffects(state) !== !!saved.evidence.effect) throw new ToolRefusal('approval_evidence_changed')
+        let fence: EffectGuard | undefined
+        if (usesEffects(state) !== !!saved.evidence.effect) throw refused('approval_evidence_changed')
         if (saved.evidence.effect) {
-          const response = ownerResponse && await executingOwnerFence(rt,ownerResponse,tool,ctx,state)
-          const prepared = await prepareEffects(rt,tool,saved.args,ctx,state,principal,classes,response)
-          if (prepared.binding.fingerprint !== saved.evidence.effect.fingerprint) throw new ToolRefusal('approval_evidence_changed')
+          const response = ownerResponse && await executingOwnerFence(rt, ownerResponse, tool, ctx, state)
+          const prepared = await prepareEffects(rt, tool, args, ctx, state, principal, classes, response)
+          if (prepared.binding.fingerprint !== saved.evidence.effect.fingerprint) throw refused('approval_evidence_changed')
           fence = prepared.fence
           classes = prepared.classes
           row.classes = classes
         }
-        const document = decisionDocument(state,principal)
-        if (!document) throw new ToolRefusal('policy_unset')
+        const document = decisionDocument(state, principal)
+        if (!document) throw refused('policy_unset')
         const sums = await usage(rt, document, principal)
-        let fresh = decidePolicy(rt,{ document, revision: state.revision, call: { specialist: principal.agent.specialist ?? null, agent: principal.agent.id, classes }, usageToday: usageToday(sums) })
-        const company = fresh.result === 'blocked' || fresh.result === 'unset' ? undefined : await companyDecision(rt, saved.tool, saved.args, classes, target, fresh, ctx)
-        fresh = restrictDecision(fresh, company)
-        evidence = { seed:rt.options.policySeed ?? rt.options.seed, ...(saved.evidence.effect ? {effect:saved.evidence.effect} : {}), document, usage: sums, classes, result: fresh.result, rules: fresh.classes, ...(company ? { company_policy: company } : {}) }
+        const policy = decidePolicy(rt, { document, revision: state.revision, call: { specialist: principal.agent.specialist ?? null, agent: principal.agent.id, classes }, usageToday: usageToday(sums) })
+        const company = policy.result === 'blocked' || policy.result === 'unset' ? undefined : await companyDecision(rt, saved.tool, args, classes, target, policy, ctx)
+        const fresh = restrictDecision(policy, company)
+        evidence = { seed: rt.options.policySeed ?? rt.options.seed, ...(saved.evidence.effect ? { effect: saved.evidence.effect } : {}), document, usage: sums, classes, result: fresh.result, rules: fresh.classes, ...(company ? { company_policy: company } : {}) }
         result.decision = { ...(company ? { company_policy: company } : {}), id: saved.decision_id, disposition: fresh.result, revision: state.revision, classes: fresh.classes.map(item => ({ ...item, facts: classes.find(value => value.class === item.class)!.facts })) }
         recordDecision(row, result.decision)
-        const display = { ...await summary(tool, saved.args, ctx, target), ...(company ? {company_policy:company} : {}) }
-        if (!sameFacts(saved.classes, classes) || await digest(saved.evidence.effect ? {summary:display,effect:saved.evidence.effect.fingerprint} : display) !== saved.summary_sha256 || canonical(fresh.classes) !== canonical(saved.evidence.rules) || canonical(company ?? null) !== canonical(saved.evidence.company_policy ?? null) || fresh.result !== 'approval') throw new Error('approval_evidence_changed')
+        const display = { ...await summary(tool, args, ctx, target), ...(company ? { company_policy: company } : {}) }
+        if (!sameFacts(saved.classes, classes) || await digest(saved.evidence.effect ? { summary: display, effect: saved.evidence.effect.fingerprint } : display) !== saved.summary_sha256 || canonical(fresh.classes) !== canonical(saved.evidence.rules) || canonical(company ?? null) !== canonical(saved.evidence.company_policy ?? null) || fresh.result !== 'approval') throw new Error('approval_evidence_changed')
+        if (tool.fixedRead || saved.evidence.fixedRead) {
+          evidence.fixedRead = await fixedRead(tool, args, ctx, target)
+          if (evidence.fixedRead !== saved.evidence.fixedRead) throw refused('approval_evidence_changed')
+        }
         row.approval = { id, by }
-        if (!await startExecution(rt, row, principal, classes, state, evidence, undefined, fence)) throw new Error(principal.consent && (await policyState(rt)).revoked.consents.includes(principal.consent) ? 'consent_revoked' : 'decision_busy')
-        await releaseDecision(rt, row.id); locked = false
-        const run = await runTool(rt, tool, saved.args, principal, result, saved.door, approvers, row.id, saved.evidence.effect, undefined, ownerResponse)
+        if (rt.now() >= Date.parse(saved.expires_at)) throw refused('approval_expired')
+        execution.seq = state.seq
+        await checkApproval(rt, execution)
+        await startExecution(rt, row, principal, classes, state, evidence, true, undefined, fence)
+        locked = false
+        const admitted = principal
+        execution.runner = { id: row.id, audit: JSON.stringify(row), marks: JSON.stringify(approvals), async recheck() {
+          const current = await narrowPrincipal(rt, admitted)
+          if (admitted.scopes.some(scope => !current.scopes.includes(scope))) throw refused('insufficient_scope')
+          for (const mark of approvals) {
+            const person = await rt.options.people.person(mark.person)
+            if (!person?.active || !(await matchingRefs(rt, person, admitted.person.id, [mark.ref])).length) throw refused('approval_evidence_changed')
+          }
+          await captureFence(rt, saved.tool, args, ctx)
+          if (!tool.revision || await tool.revision(args, ctx) !== saved.expected_revision ||
+              canonical(await nativeTarget(tool, args, ctx)) !== canonical(target) ||
+              !sameFacts(classes, await classify(tool, args, ctx))) throw refused('approval_evidence_changed')
+          const native = await companyDecision(rt, saved.tool, args, classes, target, policy, ctx)
+          if (canonical(native ?? null) !== canonical(company ?? null)) throw refused('approval_evidence_changed')
+        } }
+        const run = await runTool(rt, tool, args, principal, result, saved.door, approvers, row.id, execution, saved.evidence.effect, undefined, ownerResponse)
         result = run.result; effects = run.effects
       }
     }
   } catch (cause) {
+    const kept = ['decision_busy', 'approval_evidence_changed', 'consent_revoked', 'approval_unbound', 'approval_authority_lost', 'sponsor_unavailable']
     const revisionConflict = cause instanceof ToolRefusal && cause.code === 'revision_conflict'
+    const own = cause instanceof ToolRefusal && (locked || revisionConflict || kept.includes(cause.code) || rt.options.companyPolicy && ['company_policy_invalid', 'company_policy_unavailable'].includes(cause.code))
     if (cause instanceof ToolRefusal && (locked || revisionConflict)) result.fields = cause.details
-    result = { ...result, outcome: 'refused', code: cause instanceof ToolRefusal && (locked || revisionConflict || rt.options.companyPolicy && ['company_policy_invalid', 'company_policy_unavailable'].includes(cause.code)) ? cause.code : cause instanceof Error && ['decision_busy', 'approval_evidence_changed', 'consent_revoked'].includes(cause.message) ? cause.message : 'execution_failed' }
+    result = { ...result, outcome: 'refused', code: own ? cause.code : cause instanceof Error && kept.includes(cause.message) ? cause.message : 'execution_failed', message: own ? cause.message : undefined }
   } finally { if (locked) await releaseDecision(rt, row.id) }
+  // A thrown error after dispatch cannot prove that no native effect landed.
+  const uncertain = execution?.dispatched && result.outcome !== 'done' &&
+    (execution.committed || result.code === 'execution_failed' || result.code === 'output_invalid')
+  if (uncertain) result = { ...saved.result, outcome: 'refused', code: 'approval_uncertain' }
   if (result.outcome === 'done') result.receipt = { id: recoverable ? row.id : crypto.randomUUID(), decision_id: saved.decision_id, approval_id: id, prepared_by: preparedBy(saved.principal), approved_by: by }
   result.execution_id = row.id
-  const state = result.outcome === 'done' ? 'executed' : 'refused'
-  const stored = await retire(rt.options.db, result)
+  const state = result.outcome === 'done' ? 'executed' : uncertain ? 'uncertain' : 'refused'
+  const stored = await retire(rt.options.db, result), dropped = await payloadDropped(rt.options.db, saved.summary)
   // Keep the recorded outcome durable before attempting the final audit write.
   const [written] = await rt.options.db.batch([
-    rt.options.db.prepare(`UPDATE agent_door_approvals SET state=?,result=${stored.sql} WHERE id=? AND json_extract(saved,'$.tombstone') IS NULL${recoverable ? " AND state<>'executed'" : ''}`).bind(state, stored.value, id),
-    ...(saved.key === null ? [] : [rt.options.db.prepare(`UPDATE agent_door_calls SET state=?,outcome=${stored.sql},expires_at=coalesce(expires_at,?) WHERE agent=? AND key=?${recoverable ? " AND changes()=1 AND state<>'done'" : ''}`).bind(result.outcome, stored.value, rt.now() + REPLAY_WINDOW_MS, saved.principal.agent.id, saved.claimKey ?? saved.key)]),
+    rt.options.db.prepare(`UPDATE agent_door_approvals SET state=?,result=${stored.sql},saved=${dropped.sql} WHERE id=? AND state='executing' AND json_extract(saved,'$.tombstone') IS NULL`).bind(state, stored.value, dropped.value, id),
+    ...(saved.key === null ? [] : [rt.options.db.prepare(`UPDATE agent_door_calls SET state=?,outcome=${stored.sql},expires_at=coalesce(expires_at,?) WHERE agent=? AND key=? AND decision_id=?${recoverable ? " AND changes()=1 AND state<>'done'" : ''}`)
+      .bind(uncertain ? 'uncertain' : result.outcome, stored.value, rt.now() + REPLAY_WINDOW_MS, saved.principal.agent.id, saved.claimKey ?? saved.key, saved.decision_id)]),
   ])
   if (row.outcome === 'running') row.outcome = result.outcome
   outcomeRow(row, result); row.approval = { id, by }
+  if (evidence.fixedRead && result.outcome === 'done') evidence.readResult = await readResult(withoutPayload(saved), approvals, result, row, evidence)
   await audit(rt, row, evidence, recoverable)
   await appendEvents(rt, effects.map(effect => ({ ...effect, actor: { kind: 'agent', ...preparedBy(saved.principal) } })), row.id)
   if (recoverable && !written!.meta.changes) {

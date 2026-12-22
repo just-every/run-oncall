@@ -7,7 +7,7 @@ import {accessToken,seconds,autonomousPolicy,heldPolicy} from '../src/modules/ag
 export async function agedReplayRetention(){
  // Keep bootstrap sessions current for D1's wall-clock expiry checks while
  // retaining whole-second claims and advancing the platform clock to age calls.
- const started=Math.floor(Date.now()/3600000)*3600000,day=24*60*60*1000;
+ const started=Math.ceil(Date.now()/3600000)*3600000,day=24*60*60*1000;
  for(const [mode,policy,disposition] of [['autonomous',autonomousPolicy(),'autonomous'],['held',heldPolicy(),'review']]){
   // Each policy has an isolated emitted Worker and actual D1 custody. Advancing
   // this platform clock ages real calls, rather than inserting synthetic rows.
@@ -26,7 +26,7 @@ export async function agedReplayRetention(){
     summary:'Ordinary coordination without protected evidence',severity:'warning',alerts:[]});
    const audit=()=>rows('SELECT * FROM agent_door_audit ORDER BY sequence');
    const envelope=async()=>JSON.parse((await rows('SELECT envelope FROM agent_door_state WHERE id=1'))[0].envelope);
-   const authority=({iat,exp,...value})=>value;
+   const authority=({iat,exp,receipt_sha256,...value})=>value;
    const token=()=>accessToken(context,{act:{sub:context.agentId,name:'Responder assistant',specialist:'oncall-responder'}});
    const claims=value=>JSON.parse(Buffer.from(value.split('.')[1],'base64url').toString());
    const identity=({iat,exp,jti,...value})=>value;

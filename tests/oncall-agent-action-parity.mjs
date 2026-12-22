@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {agentReadSnapshot,assertAgentReadUnchanged} from './agent-door-runtime.mjs';
+import {agentReadSnapshot,assertAgentReadUnchanged,shown} from './agent-door-runtime.mjs';
 import {openIncidentAction} from './keyboard.mjs';
 import {accessToken} from '../src/modules/agent-door/conformance/crypto.mjs';
 
@@ -49,10 +49,11 @@ export async function actionParity({runtime,people,browser,receipt,review,mode,s
    assert.deepEqual(read.value,expected,person.member.role+' '+mode+' '+stage+' every native follow-up field and parent binding');
    // Submission retains evidence both on the action and in its submission.
    const sensitive=stage!=='open';
-   assert.deepEqual(read.initial.decision.classes.map(({class:kind,facts})=>({class:kind,facts})),[
+   const classes=[
     {class:'standard',facts:{measure:1}},
     ...(sensitive?[{class:'sensitive',facts:{measure:2,kind:'personal_or_incident_evidence'}}]:[]),
-   ]);
+   ];
+   assert.deepEqual(read.initial.decision.classes.map(({class:kind,facts})=>({class:kind,facts})),shown(read.initial,classes));
    const disposition=mode==='held'?(sensitive?'approval':'review'):'autonomous';
    assert.equal(read.initial.decision.disposition,disposition);assert.equal(read.initial.decision.revision,runtime.context.revision);
    assert.ok(read.initial.decision.classes.every(row=>row.do===(mode==='held'?(row.class==='standard'?'review':'approval'):'autonomous')));
@@ -64,7 +65,7 @@ export async function actionParity({runtime,people,browser,receipt,review,mode,s
     assert.equal(read.initial.result,undefined);
     approvalId=read.initial.body.error.data.approval.id;
     const {approval}=await json(person.http,'/agents/api/approvals/'+approvalId);
-    assert.equal(approval.state,'executed');assert.equal(approval.decision_id,read.initial.decision.id);
+    assert.equal(approval.state,'executed');assert.equal(approval.decision_id,read.initial.decision.id);assert.deepEqual(approval.classes,classes);
     assert.equal(approval.revision,runtime.context.revision);
     assert.equal(approval.prepared_by.for.id,person.member.id);assert.equal(approval.prepared_by.agent.id,agent);
     assert.deepEqual(approval.approvals.map(row=>row.person),[person.member.id]);

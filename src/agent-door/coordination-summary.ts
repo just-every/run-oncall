@@ -10,7 +10,7 @@ export function coordinationSummary(operation: string, args: Record<string, unkn
   if (operation === 'incidents.resolve') lines.push(`Mark the incident ${incidentStateLabel('resolved')}.`);
   else if (operation === 'incidents.acknowledge') lines.push(`Acknowledge for ${person(args.member)}.`);
   else if (operation === 'incidents.declare' || args.change === 'manual-page') {
-    lines.push(`Declare “${args.title}” with ${severityLabel(String(args.severity)).toLowerCase()} severity.`);
+    lines.push(`Declare “${args.title ?? 'title removed'}” with ${severityLabel(String(args.severity)).toLowerCase()} severity.`);
     if (args.incidentType) lines.push(`Incident type: ${args.incidentType}.`);
     if (args.urgency) lines.push(`${urgencyLabel(String(args.urgency))} urgency.`);
     if (args.priority) lines.push(`Priority ${args.priority}.`);
@@ -31,10 +31,12 @@ export function coordinationSummary(operation: string, args: Record<string, unkn
   else if (args.change === 'expire-deadline') lines.push('Record the due re-trigger deadline; paging remains OFF.');
   else if (operation === 'reviews.update') {
     lines.push(args.accept === true || args.accept === 'true' ? 'Accept the incident review as an agent commitment.' : 'Save a review draft and clear any current acceptance.');
-    lines.push(`Incident revision ${args.materialRevision}, workspace revision ${args.materialWorkspaceRevision}.`,
-      `Root cause: ${args.rootCause}`, `Impact: ${args.impact}`);
+    lines.push(`Incident revision ${args.materialRevision}, workspace revision ${args.materialWorkspaceRevision}.`);
+    // A settled approval no longer holds what was written.
+    if (args.rootCause !== undefined) lines.push(`Root cause: ${args.rootCause}`);
+    if (args.impact !== undefined) lines.push(`Impact: ${args.impact}`);
   } else if (operation === 'actions.create') {
-    lines.push(`Create follow-up “${args.title}” for ${person(args.owner)}, due ${args.due}.`);
+    lines.push(`Create follow-up “${args.title ?? 'title removed'}” for ${person(args.owner)}, due ${args.due}.`);
     if (args.priority) lines.push(`Priority ${args.priority}.`);
     lines.push(args.completionPolicy === 'evidence' ? 'Submitting evidence completes this record.' : 'Completion requires human review.');
   } else if (operation === 'actions.submit') {

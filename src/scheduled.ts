@@ -4,7 +4,7 @@ import {sweepDeadlines} from './incident-deadlines/sweep';
 import { dispatchOutbox } from './automation/dispatch'
 import { storeReadSnapshot } from './read-snapshot'
 import { auditedDatabase } from './audit-database'
-import { expireReplayCalls } from './modules/agent-door/erasure.ts'
+import { expireReplayCalls } from './modules/agent-door/index.ts'
 import { expireReceiverResults } from './agent-door/receiver-result'
 import { operatorAuth, runtimeBindings, type Bindings } from './auth.server';
 

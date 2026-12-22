@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {auditRows} from '../src/modules/agent-door/conformance/audit-pages.mjs';
 import {autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
+import {shown} from './agent-door-runtime.mjs';
 import {recoveredResolutionTarget,manualPageFixture,manualPageClasses,manualPageSnapshot,manualPagePolicy,deadlineTarget} from './oncall-agent-fixtures.mjs';
 
 /** Use the existing public audit cursor reader after earlier native journeys. */
@@ -59,7 +60,7 @@ export async function manualPageClassification(runtime) {
    const before=await snapshot();
    const refused=await tool(name,{...args,internal:true,confirm:true,confirmExternal:true,class:'standard'});
    assert.equal(code(refused),'policy_blocked');assert.equal(refused.result.structuredContent,undefined);
-   assert.deepEqual(facts(refused),manualPageClasses);
+   assert.deepEqual(facts(refused),shown(refused,manualPageClasses));
    assert.equal(refused.decision.classes.find(row=>row.class==='standard').do,'autonomous');
    assert.equal(refused.decision.classes.find(row=>row.class==='live').do,'blocked');
    const refusedAudit=await audit(refused);assert.equal(refusedAudit.outcome,'refused');
@@ -72,7 +73,7 @@ export async function manualPageClassification(runtime) {
    const staleExpected=await tool(name,{...args,expected_revision:args.expected_revision-1,idempotency_key:randomUUID()});
    assert.equal(code(staleExpected),'revision_conflict');assert.deepEqual(await snapshot(),ready);
    const answer=await tool(name,args);
-   assert.deepEqual(facts(answer),manualPageClasses);
+   assert.deepEqual(facts(answer),shown(answer,manualPageClasses));
    assert.equal(answer.decision.disposition,mode==='held'?'approval':'autonomous');
    let pending;
    if(mode==='held'){
@@ -108,7 +109,7 @@ export async function manualPageClassification(runtime) {
    assert.deepEqual(await snapshot(),once,'Identical retry creates no second recorded operation or application commit');
    assert.equal((await adopt(blocked)).status,200);
    const blockedRetry=await tool(name,args);
-   assert.equal(code(blockedRetry),'policy_blocked');assert.deepEqual(facts(blockedRetry),manualPageClasses);
+   assert.equal(code(blockedRetry),'policy_blocked');assert.deepEqual(facts(blockedRetry),shown(blockedRetry,manualPageClasses));
    assert.equal(blockedRetry.result.structuredContent,undefined);assert.deepEqual(await snapshot(),once);
 
    assert.deepEqual(await runtime.outboundRequests(),[],'Manual recording never attempts provider egress');
@@ -214,8 +215,10 @@ export async function deadlineClassification(runtime) {
  const foreignClient=await http('/api/automation/clients',{name:'Synthetic foreign deadline client',key:foreignKey,services:['agent-foreign-service'],permissions:['incidents:write']});
  assert.equal(foreignClient.status,201);await foreignClient.body.cancel();
  const expected=[{class:'standard',facts:{measure:1}},{class:'sensitive',facts:{measure:2,kind:'personal_or_incident_evidence'}},{class:'live',facts:{measure:1,service:'agent-service'}}];
+ // The database checks a signed policy against its own clock too, so frozen Worker time stays ahead of it.
+ const frozen=Date.now()+3600000;
  for(const mode of ['autonomous','held'])for(const change of ['snooze','cancel-deadline','expire-deadline']){
-  await runtime.time(Date.parse('2026-11-04T12:00:00.000Z'));
+  await runtime.time(frozen);
   assert.equal((await adopt()).status,200);
   const {incident,deadline,args}=await deadlineTarget(runtime,change,mode+' '+change);
   if(change==='expire-deadline'){
@@ -229,7 +232,7 @@ export async function deadlineClassification(runtime) {
   assert.equal((await adopt(blocked)).status,200);
   for(const inject of [false,true]){
    const answer=await tool(name,{...args,idempotency_key:randomUUID(),...(inject?{class:'standard',classes:['standard'],service:'agent-foreign-service',internal:true,confirm:true}:{})});
-   assert.equal(code(answer),'policy_blocked');assert.deepEqual(classes(answer),expected);
+   assert.equal(code(answer),'policy_blocked');assert.deepEqual(classes(answer),shown(answer,expected));
    assert.equal(answer.decision.classes.find(row=>row.class==='live').do,'blocked');
    assert.ok(answer.decision.classes.filter(row=>row.class!=='live').every(row=>row.do==='autonomous'));
    assert.equal(answer.result.structuredContent,undefined);
@@ -260,7 +263,7 @@ export async function deadlineClassification(runtime) {
   const policy=mode==='held'?heldPolicy():autonomousPolicy();
   assert.equal((await adopt(policy)).status,200);
   const answer=await tool(name,args);
-  assert.deepEqual(classes(answer),expected);
+  assert.deepEqual(classes(answer),shown(answer,expected));
   assert.equal(answer.decision.disposition,mode==='held'?'approval':'autonomous');
   if(mode==='held'){
    assert.equal(answer.result.resultType,'input_required');assert.deepEqual(await custody(),before);
@@ -315,14 +318,14 @@ export async function deadlineClassification(runtime) {
   assert.deepEqual(await runtime.outboundRequests(),[],'Deadline changes attempt zero outbound requests');
   assert.equal((await adopt(blocked)).status,200);
   const stoppedReplay=await tool(name,args);
-  assert.equal(code(stoppedReplay),'policy_blocked');assert.deepEqual(classes(stoppedReplay),expected);
+  assert.equal(code(stoppedReplay),'policy_blocked');assert.deepEqual(classes(stoppedReplay),shown(stoppedReplay,expected));
   assert.equal(stoppedReplay.result.structuredContent,undefined);assert.deepEqual(await custody(),once);
   console.log('PROBE SURFACE-002 acceptance 8 '+mode+' '+change+': emitted MCP -> standard, sensitive and live for validated agent-service; live-only policy refusal, stale and scope refusals, permanent-audit rollback, '+(mode==='held'?'no-effect pending and exact saved signed-in approval; ':'')+'one attributed recorded effect, identical retry and zero outbound requests');
  }
 
  // A paging-only edit leaves incident revision intact but invalidates the held evidence.
  for(const change of ['snooze','cancel-deadline','expire-deadline']){
-  await runtime.time(Date.parse('2026-11-04T12:00:00.000Z'));
+  await runtime.time(frozen);
   assert.equal((await adopt()).status,200);
   const {deadline,args}=await deadlineTarget(runtime,change,'stale paging '+change);
   if(change==='expire-deadline')await runtime.time(Date.parse(deadline.dueAt)+1);

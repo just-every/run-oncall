@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {autonomousPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
-import {agentEffectSnapshot,agentReadSnapshot,assertAgentReadUnchanged} from './agent-door-runtime.mjs';
+import {agentEffectSnapshot,agentReadSnapshot,approvalsKept,assertAgentReadUnchanged,told} from './agent-door-runtime.mjs';
 import {nativeCoverageRecord} from './oncall-agent-coverage-parity.mjs';
 
 /** Same production MCP and native approval doors as the specialist journey. */
@@ -112,7 +112,7 @@ async function staleScheduleRevision(runtime, operation, optionalExpectedRevisio
     assert.equal(result.content.length, 1);
     assert.equal(result.content[0].type, 'text');
     const details = result._meta['com.runeditrun/error'];
-    assert.deepEqual(JSON.parse(result.content[0].text), details);
+    assert.deepEqual(told(JSON.parse(result.content[0].text)), details);
     return details;
   };
 
@@ -283,7 +283,7 @@ async function staleScheduleRevision(runtime, operation, optionalExpectedRevisio
     assert.equal(commit.subject, identities.find(row => row.kind === 'entity' && row.entity_id === rota.id).label);
     assert.equal(commit.source, identities.find(row => row.kind === 'member' && row.entity_id === sponsor.id).label);
     const approvals = once.records.agent_door_approvals;
-    for (const prior of before.records.agent_door_approvals) assert.deepEqual(approvals.find(row => row.id === prior.id), prior);
+    approvalsKept(before.records.agent_door_approvals, approvals);
     assert.equal(approvals.length, before.records.agent_door_approvals.length + Number(mode === 'held'));
     if (approvalId) assert.equal(approvals.find(row => row.id === approvalId).state, 'executed');
     assert.deepEqual(once.records.agent_door_reviews, before.records.agent_door_reviews);
