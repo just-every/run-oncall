@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {agentEffectSnapshot} from './agent-door-runtime.mjs';
+import {agentEffectSnapshot,told} from './agent-door-runtime.mjs';
 import {autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
 
 import {staleRoleExpectedRevision} from './oncall-agent-role-revisions.mjs';
@@ -55,7 +55,7 @@ export async function staleCommunicationsNativeRevision(runtime){
   assert.equal(stale.status,200);assert.equal(stale.body.error,undefined);assert.equal(stale.result.isError,true);
   const error={code:'revision_conflict',current_revision:incident.revision};
   assert.deepEqual(stale.result._meta['com.runeditrun/error'],error);
-  assert.deepEqual(JSON.parse(stale.result.content[0].text),error);assert.equal(stale.result.structuredContent,undefined);
+  assert.deepEqual(told(JSON.parse(stale.result.content[0].text)),error);assert.equal(stale.result.structuredContent,undefined);
   assert.deepEqual(await snapshot(),before,'Native revision refusal preserves records, revisions, timeline, state-changing audit, original calls and outcomes, approvals, reviews and paging');
   assert.deepEqual(await read('/api/paging/state'),pagingBefore);
   const refusedAudit=await audits();assert.deepEqual(refusedAudit.slice(0,-1),priorAudit);assert.equal(refusedAudit.length,priorAudit.length+1);
@@ -147,7 +147,7 @@ export async function staleCommunicationsNativeRevision(runtime){
    const prior=await audits(),permanentPrior=await permanent(),denied=await tool(name,deniedArgs,{},credential);
    assert.equal(denied.status,200);assert.equal(denied.body.error,undefined);assert.equal(denied.result.isError,true);
    assert.deepEqual(denied.result._meta['com.runeditrun/error'],{code:'not_found'});
-   assert.deepEqual(JSON.parse(denied.result.content[0].text),{code:'not_found'});assert.equal(denied.result.structuredContent,undefined);
+   assert.deepEqual(told(JSON.parse(denied.result.content[0].text)),{code:'not_found'});assert.equal(denied.result.structuredContent,undefined);
    denials.push({error:denied.result._meta['com.runeditrun/error'],content:denied.result.content});
    assert.deepEqual(await snapshot(),privateBefore,'Missing and scoped-out refusals preserve all native and saved replay custody');
    assert.deepEqual(await read('/api/paging/state'),privatePaging);

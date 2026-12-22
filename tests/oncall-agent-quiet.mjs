@@ -32,7 +32,15 @@ export async function quietJourney() {
     await send({generation:'1'})
     assert.deepEqual(await wait(1),['Index lag'])
     const noisy=(await alert('index-lag','1')).id
-    assert.match((await call('oncall.alerts.quieten',{alert:noisy,mode:'hold',until:until(60)})).refused,/"reason" is missing/)
+    // Everything wrong with a call comes back in one answer, and an unknown argument of a write is refused by name.
+    const wrong=async args=>{const r=await w.tool('oncall.alerts.quieten',args);assert.equal(r.result.isError,true);return JSON.parse(r.result.content[0].text)}
+    const all=await wrong({mode:'silence',until:'tomorrow'})
+    assert.equal(all.code,'idempotency_key_required')
+    assert.deepEqual(all.problems.map(row=>[row.field,row.reason]).sort(),[['alert','missing'],['idempotency_key','missing'],['mode','invalid'],['reason','missing'],['until','invalid']])
+    for(const field of ['alert','mode','reason','until','idempotency_key'])assert.ok(all.message.includes(field),field+' is in the words an agent reads')
+    const unknown=await wrong({alert:noisy,mode:'hold',until:until(60),reason:'Flaps and clears itself',minutes:60,idempotency_key:randomUUID()})
+    assert.equal(unknown.code,'undeclared_arguments');assert.deepEqual(unknown.arguments,['minutes']);assert.match(unknown.message,/minutes/)
+    assert.equal((await alert('index-lag','1')).quiet??null,null,'A refused call quietens nothing')
     assert.match((await call('oncall.alerts.quieten',{alert:noisy,mode:'hold',until:until(60*24*8),reason:'Flaps and clears itself'})).refused,/at most 7 days/)
     const hold=await call('oncall.alerts.quieten',{alert:noisy,mode:'hold',until:until(60),reason:'Flaps and clears itself'})
     assert.equal(hold.quiet.by.for,owner.name)

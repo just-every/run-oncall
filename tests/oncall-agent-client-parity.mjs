@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {agentReadSnapshot,assertAgentReadUnchanged} from './agent-door-runtime.mjs';
+import {agentReadSnapshot,assertAgentReadUnchanged,told} from './agent-door-runtime.mjs';
 import {accessToken,autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
 
 const json=async(http,path,input,status=200)=>{
@@ -94,7 +94,7 @@ export async function clientParity({runtime,people,browser,receipt,client,scopes
     for(const id of [...targets.map(row=>row.id),'synthetic-oncall-missing-client']){
      const refused=await runtime.mcp('resources/read',{uri:'oncall://automation/clients/'+id},{},bearer);
      assert.equal(refused.status,200);assert.equal(refused.result,undefined);
-     assert.deepEqual(refused.body.error,{code:-32602,message:'Resource unavailable',data:{code:'resource_unavailable'}});
+     assert.equal(refused.body.error.code,-32602);assert.deepEqual(told(refused.body.error.data),{code:'resource_unavailable'});
      if(unavailable)assert.deepEqual(refused.body.error,unavailable,'Populated active, inactive and missing clients have identical refusal');
      unavailable=refused.body.error;
     }

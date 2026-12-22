@@ -34,8 +34,11 @@ export async function actionCompletionPolicy() {
   const review = open.actions[0];
   assert.equal(review.completionPolicy, 'human-review');
   // Extra arguments cannot override the policy or manufacture acceptance.
-  const submitted = await write('submit', {incident:incident.id, revision:open.revision, action:review.id,
-   evidence:'https://evidence.example.invalid/review', completionPolicy:'evidence', accept:true});
+  const submission = {incident:incident.id, revision:open.revision, action:review.id, evidence:'https://evidence.example.invalid/review'};
+  const overreach = await write('submit', {...submission, completionPolicy:'evidence', accept:true});
+  assert.equal(overreach.result.isError, true);
+  assert.deepEqual([...overreach.result._meta['com.runeditrun/error'].arguments].sort(), ['accept', 'completionPolicy']);
+  const submitted = await write('submit', submission);
   assert.equal(submitted.result.isError, false);
   const pending = submitted.result.structuredContent;
   assert.deepEqual(pending.actions[0], {...review, evidence:'https://evidence.example.invalid/review',
@@ -118,8 +121,10 @@ export async function actionCompletionPolicy() {
   assert.equal((await runtime.adopt(heldPolicy(), {revoked:{agents:[], consents:[context.consent]}})).status, 200);
   assert.equal((await write('submit', held)).status, 401);
   assert.equal((await write('submit', args)).status, 401);
-  assert.equal((await json(path)).approval.state, 'expired');
-  assert.equal((await http(path+'/approve', {revision:approval.revision, summary_sha256:approval.summary_sha256})).status, 409);
+  const closed = (await json(path)).approval;
+  assert.deepEqual([closed.state, closed.code], ['refused', 'approval_authority_lost']);
+  const late = await http(path+'/approve', {revision:approval.revision, summary_sha256:approval.summary_sha256});
+  assert.equal((await late.json()).approval.state, 'refused', 'Approving a withdrawn call runs nothing');
   assert.deepEqual(await current(), extra);
   assert.deepEqual(await json('/api/paging/state'), {...paging, workspaceRevision:paging.workspaceRevision+6});
   assert.deepEqual(await runtime.outboundRequests(), []);

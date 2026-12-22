@@ -4,16 +4,16 @@ import {execFileSync} from 'node:child_process';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {openIncidentAction} from './keyboard.mjs';
-import {agentRuntime,agentReadSnapshot,assertAgentReadUnchanged} from './agent-door-runtime.mjs';
+import {agentRuntime,agentReadSnapshot,assertAgentReadUnchanged,shown} from './agent-door-runtime.mjs';
 import {prepareResourceRecords} from './oncall-agent-fixtures.mjs';
-import {coverageParity} from './oncall-agent-coverage-parity.mjs';
+import {coverageParity,monthStart,observed} from './oncall-agent-coverage-parity.mjs';
 import {actionParity} from './oncall-agent-action-parity.mjs';
 import {clientParity} from './oncall-agent-client-parity.mjs';
 import {endpointParity} from './oncall-agent-endpoint-parity.mjs';
 import {accessToken,autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
 
-const observed=Date.parse('2026-11-04T12:00:00.000Z');
-const from='2026-10-01T00:00:00.000Z',to='2026-11-01T00:00:00.000Z';
+const from=monthStart(-1),to=monthStart(0);
+const dueIn=days=>new Date(observed+days*86400000).toISOString().slice(0,10);
 const scopes=['incidents:read','services:read','schedules:read','analytics:read','actions:read'];
 async function json(http,path,input,status=200){
  const response=await http(path,input);assert.equal(response.status,status,path);return response.json();
@@ -21,11 +21,11 @@ async function json(http,path,input,status=200){
 
 /** Compare populated MCP records with the same sponsor's protected native doors. */
 export async function resourceParity({browserProof=false}={}){
- const runtime=await agentRuntime({clock:null});let browser;
+ const runtime=await agentRuntime({clock:observed});let browser;
  const evidence=process.env.ONCALL_BROWSER_EVIDENCE??(browserProof?'evidence/browser':undefined);
  const receipt={journey:'resourceParity',head:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),observationAt:new Date(observed).toISOString(),from,to,cases:[],screens:[]};
  try{
-  // Establish real sessions before freezing platform time; SQLite's session
+  // Establish real sessions at the latest frozen time; SQLite's session
   // expiry also consults its own clock. No session or bearer enters evidence.
   const people=[];
   for(const role of ['admin','viewer'])people.push({...await runtime.memberSession('Synthetic parity '+role,role),businessId:randomUUID(),email:['synthetic-oncall-parity-'+role,'example.invalid'].join('@'),agent:randomUUID()});
@@ -42,7 +42,7 @@ export async function resourceParity({browserProof=false}={}){
   }
   const archive=await json(runtime.http,'/api/paging/archive');
   await json(runtime.http,'/api/paging/restore',{mode:'replace',archive:{...archive,schedules:archive.schedules.map(s=>({...s,validFrom:from,primary:{...s.primary,anchorLocal:from.slice(0,16)},backup:{...s.backup,anchorLocal:from.slice(0,16)}}))}});
-  await runtime.time(Date.parse('2026-10-15T12:05:00.000Z'));
+  await runtime.time(Date.parse(from)+14*86400000+(12*60+5)*60000);
   const {localPart,mail}=await import('./email-fixtures.mjs');
   const local=localPart();
   await json(runtime.http,'/api/email/addresses',{id:'synthetic-oncall-parity-mail',name:'Synthetic month report mail',service:'agent-service',owner:fixture.owner.id,localPart:local,mode:'subject',fallback:'subject',rules:[]},201);
@@ -105,11 +105,12 @@ export async function resourceParity({browserProof=false}={}){
      assert.equal(read.content._meta['com.runeditrun/untrusted'],true);
      if(c.kind==='review-material'){
       assert.deepEqual(read.initial.decision.classes.map(row=>row.class),['standard','sensitive']);
-      assert.deepEqual(read.initial.decision.classes[0].facts,{measure:1});
-      assert.equal(read.initial.decision.classes[1].facts.kind,'personal_or_incident_evidence');
-      assert.ok(read.initial.decision.classes[1].facts.measure>0);
+      const {classes}=mode==='held'?(await json(p.http,'/agents/api/approvals/'+read.initial.body.error.data.approval.id)).approval:read.initial.decision;
+      assert.deepEqual(classes[0].facts,{measure:1});
+      assert.equal(classes[1].facts.kind,'personal_or_incident_evidence');
+      assert.ok(classes[1].facts.measure>0);
      }
-     if(c.kind==='service-changes')assert.deepEqual(read.initial.decision.classes.map(({class:kind,facts})=>({class:kind,facts})),[{class:'standard',facts:{measure:1}},{class:'sensitive',facts:{measure:recent.items.length,kind:'personal_or_incident_evidence'}}],'Populated authors retain the existing standard and sensitive classes');
+     if(c.kind==='service-changes')assert.deepEqual(read.initial.decision.classes.map(({class:kind,facts})=>({class:kind,facts})),shown(read.initial,[{class:'standard',facts:{measure:1}},{class:'sensitive',facts:{measure:recent.items.length,kind:'personal_or_incident_evidence'}}]),'Populated authors retain the existing standard and sensitive classes');
      const sensitive=read.initial.decision.classes.some(row=>row.class==='sensitive');
      assert.equal(read.initial.decision.revision,runtime.context.revision);
      assert.equal(read.initial.decision.disposition,mode==='held'?(sensitive?'approval':'review'):'autonomous');
@@ -141,7 +142,7 @@ export async function resourceParity({browserProof=false}={}){
     }
     const admission=await runtime.db.prepare('SELECT sponsor FROM agent_door_agents WHERE id=?').bind(p.agent).first();
     assert.equal(admission.sponsor,p.member.id,'Each distinct admitted agent has the corresponding native session sponsor');
-    for(const period of ['2026-11','2026-12']){
+    for(const period of [to.slice(0,7),monthStart(1).slice(0,7)]){
      const refused=await runtime.mcp('resources/read',{uri:'oncall://reports/'+period},{},bearer);
      assert.equal(refused.body.error?.data?.code,'resource_unavailable');assert.equal(refused.result,undefined);
     }
@@ -213,7 +214,7 @@ async function prepareReviewMaterial(runtime,people,changes,mode,browser,receipt
  await command('transition',{state:'recovered',summary:'The human verified the retained recovery dashboard.',evidence:evidence+'/human-recovery'},start+240000);
  const escalationRecipient=(await json(admin.http,'/api/state')).members.find(row=>row.active&&row.role==='responder');assert.ok(escalationRecipient);
  const actions=[];
- for(const [label,priority,due] of [['completed','P1','2026-11-12'],['open later','P3','2026-11-10'],['submitted','P1','2026-11-09'],['open earlier','P2','2026-11-08']]){
+ for(const [label,priority,due] of [['completed','P1',dueIn(8)],['open later','P3',dueIn(6)],['submitted','P1',dueIn(5)],['open earlier','P2',dueIn(4)]]){
   await command('action',{title:'Checkout '+label+' follow-up',owner:admin.member.id,due,priority,completionPolicy:'human-review',escalationRecipient:escalationRecipient.id},start+300000+actions.length*1000);
   actions.push(incident.actions.at(-1));
  }
@@ -255,7 +256,7 @@ async function prepareReviewMaterial(runtime,people,changes,mode,browser,receipt
   {type:'review',...draft,accept:true,materialRevision:incident.revision,materialWorkspaceRevision:draftMaterial.workspaceRevision},
   {type:'accept-action',action:actions[2].id,reason:'Viewer cannot accept retained evidence'},
   {type:'complete',action:actions[2].id,evidence:evidence+'/viewer-refused'},
-  {type:'action',title:'Viewer cannot create a follow-up',owner:admin.member.id,due:'2026-11-12',priority:'P1',completionPolicy:'human-review'},
+  {type:'action',title:'Viewer cannot create a follow-up',owner:admin.member.id,due:dueIn(8),priority:'P1',completionPolicy:'human-review'},
  ];
  for(const input of viewerMutations)await json(viewer.http,'/api/command',{incident:incident.id,revision:incident.revision,...input},403);
  // Refusal audit is permitted, but every native application record and all

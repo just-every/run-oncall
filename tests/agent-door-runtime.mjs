@@ -50,6 +50,25 @@ export function assertAgentReadUnchanged(before,after){
  for(const row of before.records.oc_audit_identities)assert.deepEqual(after.records.oc_audit_identities.find(value=>value.kind===row.kind&&value.entity_id===row.entity_id),row);
 }
 
+/** The code and fields of a refusal an agent reads; every refusal must also say what happened and what to do next. */
+export function told({message,next,...rest}){
+ for(const words of [message,next])assert.match(words??'',/^\S+ \S/,'A refusal explains itself: '+rest.code);
+ return rest;
+}
+/** The classes an agent reads on an answer: the facts read to classify a call are given only once it finished. The saved approval and the audit keep them. */
+export const shown=({result},classes)=>result&&!result.isError&&result.resultType!=='input_required'?classes:classes.map(({class:cls})=>({class:cls,facts:{}}));
+/** Earlier approvals stay as they were, except that one already closed without running may lose the contents of its call. */
+export function approvalsKept(prior,now){
+ for(const row of prior){
+  const current=now.find(item=>item.id===row.id),{args,summary,...saved}=JSON.parse(row.saved);
+  if(!current||row.state==='pending'||current.saved===row.saved){assert.deepEqual(current,row);continue;}
+  const {summary:kept,...rest}=JSON.parse(current.saved);
+  assert.ok(args,'Only a call that still held its contents can lose them');
+  assert.deepEqual([rest,kept.target?.id],[saved,summary.target?.id]);
+  assert.deepEqual({...current,saved:null},{...row,saved:null});
+ }
+}
+
 /** Real emitted Worker, native D1 and native owner lifecycle; only paid egress is replaced. */
 export async function agentRuntime({applySettings=true,deployment={},clock, pagingRecorder, allowNativeWebhook=false, businessId='northline-response', ownerId=randomUUID(), buildRoot, migrations}={}){
  let platformTime=clock;
@@ -95,7 +114,15 @@ export async function agentRuntime({applySettings=true,deployment={},clock, pagi
    const response=await http('/api/rer/business-settings',{settings});assert.equal(response.status,200);return response.json();
   }
   let adoptedPolicy;
+  // A Business sends every withdrawal again with each later policy; the door refuses one that leaves any out.
+  const withdrawn={agents:[],consents:[]};
   async function adopt(document=autonomousPolicy(),options={}){
+   for(const kind of ['agents','consents'])withdrawn[kind]=[...new Set([...withdrawn[kind],...options.revoked?.[kind]??[]])];
+   if(withdrawn.agents.length+withdrawn.consents.length){
+    // A withdrawn consent never returns: the person connects the agent again.
+    if(!options.revoked&&withdrawn.consents.includes(context.consent))context.consent=randomUUID();
+    options={...options,revoked:{...withdrawn}};
+   }
    const signed=await policyEnvelope(context,document,options),response=await http('/api/rer/agent-policy',{policy:signed.policy});
    if(response.ok){context.seq=signed.payload.seq;context.revision=signed.payload.revision;adoptedPolicy=signed.payload}
    return response;
@@ -264,7 +291,8 @@ export async function policyAdoption(runtime){
    assert.ok(row,'The refusal must have a retained native audit row');
    assert.equal(row.tool,refusal.name);assert.equal(row.code,'policy_blocked');
    assert.deepEqual(row.resource,refusal.name==='oncall.services.read'?{kind:'service',id:'agent-service'}:{kind:'incident',id:target.id});
-   assert.deepEqual(row.classes,refusal.decision.classes.map(({class:cls,facts})=>({class:cls,facts})));
+   assert.deepEqual(refusal.decision.classes.map(({class:cls,facts})=>({class:cls,facts})),row.classes.map(({class:cls})=>({class:cls,facts:{}})),'A refused call names its classes, not the facts read to find them');
+   assert.ok(row.classes.every(({facts})=>facts.measure>0),'The audit keeps the facts');
    assert.equal(row.decision,'blocked');assert.equal(row.outcome,'refused');assert.equal(row.revision,revision);
    assert.deepEqual(row.rules.find(item=>item.class==='standard'),{class:'standard',rule,do:'blocked'});
    assert.deepEqual(await runtime.outboundRequests(),[]);
@@ -355,7 +383,7 @@ export async function consentRevocationMatrix(runtime){
    assert.ok(elapsed<60000,`Next ${name} refused in ${elapsed.toFixed(0)}ms`);
    assert.ok(seconds()<revoked.expires,'The refused bearer remains unexpired');
    assert.equal(refused.result,undefined,'Revocation returns no private native outcome');
-   assert.deepEqual(refused.body.error,{code:-32001,message:'Unauthorized',data:{code:'unauthenticated'}});
+   assert.equal(refused.body.error.code,-32001);assert.deepEqual(told(refused.body.error.data),{code:'unauthenticated'});
    assert.match(refused.headers.get('www-authenticate'),/resource_metadata="/);
    const after=await snapshot();
    assert.ok(isDeepStrictEqual(after.application,before.application),'Revoked consent preserves application records, revisions and timeline');

@@ -1,5 +1,6 @@
 import { verifyJws } from './credentials.ts'
 import { error, json, ToolRefusal } from './errors.ts'
+import { said } from './explain.ts'
 import { readNativeApproval } from './native-approval-read.ts'
 import { pullBody } from './relay.ts'
 import type { PolicyState, Principal, Runtime, ToolDefinition } from './types.ts'
@@ -68,21 +69,25 @@ export function advertisesNativeApprovalRead(rt: Runtime, request: Request, stat
     canUseNativeApprovalRead(rt, request, principal)
 }
 
+const unavailable = { code: 'native_approval_unavailable', message: 'No held call under this idempotency_key can be read with this grant now.',
+  next: 'Check the key, the grant and the current policy. The decision itself is on the approval page.' }
+
 /** The existing MCP door authenticates and admits the caller before this lookup. */
 export async function callNativeApprovalRead(rt: Runtime, request: Request, rpc: Rpc, principal: Principal): Promise<Response> {
-  if (!rt.options.nativeApprovalRead?.length) return rpcError(rpc.id, -32602, 'Unknown tool', 400, { code: 'tool_not_found' })
-  if (!canUseNativeApprovalRead(rt, request, principal)) return rpcError(rpc.id, -32001, 'Unauthorized', 401, undefined, challenge(rt))
+  if (!rt.options.nativeApprovalRead?.length) return rpcError(rpc.id, -32602, said(rt, 'tool_not_found', { name: NATIVE_APPROVAL_READ_TOOL }), 400)
+  if (!canUseNativeApprovalRead(rt, request, principal)) return rpcError(rpc.id, -32001, said(rt, 'unauthenticated'), 401, challenge(rt))
   const args = rpc.params?.arguments
   const key = args && typeof args === 'object' && !Array.isArray(args) && Object.keys(args).join() === 'idempotency_key'
     ? (args as { idempotency_key: unknown }).idempotency_key : undefined
   if (typeof key !== 'string' || !key.length || key.length > 200 || key.includes('\0')) {
-    return rpcError(rpc.id, -32602, 'Invalid approval read arguments', 400, { code: 'invalid_arguments' })
+    return rpcError(rpc.id, -32602, { ...said(rt, 'invalid_arguments', { field: 'idempotency_key', reason: 'invalid' }),
+      message: 'Send only idempotency_key: the key of up to 200 characters from the held call.' }, 400)
   }
   try {
     const projection = await readNativeApproval(rt, { manager: principal.agent.id, key, principal })
-    if (projection) return rpcResult(rpc, toolResult({ outcome: 'done', decision: null, result: projection }, protocolVersion(request, rpc), undefined))
+    if (projection) return rpcResult(rpc, toolResult({ outcome: 'done', decision: null, result: projection }, null, protocolVersion(request, rpc), undefined))
   } catch (cause) {
-    if (!(cause instanceof ToolRefusal)) return rpcError(rpc.id, -32603, 'Native approval unavailable', 503, { code: 'native_approval_unavailable' })
+    if (!(cause instanceof ToolRefusal)) return rpcError(rpc.id, -32603, unavailable, 503)
   }
-  return rpcError(rpc.id, -32000, 'Native approval unavailable', 404, { code: 'native_approval_unavailable' })
+  return rpcError(rpc.id, -32000, unavailable, 404)
 }

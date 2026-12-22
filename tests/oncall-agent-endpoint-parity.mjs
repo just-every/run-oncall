@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {agentReadSnapshot,assertAgentReadUnchanged} from './agent-door-runtime.mjs';
+import {agentReadSnapshot,assertAgentReadUnchanged,told} from './agent-door-runtime.mjs';
 import {accessToken,autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
 
 const json=async(http,path,input,status=200)=>{
@@ -98,7 +98,7 @@ export async function endpointParity({runtime,people,browser,receipt,scopes,at})
     for(const id of refusedIds){
      const refused=await runtime.mcp('resources/read',{uri:'oncall://automation/endpoints/'+id},{},bearer);
      assert.equal(refused.status,200);assert.equal(refused.result,undefined);
-     assert.deepEqual(refused.body.error,{code:-32602,message:'Resource unavailable',data:{code:'resource_unavailable'}});
+     assert.equal(refused.body.error.code,-32602);assert.deepEqual(told(refused.body.error.data),{code:'resource_unavailable'});
      if(unavailable)assert.deepEqual(refused.body.error,unavailable,'The '+phase+' endpoint and missing endpoint have identical refusal without content');
      for(const value of [expected.id,expected.name,expected.url])assert.ok(!JSON.stringify(refused.body).includes(value));
      unavailable=refused.body.error;

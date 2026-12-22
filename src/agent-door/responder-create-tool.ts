@@ -55,7 +55,7 @@ export function responderCreateTool(env:Bindings):ToolDefinition {
       const verdict=await reach(env.DB,env,state,member.id)
       const resource='oncall://members/'+encodeURIComponent(member.id)
       ctx.emit('responders.created',resource,{member:member.id})
-      return {result:{id:member.id,name,role:'responder',active:true,signIn:false,agreement:{attested:true,evidence,sponsor:sponsor.id,agent:ctx.agent.id,at,email},reach:verdict,...env.MAIL_PROVIDER==='rer'?{next:{tool:emailChoice,arguments:{member:member.id,rule:'page-1',revision:1}}}:{},ignored:'Only id, name, email and agreement are read. Any other argument (role, password, phone, text, link) is ignored and listed in the agent audit.'},resources:[{uri:resource,name}]}
+      return {result:{id:member.id,name,role:'responder',active:true,signIn:false,agreement:{attested:true,evidence,sponsor:sponsor.id,agent:ctx.agent.id,at,email},reach:verdict,...env.MAIL_PROVIDER==='rer'?{next:{tool:emailChoice,arguments:{member:member.id,rule:'page-1',revision:1}}}:{},ignored:'Only id, name, email and agreement are read. A call that carries any other argument (role, password, phone, text, link) is refused by name and creates nobody.'},resources:[{uri:resource,name}]}
     }),
   }
 }

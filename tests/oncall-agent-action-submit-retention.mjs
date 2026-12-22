@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {agentRuntime,agentEffectSnapshot} from './agent-door-runtime.mjs';
+import {agentRuntime,agentEffectSnapshot,shown} from './agent-door-runtime.mjs';
 import {accessToken,seconds,autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
 
 /** Completed evidence submission is retained across a full day without reapproval. */
 export async function agedActionSubmitRetention({connect=async()=>({})}={}){
  // Sessions also use SQLite's wall clock. Freeze a whole-second current hour,
  // then age only the platform clock, keeping native signed-in sessions usable.
- const started=Math.floor(Date.now()/3600000)*3600000,day=86400000;
+ const started=Math.ceil(Date.now()/3600000)*3600000,day=86400000;
  for(const [mode,policy] of [['autonomous',autonomousPolicy()],['held',heldPolicy()]]){
   const runtime=await agentRuntime({clock:started});
   let hooks;
@@ -15,7 +15,7 @@ export async function agedActionSubmitRetention({connect=async()=>({})}={}){
    hooks=await connect(runtime,mode);
    const {approve,observe=async()=>{}}=hooks;
    const envelope=async()=>JSON.parse((await runtime.db.prepare('SELECT envelope FROM agent_door_state WHERE id=1').first()).envelope);
-   const authority=({iat,exp,...value})=>value;
+   const authority=({iat,exp,receipt_sha256,...value})=>value;
    const claims=value=>JSON.parse(Buffer.from(value.split('.')[1],'base64url').toString());
    const identity=({iat,exp,jti,...value})=>value;
    const token=()=>accessToken(runtime.context,{act:{sub:runtime.context.agentId,name:'Responder assistant',specialist:'oncall-responder'}});
@@ -54,7 +54,7 @@ export async function agedActionSubmitRetention({connect=async()=>({})}={}){
   const before=await snapshot(),priorAudit=await audits();
   const first=await tool(name,args,{},bearer);
   assert.equal(first.status,200);assert.equal(first.body.error,undefined);
-  assert.deepEqual(first.decision.classes.map(({class:cls,facts})=>({class:cls,facts})),classes);
+  assert.deepEqual(first.decision.classes.map(({class:cls,facts})=>({class:cls,facts})),shown(first,classes));
   assert.equal(first.decision.disposition,mode==='held'?'approval':'autonomous');
   let handle,savedApproval;
   if(mode==='held'){

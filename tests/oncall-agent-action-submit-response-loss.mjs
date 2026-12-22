@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {agentRuntime,agentEffectSnapshot} from './agent-door-runtime.mjs';
+import {agentRuntime,agentEffectSnapshot,shown} from './agent-door-runtime.mjs';
 import {autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
 
 /** Recover only a lost completed result; pending approval and its POST are consumed once. */
@@ -52,7 +52,7 @@ async function followUpResponseLoss(runtime,priority,completionPolicy,{approve,o
    assert.equal(pendingCall.status,200);assert.equal(pendingCall.body.error,undefined);
    assert.equal(pendingCall.result.resultType,'input_required');assert.equal(pendingCall.result.structuredContent,undefined);
    assert.equal(pendingCall.decision.disposition,'approval');
-   assert.deepEqual(pendingCall.decision.classes.map(({class:cls,facts})=>({class:cls,facts})),classes);
+   assert.deepEqual(pendingCall.decision.classes.map(({class:cls,facts})=>({class:cls,facts})),shown(pendingCall,classes));
    const pending=await snapshot();assert.deepEqual(pending.application,before.application);
    for(const table of Object.keys(before.records).filter(table=>/^(oc_|paging_|workspace_)/.test(table)))
     assert.deepEqual(pending.records[table],before.records[table],'Pending approval preserves native '+table);

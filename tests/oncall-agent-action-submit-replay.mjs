@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {agentRuntime,agentEffectSnapshot} from './agent-door-runtime.mjs';
+import {agentRuntime,agentEffectSnapshot,told,shown} from './agent-door-runtime.mjs';
 import {readSubmittedIncident} from './oncall-agent-action-evidence-replay.mjs';
 import {autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
 
@@ -40,7 +40,7 @@ export async function actionSubmitReplay(runtime,{approve,observe=async()=>{},be
   const before=await snapshot(),priorAudit=await audits();
   const first=await tool(name,args);
   assert.equal(first.status,200);assert.equal(first.body.error,undefined);
-  assert.deepEqual(first.decision.classes.map(({class:cls,facts})=>({class:cls,facts})),classes);
+  assert.deepEqual(first.decision.classes.map(({class:cls,facts})=>({class:cls,facts})),shown(first,classes));
   assert.equal(first.decision.disposition,mode==='held'?'approval':'autonomous');
   let handle,savedApproval;
   if(mode==='held'){
@@ -117,7 +117,7 @@ export async function actionSubmitReplay(runtime,{approve,observe=async()=>{},be
   const conflict=await tool(name,changed),expected={code:'idempotency_conflict'};
   assert.equal(conflict.status,200);assert.equal(conflict.body.error,undefined);assert.notEqual(conflict.body.id,first.body.id);
   assert.equal(conflict.result.isError,true);assert.deepEqual(conflict.result._meta['com.runeditrun/error'],expected);
-  assert.deepEqual(JSON.parse(conflict.result.content[0].text),expected);assert.equal(conflict.result.structuredContent,undefined);
+  assert.deepEqual(told(JSON.parse(conflict.result.content[0].text)),expected);assert.equal(conflict.result.structuredContent,undefined);
   assert.deepEqual(await snapshot(),once,'Conflict preserves native effects, original outcome, approvals, reviews and paging');
   let afterAudit=await audits();assert.deepEqual(afterAudit.slice(0,-1),auditBefore);assert.equal(afterAudit.length,auditBefore.length+1);
   const refusal=JSON.parse(afterAudit.at(-1).row);

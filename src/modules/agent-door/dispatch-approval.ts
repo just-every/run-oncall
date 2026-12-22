@@ -1,9 +1,10 @@
 import { canonical } from './policy/document.ts'
 import { matchingRefs } from './people.ts'
 import type { ApprovalMark, SavedApproval } from './approvals.ts'
+import { digest } from './execution.ts'
 import type { Evidence } from './audit.ts'
 import type { EffectBinding, EffectGuard } from './effect-types.ts'
-import type { ApprovalDisplaySummary, Runtime, ToolContext } from './types.ts'
+import type { ApprovalDisplaySummary,Runtime, ToolContext } from './types.ts'
 
 /** Reuse a completed owner decision only for its one predeclared, identical downstream effect. */
 export async function dispatchApproval(rt:Runtime, id:string, operation:string, parent:EffectBinding,
@@ -17,7 +18,8 @@ export async function dispatchApproval(rt:Runtime, id:string, operation:string, 
       saved.evidence.effect.dispatchFingerprint !== parent.dispatchFingerprint ||
       refs.length !== 1 || refs[0] !== ref || marks.length !== 1 || mark?.ref !== ref ||
       approvers.length !== 1 || approvers[0]?.id !== mark.person ||
-      canonical(saved.summary) !== canonical(summary) || canonical(saved.evidence.rules) !== canonical(evidence.rules) ||
+      // A decided record keeps only the hash of its private summary.
+      await digest({summary,effect:parent.fingerprint}) !== saved.summary_sha256 || canonical(saved.evidence.rules) !== canonical(evidence.rules) ||
       canonical(saved.evidence.company_policy ?? null) !== canonical(evidence.company_policy ?? null) ||
       rt.now() >= Date.parse(saved.expires_at)) return null
   const person = await rt.options.people.person(mark.person)
