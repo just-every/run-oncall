@@ -94,24 +94,26 @@ An earlier version of Oncall does not know this setting: see [what to do before 
 
 ### When a page does not go out
 
-An email page that the mail service did not take waits with status `retry`, and Oncall tries it again while its alert waits for somebody. The escalation goes on meanwhile, so the next person is paged at their own time, and nobody it passed is left out: each person whose page waited still gets it. That includes somebody who was first on call when the page was due and has handed over since. The person who is first on call now is paged too, once.
+An email that the mail service did not take, or a text that the text relay did not take, waits with status `retry`, and Oncall tries it again while its alert waits for somebody. The escalation goes on meanwhile, so the next person is paged at their own time, and nobody it passed is left out: each person whose page waited still gets it. That includes somebody who was first on call when the page was due and has handed over since. The person who is first on call now is paged too, once.
 
 What waits for one person about one alert, or about [one outage](#one-page-for-an-outage), goes out as one page, whatever it waits for. The worst alert leads it, and a page of a later step goes instead of an earlier one. The page is tried on its own clock, and a new alert of the same outage joins it. A new alert that is worse is sent at once.
 
-| What the mail service did | What Oncall does |
+| What the mail service or the text relay did | What Oncall does |
 | --- | --- |
-| Took the mail | Nothing more. The page is sent. |
-| Answered with an error (a 5xx status), asked Oncall to slow down (429), or the Business relay gave no answer about the address | Tries again the next minute. |
-| Gave no answer after the mail was handed over: a time-out, a lost connection, a missing receipt, or Oncall was interrupted | Tries again after 1 minute, then after 2, then every 5 minutes. The first mail may have arrived, so somebody can get the page twice. That is a smaller harm than nobody hearing. |
-| Refused the address, the sender or the mail key | Does not try again. The page log gives the HTTP status. If nobody else was told at that step, the next person is paged the next minute instead of after the saved wait. |
+| Took the message | Nothing more. The page is sent. |
+| Answered with an error (a 5xx status), asked Oncall to slow down (429), or the Business relay gave no answer about the address | Tries again the next minute. When the text relay names a time, Oncall waits until then. |
+| Gave no answer after the message was handed over: a time-out, a lost connection, a missing receipt, or Oncall was interrupted | Tries again after 1 minute, then after 2, then every 5 minutes. The first message may have arrived, so somebody can get the page twice. That is a smaller harm than nobody hearing. |
+| Refused the address, the number, the sender or the key | Does not try again. The page log gives the reason. If nobody else was told at that step, the next person is paged the next minute instead of after the saved wait. |
+
+A text costs money and wakes people, and the relay cannot tell a copy from a new text. So a text that may have arrived is sent again only while no other message about its alert is known to have reached the same person. An owner with an email rule and a text rule therefore gets no second text once the mail went out. With texts alone, copies are possible until somebody answers.
 
 Waiting pages stop at once when the alert is acknowledged, closed or recovered, when its pages are put on hold (the end of the hold pages again) or its urgency changes, or when the person may no longer be paged. Oncall gives up after 24 hours. An earlier version of Oncall gives most of them up: see [what to do before you put one back](going-back.md#put-back-an-earlier-version-of-oncall).
 
-During an outage Oncall asks with one waiting page each minute and, as soon as the mail service answers, sends the others whose time to be tried again has come. Every try counts towards the limit of 500 email pages an hour. Waiting pages can use at most 400 of them, so a new alarm is not held back. A page that finds the hour used up waits too, and goes out when the next hour begins. One page for an outage counts as one.
+During an outage Oncall asks the mail service with one waiting page each minute and, as soon as it answers, sends the others whose time to be tried again has come. It asks the text relay in the same way. Every try counts towards the limit of 500 email pages and 100 texts an hour. Waiting pages can use at most 400 and 80 of them, so a new alarm is not held back. A page that finds the hour used up waits too, and goes out when the next hour begins. One page for an outage counts as one.
 
 The alert page names each person who is not paged yet, or not paged at all, and the page log says why. Every page email says when paging began. If the text relay is connected, the installation owner gets one text when a page has waited for more than a minute or the mail service refused it, at most once an hour. Without the text relay nobody can be told, and **Settings → Readiness** says so beforehand.
 
-Every try carries the same delivery ID. What that does about a double depends on the mail service:
+Every try of an email carries the same delivery ID. What that does about a double depends on the mail service:
 
 | `MAIL_PROVIDER` | Same page handed over twice |
 | --- | --- |
@@ -121,8 +123,6 @@ Every try carries the same delivery ID. What that does about a double depends on
 | `rer` | Two mails. |
 
 When a page carries a private sign-in link, each try brings a new one. The newest link works even if an earlier one was used, and using it ends the earlier ones.
-
-Text messages keep their own rule: one retry, only when the relay asks for it.
 
 When an escalation ends, its alert still waits for somebody and no sender took a page, the **Alerts** list and the alert say that nobody was reached. They also say whether Oncall still tries. An agent reads the same words in `nobodyReached`.
 
@@ -178,9 +178,10 @@ Open **Who this alert goes to** on the alert. Texts include the alert title, ser
 | Relay response | What it means |
 |---|---|
 | `202` | The relay queued the text. Oncall shows the last four digits of the destination when provided. |
-| `409` | The owner needs to confirm a mobile in the platform's **Account** settings. |
-| `403` | The relay refused the recipient. |
-| `429` | The relay limited the send. Oncall follows a valid `Retry-After` once on a subsequent scheduled pass if the alert is still open and the escalation step and owner are still current. |
-| `503` | Texts are not set up on the platform yet. |
+| `409` | The owner needs to confirm a mobile in the platform's **Account** settings. The next person is paged without waiting. |
+| `403` | The relay refused the recipient. The next person is paged without waiting. |
+| `429` | The relay limited the send. The text waits until the time in a valid `Retry-After`, otherwise until the next minute. |
+| `503` | The relay is in trouble, or texts are not set up on the platform yet. The text waits and is tried again each minute. |
+| No answer | The text may have arrived. It is [tried again](#when-a-page-does-not-go-out) at longer intervals. |
 
-Acknowledgment, resolution or source recovery stops further pages and cancels any scheduled retry. A queued text still requires delivery and the responder's acknowledgment.
+Acknowledgment, resolution or source recovery stops further pages, also those that wait. So does turning the text rule off. A queued text still requires delivery and the responder's acknowledgment.

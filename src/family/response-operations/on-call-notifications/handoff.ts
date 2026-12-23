@@ -2,9 +2,10 @@ import type {Bindings} from '../../../auth.server';
 import {pageStarts} from '../../../paging/page-starts';
 import {budgetRefusal, hour, releaseUnused, reservePage, type PageChannel} from './budget';
 import {authorityEnded, pageAuthority} from '../../../manual-pages/page-authority';
+import {unknown} from '../../../paging/deliveries';
 import {eligible, inWindow, type Claim} from './eligibility';
 
-type Refusal = {status: 'skipped' | 'failed'; detail: string};
+export type Refusal = {status: 'skipped' | 'failed'; detail: string};
 
 /** Local time a page may spend waiting for its channel turn and its own checks.
  * It is separate from the provider's window, which starts only at invocation. */
@@ -59,7 +60,7 @@ export async function handoff<T>(db: D1Database, env: Bindings, channel: PageCha
         refusal = await ended();
         return null;
       } finally {
-        if (attempted && !invoked) await releaseUnused(owner.settlement(), channel, claim);
+        if (attempted && !invoked) await releaseUnused(owner.settlement(), claim);
       }
     });
     opening.catch(() => {});
@@ -77,7 +78,7 @@ export async function handoff<T>(db: D1Database, env: Bindings, channel: PageCha
     const result = await send(transport);
     return invoked ? {result} : expired ? waited : refusal;
   } catch {
-    return invoked ? {status: 'failed', detail: channel === 'email' ? 'Mail provider outcome unknown' : 'Text relay outcome unknown'}
+    return invoked ? {status: 'failed', detail: unknown[channel]}
       : expired ? waited : refusal;
   } finally {
     active = false;

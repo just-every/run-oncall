@@ -219,7 +219,6 @@ async function exercise(w, recipients) {
 
   for (const [mode, detail, textState] of [
     ['phone-required', /account/i, 'owner-phone-required'],
-    ['unavailable', /platform/i, 'unavailable'],
     ['forbidden', /refused/i, undefined],
   ]) {
     const alert = await start(mode, mode);
@@ -235,6 +234,21 @@ async function exercise(w, recipients) {
     await acknowledge(alert);
   }
 
+  // A relay in trouble is asked again each minute, and the text goes out once it takes it.
+  const unavailable = await start('unavailable', 'unavailable');
+  await tick(at + 1_000);
+  assert.match((await expectPage(unavailable, 'retry', 1)).detail, /platform/i);
+  assert.equal((await channels()).text, 'unavailable');
+  await tick(at + 61_000);
+  await expectPage(unavailable, 'retry', 2);
+  await assertCalls('email', 'sms', 'sms');
+  await read('/__provider_control', {mode: 'normal'});
+  await tick(at + 121_000);
+  await tick(at + 181_000);
+  await expectPage(unavailable, 'sent', 3);
+  await assertCalls('sms');
+  await acknowledge(unavailable);
+
   const limited = await start('limited', 'limited');
   const initialAttempt = at + 1_000;
   await tick(initialAttempt);
@@ -246,9 +260,12 @@ async function exercise(w, recipients) {
   await assertCalls('email', 'sms');
   await w.time(retryAt);
   await Promise.all([cron(), cron()]);
-  await expectPage(limited, 'failed', 2);
-  await tick(at + 290_000);
+  await expectPage(limited, 'retry', 2);
   await assertCalls('email', 'sms', 'sms');
+  await read('/__provider_control', {mode: 'normal'});
+  await tick(at + 290_000);
+  await expectPage(limited, 'sent', 3);
+  await assertCalls('sms');
   await acknowledge(limited);
 
   await saveRules(admin, 1, [contact.email, contact.text], [
@@ -365,4 +382,4 @@ for (const recipients of ['owner', 'any']) {
     await w.close();
   }
 }
-console.log('PASS Oncall relay paging from intake and Cron, email first, masked acceptance, visible refusals, owner-only SMS, one scheduled retry, acknowledgment, and one page and one answer for an outage');
+console.log('PASS Oncall relay paging from intake and Cron, email first, masked acceptance, visible refusals, owner-only SMS, texts tried again until taken, acknowledgment, and one page and one answer for an outage');

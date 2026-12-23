@@ -6,14 +6,14 @@ import {telling, type DuePage} from './model';
 import {currentRecord, handedOver} from './epoch';
 import {pageAuthority} from '../../../manual-pages/page-authority';
 
-/** `waiting` marks an email page that did not go out at its time. It stays owed after its step, until somebody answers. */
+/** `waiting` marks a page that did not go out at its time. It stays owed after its step, until somebody answers. */
 export type Claim = {id: string; page: DuePage; attempt: number; waiting?: boolean};
 
 export function stepEnd({run, record}: DuePage) {
   return run.policy.secondStep === 'direct' ? Date.parse(run.endsAt) : boundary(run.startedAt, run.policy, record.step);
 }
 
-export function inWindow({page, attempt, waiting}: Claim, now: number) {
+export function inWindow({page, waiting}: Claim, now: number) {
   const {run, record} = page, policy = run.policy, direct = policy.secondStep === 'direct';
   const from = boundary(run.startedAt, policy, record.step - 1);
   const due = Date.parse(record.dueAt), recorded = Date.parse(record.recordedAt ?? ''), end = stepEnd(page);
@@ -23,21 +23,21 @@ export function inWindow({page, attempt, waiting}: Claim, now: number) {
   if (waiting) return due <= recorded && recorded <= now;
   if (!(from <= due && due <= recorded && (recorded < end || handedOver(run, record)) && recorded <= now)) return false;
   // A late rota sweep collects previously due *first* pages before it advances.
-  if (!direct && attempt === 1) return true;
-  return run.state === 'running' && run.step === record.step && now < end
-    && (!direct || end === boundary(run.startedAt, policy, record.step));
+  if (!direct) return true;
+  return run.state === 'running' && run.step === record.step && now < end && end === boundary(run.startedAt, policy, record.step);
 }
 
 export const activeOwner = `SELECT m.member_id FROM oa_operators o JOIN operator_members m ON m.operator_id=o.id
   JOIN oc_members w ON w.id=m.member_id WHERE o.email=? AND o.role='owner' AND o.status='active'
   AND json_extract(w.data,'$.active')=1 AND COALESCE(json_extract(w.data,'$.erased'),0)=0`;
 
-// Also used inside both retry transitions. Never infer permission from the
+// Also used when a waiting page is claimed again. Never infer permission from the
 // snapshot that produced the claim, a due index entry, or a numeric step alone.
+// A mail's saved rule and address are read again in stillEligible; a text's rule is read here.
 export function eligibility(env: Bindings, channel: PageChannel, claim: Claim) {
-  const {page: {alert, run, record}, attempt, waiting} = claim;
+  const {page: {alert, run, record}, waiting} = claim;
   const direct = run.policy.secondStep === 'direct' ? run.policy : null;
-  const current = !waiting && (direct || attempt === 2), authority = pageAuthority(alert);
+  const current = direct && !waiting, authority = pageAuthority(alert);
   const sql = `SELECT 1 FROM oc_alerts a JOIN oc_members m ON m.id=d.member, json_each(a.data,'$.onCall.records') r
     WHERE a.id=d.alert AND d.alert=? AND d.member=? AND d.step=? AND d.revoked=0
       AND json_extract(a.data,'$.generation') IS ? AND json_extract(a.data,'$.service')=?
@@ -58,7 +58,7 @@ export function eligibility(env: Bindings, channel: PageChannel, claim: Claim) {
           WHERE p.id=? AND json_extract(p.data,'$.kind')='direct-escalation' AND json_extract(p.data,'$.active')=1
             AND json_extract(p.data,'$.revision')=? AND service.value=?
             ${channel === 'sms' ? "AND COALESCE(json_extract(p.data,'$.data.texting'),1)=1" : ''})` : ''}
-      ${direct && channel === 'sms' ? `AND EXISTS (SELECT 1 FROM oc_schedule_records n,
+      ${channel === 'sms' ? `AND EXISTS (SELECT 1 FROM oc_schedule_records n,
         json_each(n.data,'$.data.rules') rule, json_each(n.data,'$.data.contacts') contact
         WHERE json_extract(n.data,'$.kind')='notification-rules' AND json_extract(n.data,'$.member')=m.id
           AND json_extract(n.data,'$.active')=1 AND COALESCE(json_extract(rule.value,'$.enabled'),1)=1
@@ -70,7 +70,7 @@ export function eligibility(env: Bindings, channel: PageChannel, claim: Claim) {
     ...(authority?.values ?? []),
     ...(channel === 'sms' ? [ownerAddress(env) ?? ''] : []),
     ...(direct ? [direct.id, direct.revision, direct.service] : []),
-    ...(direct && channel === 'sms' ? [record.rule?.id ?? '', run.urgency, record.rule?.contact ?? '', record.contact?.id ?? ''] : [])];
+    ...(channel === 'sms' ? [record.rule?.id ?? '', run.urgency, record.rule?.contact ?? '', record.contact?.id ?? ''] : [])];
   return {sql, values};
 }
 

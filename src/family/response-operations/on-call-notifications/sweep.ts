@@ -3,10 +3,10 @@ import {pagingMail} from '../../../mail.server.mjs';
 import {textRelay} from '../../../paging/text-relay';
 import {pagingSnapshot} from '../../../paging-store';
 import {workspaceWrite} from '../../../workspace-store';
-import {claimEmailPages, sendClaimedEmailPage, type Outcome} from './email';
-import {closeInterruptedEmailPages, refusedEmailPages, resumeEmailPages, waitingEmailPages} from './waiting';
+import {claimEmailPages, sendClaimedEmailPage} from './email';
+import {closeInterruptedPages, refusedPages, resumePages, waitingPages} from './waiting';
 import {dispatchPages, type Attempt, type Isolated} from './dispatch';
-import {claimTextPages, closeInterruptedTextPages, dueTextRetries, retryTextPages, sendClaimedTextPage} from './text';
+import {claimTextPages, sendClaimedTextPage} from './text';
 import {tellOwnerMailIsSilent} from './mail-silent';
 import {advanceOnCall, endStepWait, startOnCall, type DuePage} from './model';
 import {handOver} from './handover';
@@ -34,27 +34,25 @@ async function wakeAgain(db: D1Database, due: string[], ahead: {alert: string; a
 
 /** The minute Cron advances saved rules and dispatches pages in due order for each person and alert, or outage. */
 export async function sweepOnCall(db: D1Database, env: Bindings) {
-  const at = Date.now(), mail = pagingMail(env), relay = textRelay(env);
-  if (mail) await closeInterruptedEmailPages(db, at);
-  if (relay) await closeInterruptedTextPages(db, at);
-  const [due, retries, waiting, refused] = await Promise.all([
+  const at = Date.now(), mail = pagingMail(env), relay = textRelay(env), senders = {mail, relay};
+  await closeInterruptedPages(db, senders, at);
+  const [due, waiting, refused] = await Promise.all([
     db.prepare('SELECT alert FROM oc_on_call_due WHERE due_at<=julianday(?)').bind(new Date(at).toISOString()).all<{alert: string}>().then(read => read.results.map(row => row.alert)),
-    dueTextRetries(db, at),
-    mail ? waitingEmailPages(db) : [],
-    mail ? refusedEmailPages(db, at) : [],
+    waitingPages(db, senders),
+    refusedPages(db, senders, at),
   ]);
-  if (!due.length && !retries.length && !refused.length && !waiting.some(row => row.next <= at)) return;
+  if (!due.length && !refused.length && !waiting.some(row => row.next <= at)) return;
   await expirePageBudgets(db, at);
 
   const snapshot = await pagingSnapshot(db), state = snapshot.workspace;
-  // A lost settlement reply belongs to its own page. Later pages and retries still
+  // A lost settlement reply belongs to its own page. Later pages still
   // run through their own checks; the failure is raised once the pass is done.
   const failures: unknown[] = [];
   const isolated: Isolated = async work => {
     try {await work();} catch (error) {failures.push(error);}
   };
   const attempts: Attempt[] = [];
-  // Pages that waited for the mail service join what this sweep claims. A sweep that lost its write leaves them waiting.
+  // Pages that waited for the mail service or the text relay join what this sweep claims. A sweep that lost its write leaves them waiting.
   let saved = true, wakes: ReturnType<typeof handOver>['wakes'] = [];
   if (due.length || refused.length) {
     const before = JSON.stringify(state.alerts), revision = state.revision;
@@ -78,17 +76,16 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
       ]);
       const claims: (Attempt & {statement: D1PreparedStatement})[] = [
         ...emails.map(claim => ({id: claim.id, page: claim.page, statement: claim.statement, send: (tell: boolean) => sendClaimedEmailPage(db, env, mail!, claim, tell)})),
-        ...texts.map(claim => ({id: claim.id, page: claim.page, statement: claim.statement, send: async (): Promise<Outcome> => {await sendClaimedTextPage(db, env, relay!, claim); return {came: 'stopped'};}})),
+        ...texts.map(claim => ({id: claim.id, page: claim.page, statement: claim.statement, send: () => sendClaimedTextPage(db, env, relay!, claim)})),
       ];
       const results = await db.batch([...writes, ...claims.map(claim => claim.statement)]);
       saved = results[0].meta.changes === 1;
       if (saved) attempts.push(...claims.filter((_, index) => results[writes.length + index].meta.changes === 1));
     }
   }
-  if (mail && saved) attempts.push(...await resumeEmailPages(db, env, mail, state, waiting, at));
+  if (saved) attempts.push(...await resumePages(db, env, senders, state, waiting, at));
   await dispatchPages(db, env, state, attempts, at, isolated);
   if (due.length && saved) await wakeAgain(db, due, [...holdDue(state, at).filter(hold => due.includes(hold.alert)), ...wakes], at);
-  await retryTextPages(db, env, relay, state, retries, at, isolated);
   if (mail && relay) await isolated(() => tellOwnerMailIsSilent(db, env, relay, state, at));
   if (failures.length) throw new AggregateError(failures, 'On-call page settlement failed');
 }
