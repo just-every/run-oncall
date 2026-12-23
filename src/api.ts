@@ -259,7 +259,7 @@ api.post("/api/login", async (c) => {
     record?.salt ?? "unknown-user",
   );
   if (!record || !member || !safeEqual(record.digest, digest))
-    fail("Invalid sign-in", 401);
+    fail("Invalid sign-in. Enter your full name as Settings → Team shows it, not your email address, and check the password.", 401);
   return issue(c, member, record, (control.results[0] as { revision: number }).revision);
 });
 api.post("/api/logout", async (c) => {
