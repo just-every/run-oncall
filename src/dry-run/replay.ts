@@ -40,7 +40,7 @@ const source: Omit<IntakeSource, 'service'> = {id: 'dry-run', name: 'Dry run', p
 
 /** Today's settings with none of the workspace's own events, alerts, incidents, clients or deliveries.
  * Everything is a copy, so the live decision code can write to it. */
-function rehearsal(workspace: State, saved: Schedule[], from: number, now: number) {
+function rehearsal(workspace: State, saved: Schedule[], from: number, to: number, now: number) {
   const {members, services, policies, teams, scheduleRecords, businessServices} = structuredClone(workspace);
   const answerer: Member = {id: answererId, name: 'Whoever answered', role: 'responder', active: true};
   const state: State = {...empty(), members: [...members, answerer], services, policies, teams, scheduleRecords, businessServices};
@@ -50,8 +50,12 @@ function rehearsal(workspace: State, saved: Schedule[], from: number, now: numbe
     const current = service.responsePolicies?.at(-1);
     if (current) service.responsePolicies = [{...current, at: earlier(current.at)}];
   }
-  const schedules = structuredClone(saved).map(schedule => ({...schedule, validFrom: earlier(schedule.validFrom),
-    ...(schedule.layers ? {layers: schedule.layers.map(layer => ({...layer, start: earlier(layer.start)}))} : {})}));
+  // A layer that began during the period is a dated change of the rota, and keeps its date.
+  const layerStart = (start: string, first: string) => start === first || Date.parse(start) >= to ? earlier(start) : start;
+  const schedules = structuredClone(saved).map(schedule => {
+    const first = schedule.layers?.map(layer => layer.start).sort()[0] ?? '';
+    return {...schedule, validFrom: earlier(schedule.validFrom), ...(schedule.layers ? {layers: schedule.layers.map(layer => ({...layer, start: layerStart(layer.start, first)}))} : {})};
+  });
   return {state, answerer, schedules};
 }
 
@@ -72,7 +76,7 @@ function timeline(events: OldEvent[]): Moment[] {
 /** Run the old service's events through the live admission, routing, grouping, rota and escalation code.
  * It has no database, sender or clock of its own, so it can reach nobody and change nothing. */
 export function replayHistory(workspace: State, archive: {schedules: Schedule[]; policies: EscalationPolicy[]}, events: OldEvent[], period: Period, serviceOf: (event: OldEvent) => string | null, channels: {email: boolean; text: boolean}, now: number): Replayed[] {
-  const {state, answerer, schedules} = rehearsal(workspace, archive.schedules, Date.parse(period.from), now);
+  const {state, answerer, schedules} = rehearsal(workspace, archive.schedules, Date.parse(period.from), Date.parse(period.to), now);
   const alertOf: (Alert | null)[] = events.map(() => null), admissions: Replayed['admission'][] = events.map(() => 'no-service');
   const refusals = new Map<number, string>(), opener = new Map<string, number>(), joins = new Map<number, Pick<Replayed, 'joined' | 'leftOpen'>>();
   const sent = new Map<string, PlannedPage[]>(), eventCase = new Map<string, number>(), answered = new Map<string, number>();
