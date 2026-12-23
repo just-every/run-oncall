@@ -2,10 +2,11 @@ import {deliveryCapacity} from '../automation/model';
 import {defaultAllowance} from '../intake-rate/model';
 import {directEvent,routedEvent,readinessWork,newest,oldest,age} from './storage';
 import {obligationMeasurements} from './obligations';
+import {mailSilence,type PagingChannels} from '../paging/words';
 import type {Signal,SignalState} from './types';
 
 type Measurement={state:SignalState;values:Signal['values'];at:string|null;reason:string};
-export async function readinessSignals(db:D1Database,now:number):Promise<Signal[]> {
+export async function readinessSignals(db:D1Database,now:number,channels:PagingChannels):Promise<Signal[]> {
  const observedAt=new Date(now).toISOString();
  const work=readinessWork(db);
  const definitions:{id:string;name:string;read:()=>Promise<Measurement>}[]=[
@@ -63,6 +64,12 @@ export async function readinessSignals(db:D1Database,now:number):Promise<Signal[
    const oldestAt=oldest(unfinished.map(row=>row.at));
    return {state:failed||uncertain||terminal||unfinished.length>=deliveryCapacity?'failing':unfinished.length||interrupted?'degraded':'ok',at:oldestAt,
     values:{unfinished:unfinished.length,capacity:deliveryCapacity,availableSlots:Math.max(0,deliveryCapacity-unfinished.length),queued:count('queued'),sending:count('sending'),failed,uncertain,interrupted,terminal,oldestUnfinishedAt:oldestAt},reason:'Response-event outbox slots, separate from paging. Failed work consumes a slot; uncertain and interrupted outcomes remain visible outside that count. This read dispatches nothing.'};
+  }},
+  {id:'waiting-pages',name:'Pages waiting for mail',read:async()=>{
+   const {n,at}=(await db.prepare("SELECT COUNT(*) AS n,MIN(created_at) AS at FROM oc_page_deliveries WHERE status='retry' AND attempts=0 AND id GLOB 'email:*'").first<{n:number;at:number|null}>())!;
+   const since=at===null?null:new Date(at).toISOString(),told=channels.text==='on'||channels.text==='unverified';
+   return {state:n?'failing':channels.email&&!told?'degraded':'ok',at:since,values:{waiting:n,oldestWaitingAt:since,ownerToldByText:told},
+    reason:channels.email?'Pages the mail service has not answered for. They are sent once it answers, while nobody has answered the alert.'+mailSilence(channels):'Email paging is off.'};
   }},
   {id:'obligations',name:'Failed and unanswered obligations',read:async()=>{
    const values=await obligationMeasurements(db,now,work);

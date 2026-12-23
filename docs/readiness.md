@@ -97,6 +97,7 @@ the installation and storage; they are not an independent availability monitor.
 - **Main/standby authority:** the installation's workspace revision and single local authority. No standby, authority lease or split-site fencing is provided.
 - **Configuration freshness:** last retained accepted schedule, service and policy change from retained configuration audit and permanent audit, with separate ages and current counts. Missing history is unknown. There is no freshness threshold or configuration synchronization guarantee.
 - **Delivery backlog:** unfinished queued/sending/failed response-event deliveries against the existing 1,000-slot capacity. Failed, uncertain, interrupted and terminal outcomes are reported separately. This is not a paging queue. Reading it never dispatches work.
+- **Pages waiting for mail:** email pages the mail service has not answered for, since when, and whether the owner is told by text if mail stops. It is degraded while email paging is on and no text can reach the owner.
 - **Failed obligations:** recorded no-sender obligations and unanswered records, overdue unfired deadlines, fired deadlines without a target, failed workflow steps, interrupted work and uncertain outcomes or expired running leases. An acknowledgment is coordination, not evidence that a phone received a page. Alert ages use retained admission times when available; otherwise they stay unknown.
 
 A missing or unreadable source makes its signal unavailable without replacing

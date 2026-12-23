@@ -381,7 +381,7 @@ On the single read, check `pageEvidence.handoff` for the linked alerts. Compare 
 
 Totals include all retained local email and relay text rows for currently linked alerts. The newest 50 appear in `pages`, with the remaining count in `omittedPages`. Zero rows means no local page record. A scheduled rule may still be waiting. Archives omit this log.
 
-Each row in `pages` names the paged `member`. For a whole week, or for alerts that never became an incident, use the pages view below.
+Each row in `pages` names the paged `member`. A page that was not accepted also has a `reason` in words. A `retry` with zero `attempts` waits for the mail service and is sent once it answers, so reach that person another way until then. For a whole week, or for alerts that never became an incident, use the pages view below.
 
 ## Read analytics
 

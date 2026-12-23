@@ -24,7 +24,7 @@ globalThis.fetch=async (input,init)=>{
  const call={channel,valid:false};
  if(request.url===${JSON.stringify(new URL('reach',mailUrl).href)} && request.method==='POST' &&
     request.headers.get('Authorization')==='Bearer '+${JSON.stringify(key)})
-   return Response.json({reachable:(await request.json()).to===${JSON.stringify(owner)}});
+   return providerMode==='mail-silent'?new Response(null,{status:503}):Response.json({reachable:(await request.json()).to===${JSON.stringify(owner)}});
  providerCalls.push(call);
  if (channel==='unexpected'||request.method!=='POST'||!auth) return new Response(null,{status:403});
  const body=await request.json();
@@ -316,6 +316,43 @@ async function exercise(w, recipients) {
   await trigger('dead');
   await tick(at + 1_000);
   await assertCalls('email', 'sms');
+
+  // The mail service stops answering, and the owner has no text rule. One text says that pages wait, and for which alert.
+  await acknowledge((await open('dead'))[0]);
+  for (const id of ['slow', 'dead']) await read('/v2/enqueue', {routing_key: intakeKey, event_action: 'resolve', dedup_key: id}, 202);
+  await saveRules(admin, 3, [contact.email], [rule('email-first', contact.email, 0)]);
+  at += 600_000;
+  const silent = await start('silent', 'mail-silent');
+  await tick(at + 1_000);
+  await assertCalls();
+  await tick(at + 61_000);
+  const [notice] = await assertCalls('sms');
+  assert.match(notice.text, /^Mail is not working: 1 page was not sent\. First: Checkout timeout silent\n/);
+  assert.ok(notice.text.endsWith('/alerts/' + silent.id));
+  await tick(at + 121_000);
+  await tick(at + 700_000);
+  await assertCalls('sms');
+  const waiting = async () => (await read('/api/readiness')).signals.find(row => row.id === 'waiting-pages');
+  assert.deepEqual((await waiting()).values, {waiting: 1, oldestWaitingAt: new Date(at + 1_000).toISOString(), ownerToldByText: true});
+  assert.ok((await run(silent)).pages.every(page => page.status !== 'sent'), 'the text to the owner is no page of the alert');
+  await read('/__provider_control', {mode: 'normal'});
+  await tick(at + 760_000);
+  await assertCalls('email');
+  assert.equal((await waiting()).state, 'ok');
+  await acknowledge(silent);
+  await read('/v2/enqueue', {routing_key: intakeKey, event_action: 'resolve', dedup_key: 'silent'}, 202);
+  // Mail stops again within the hour: the owner already knows. Once somebody answered, nothing waits and no text goes out.
+  const later = await start('silent-again', 'mail-silent');
+  await tick(at + 1_000);
+  await tick(at + 121_000);
+  await assertCalls();
+  await acknowledge(later);
+  at += 3_600_000;
+  const answeredWhileSilent = await start('silent-answered', 'mail-silent');
+  await tick(at + 1_000);
+  await acknowledge(answeredWhileSilent);
+  await tick(at + 121_000);
+  await assertCalls();
 
   assert.deepEqual(await w.outboundRequests(), []);
 }
