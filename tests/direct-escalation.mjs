@@ -114,7 +114,12 @@ export async function directEscalation(){
     await tick(4)
     await tick(4)
     assert.equal(deliveries.length,17)
-    for(const s of services.slice(0,4))assert.deepEqual(deliveries.filter(d=>d.text.includes('Service: '+s.name)).map(d=>d.to),[0,1,0,2].map(i=>people[i].email))
+    // Level 1 comes first. The people of level 2 are paged side by side, so their mails may arrive in any order.
+    for(const s of services.slice(0,4)){
+      const [first,...second]=deliveries.filter(d=>d.text.includes('Service: '+s.name)).map(d=>d.to)
+      assert.equal(first,people[0].email)
+      assert.deepEqual(second.sort(),people.map(p=>p.email).sort())
+    }
     await tick(16)
     assert.equal(deliveries.length,21)
     await api('archive')
@@ -125,7 +130,8 @@ export async function directEscalation(){
     assert.equal((await w.outboundRequests()).filter(r=>r.url!==relay && r.url!==new URL('reach',relay).href).length,0)
     assert.ok((await api('state')).alerts.every(a=>a.onCall?.state!=='running'))
     // On the last repeated level, Retry-After lands a second past the end.
-    // Completion, pause and reactivation must never revive that delivery.
+    // Completion leaves that text owed until somebody answers. Pause ends it, and
+    // reactivation must never revive it.
     await api('members/'+ids[0]+'/notification-rules',{revision:1,
       contacts:[{id:'mobile',type:'sms',label:'Account',address:'',countryCode:null}],
       rules:[{id:'text',contact:'mobile',delayMinutes:5,urgency:'high'}]})
@@ -138,13 +144,17 @@ export async function directEscalation(){
     assert.equal(texts.length,1)
     assert.deepEqual(Object.keys(texts[0]),['text'])
     const last=await page()
-    assert.deepEqual([last.step,last.attempts,last.status,last.nextAttempt],[4,1,'failed',clock+52*60000+1000])
+    assert.deepEqual([last.step,last.attempts,last.status,last.nextAttempt],[4,1,'retry',clock+52*60000+1000])
     await tick(52)
+    assert.ok((await api('state')).alerts.every(a=>a.onCall?.state!=='running'))
+    assert.deepEqual(await page(),last)
     await change(false)
+    const stopped=await page()
+    assert.deepEqual([stopped.step,stopped.attempts,stopped.status],[4,1,'failed'])
     await change(true)
     await tick(53)
     assert.equal(texts.length,1)
-    assert.deepEqual(await page(),last)
-    console.log('PASS five service links, reviewed people, direct groups, held import, timed repeats, recovery, pause and expired final retry.')
+    assert.deepEqual(await page(),stopped)
+    console.log('PASS five service links, reviewed people, direct groups, held import, timed repeats, recovery, pause and a final retry that pause ends.')
   } finally {await w.close()}
 }
