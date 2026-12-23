@@ -66,8 +66,17 @@ export function receiverTools(env:Bindings):ToolDefinition[] {
       return [{class:'access',facts:{measure:1,direction:'widens'}},{class:'live',facts:{measure:1,service:request.service}}]
     },
     summary:async(args,ctx)=>{
-      const {id,request,witness,source,name,access}=await inspect(args,ctx,write)
+      const {id,request,witness,source,name,access,binding,staged}=await inspect(args,ctx,write)
       if(args.revision!==(source?.revision??0)) throw new ToolRefusal('revision_conflict')
+      // The commit refuses these too. Say so before an owner is asked to approve one.
+      if(source&&!(staged&&args.activate)){
+        const unused=!source.active&&!staged&&await restageGuard(access,ctx,binding,source)
+        const canRestage=unused&&await env.DB.prepare('SELECT 1 WHERE '+unused.sql).bind(...unused.values).first()
+        const reason=staged?'This receiver is already prepared. Activate it with a credential':source.active?'This receiver already accepts alerts'
+          :!canRestage?'This receiver was closed and cannot be opened again. An administrator can add a new one in Settings → Integrations'
+          :args.activate?'This receiver was cancelled. Prepare it again first: activate false, no credential, at this revision':''
+        if(reason)throw new ToolRefusal('revision_conflict',reason,{reason})
+      }
       const service=access.state.services.find(s=>s.id===request.service)!.name
       const sender=request.provider[0].toUpperCase()+request.provider.slice(1)+(name?' “'+name+'”':'')+' (PagerDuty integration '+request.integration+')'
       return {target:{id},items:[(args.activate?'Accept alerts from ':'Prepare, without accepting alerts yet, ')+sender+(args.revision?' · revision '+args.revision:''),

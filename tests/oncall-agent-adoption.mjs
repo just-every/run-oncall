@@ -101,6 +101,17 @@ export async function adoptionConsent() {
     assert.equal(other.result?.isError,false,JSON.stringify(other))
     const pressed=await w.http('/agents/api/approvals/'+request.id+'/approve',{revision:request.revision,summary_sha256:request.summary_sha256})
     assert.equal((await pressed.json()).approval.state,'executed','Unrelated work leaves a waiting monitor approval valid')
+    // After a move back the closed monitor stays closed. The agent hears it before the owner is asked to press.
+    const approve=async approval=>(await (await w.http('/agents/api/approvals/'+approval.id+'/approve',{revision:approval.revision,summary_sha256:approval.summary_sha256})).json()).approval.state
+    const about={planId:plan.planId,reviewedFingerprint:plan.fingerprint,integration:'PIN0000',service:'pagerduty:PSV0000',provider:'pingdom'},scope={scope:'integrations:read endpoints:write imports:write'}
+    const review=async()=>(await w.tool('oncall.integrations.review_receiver',about,scope)).result.structuredContent
+    assert.equal(await approve(await waiting(await w.tool('oncall.integrations.revoke_receiver',{...(await review()).revoke,idempotency_key:randomUUID()},scope))),'executed')
+    const again=(revision,more)=>w.tool('oncall.integrations.bind_receiver',{...about,revision,...more,idempotency_key:randomUUID()},scope)
+    for(const more of [{activate:true,credential:{sha256:'b'.repeat(64)}},{activate:false}]){
+      const closed=await again(2,more)
+      assert.ok(!closed.result?._meta?.['com.runeditrun/approval'],'Nobody is asked to approve what the commit would refuse')
+      assert.match(JSON.stringify(closed),/was closed and cannot be opened again/)
+    }
     assert.deepEqual(await w.outboundRequests(),[])
     console.log('PASS signed adoption consent: standard-only policy, undersized people limit and missing access scope retain membership and subscriptions; authorized adoption adds 35 profiles and 4 active subscriptions, replay adds zero, zero outbound requests')
   } finally {await w.close()}
