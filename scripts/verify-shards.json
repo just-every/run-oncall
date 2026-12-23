@@ -76,7 +76,9 @@
       }
     ],
     "imports": [
-      "tests/import-door.mjs",
+      "tests/import-door.mjs"
+    ],
+    "agent-writes": [
       "tests/oncall-agent-quiet.mjs",
       "tests/oncall-agent-address.mjs",
       "tests/oncall-agent-erase-subjects.mjs",
@@ -122,12 +124,20 @@
       "name": "runtime",
       "lanes": [
         "runtime",
-        "member-browser",
+        "member-browser"
+      ],
+      "browser": true,
+      "hosted": false,
+      "timeout": 15
+    },
+    {
+      "name": "door",
+      "lanes": [
         "hosted"
       ],
       "browser": true,
       "hosted": true,
-      "timeout": 22
+      "timeout": 30
     },
     {
       "name": "intake",
@@ -136,7 +146,7 @@
       ],
       "browser": false,
       "hosted": false,
-      "timeout": 15
+      "timeout": 20
     },
     {
       "name": "agents",
@@ -145,7 +155,7 @@
       ],
       "browser": false,
       "hosted": false,
-      "timeout": 15
+      "timeout": 20
     },
     {
       "name": "browser",
@@ -185,14 +195,13 @@
       "timeout": 15
     },
     {
-      "name": "changes",
+      "name": "imports",
       "lanes": [
-        "changes",
         "imports"
       ],
       "browser": false,
       "hosted": false,
-      "timeout": 22
+      "timeout": 30
     },
     {
       "name": "activation",
@@ -206,7 +215,9 @@
     {
       "name": "triage",
       "lanes": [
-        "triage"
+        "triage",
+        "changes",
+        "agent-writes"
       ],
       "browser": false,
       "hosted": false,
