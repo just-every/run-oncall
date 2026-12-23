@@ -7,6 +7,7 @@ import { ToolRefusal, type ToolContext } from '../modules/agent-door/index.ts'
 import type { Bindings } from '../auth.server'
 import { nativeAccess } from './native'
 import { alertPages } from './incident-pages'
+import { nobodyReached } from '../paging/nobody-reached'
 import { liveQuiet, quietView } from '../quiet/model'
 import { changeHash } from '../changes/credentials'
 
@@ -116,7 +117,8 @@ export async function listAlerts(env: Bindings, args: Record<string, unknown>, c
     } catch { throw new ToolRefusal('invalid_cursor') }
   }
   const limit = Number(args.limit ?? 50), page = rows.slice(after + 1, after + 1 + limit)
-  const incidents = visibleIncidents(access)
-  return { alerts: page.map(alert => ({ ...projectAlert(access.state, alert), acknowledged: alertAcknowledged(alert, incidents), quiet: alertQuiet(access.state, alert, ctx.now()) })), pageEvidence: await alertPages(env, page),
+  const incidents = visibleIncidents(access), missed = await nobodyReached(env, access.state, page)
+  return { alerts: page.map(alert => ({ ...projectAlert(access.state, alert), nobodyReached: missed.find(row => row.alert === alert.id)?.message ?? null,
+    acknowledged: alertAcknowledged(alert, incidents), quiet: alertQuiet(access.state, alert, ctx.now()) })), pageEvidence: await alertPages(env, page),
     ...(after + 1 + limit < rows.length ? { nextCursor: btoa(JSON.stringify({ query, id: page.at(-1)!.id })) } : {}) }
 }

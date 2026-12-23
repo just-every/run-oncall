@@ -1,6 +1,8 @@
 import {isPageAlert} from '../manual-pages/page-alert';
 import {liveQuiet} from '../quiet/model';
-import {useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
+import {request} from '../useWorkspace';
+import type {NobodyReached} from '../paging/nobody-reached';
 import type {State} from '../family/response-operations/domain';
 import {alertDisplay} from './alert-display';
 import {shortTime} from '../reviews/time';
@@ -10,6 +12,15 @@ export function AlertList({state, selected, onOpen}: {state: State; selected: st
   const [filters,setFilters]=useState(false);
   const [search, setSearch] = useState(''), [service, setService] = useState(''), [urgency, setUrgency] = useState('');
   const [unmatchedOnly, setUnmatchedOnly] = useState(false);
+  const [missed, setMissed] = useState<NobodyReached[]>([]);
+  // A page can still go out without a change to the alert, so this is asked again each minute.
+  useEffect(() => {
+    let live = true;
+    const read = () => void request('/api/paging/nobody-reached').then(value => {if (live) setMissed(value.alerts);}, () => {});
+    read();
+    const timer = setInterval(read, 60_000);
+    return () => {live = false;clearInterval(timer);};
+  }, [state.revision]);
   const now = Date.now(), quietLabel = (alert: State['alerts'][number]) => ({hold: ' · pages held', low: ' · lowered', none: ''})[alert.state === 'active' ? liveQuiet(state, alert, now)?.mode ?? 'none' : 'none'];
   const rows = state.alerts.filter(alert => !isPageAlert(alert)).map(alert => ({alert, ...alertDisplay(alert, state)})).filter(row =>
     (!unmatchedOnly || row.inUnmatchedQueue) &&
@@ -27,7 +38,7 @@ export function AlertList({state, selected, onOpen}: {state: State; selected: st
     {(service || urgency || unmatchedOnly) && <div className="alert-filter-chips">{service && <button onClick={() => setService('')}>{state.services.find(s => s.id === service)?.name} ×</button>}{urgency && <button onClick={() => setUrgency('')}>{urgency} urgency ×</button>}{unmatchedOnly && <button type="button" aria-label="Clear unmatched service alerts filter" onClick={() => setUnmatchedOnly(false)}>Unmatched service alerts ×</button>}</div>}
     {(['active', 'recovered'] as const).map(group => <div key={group} className="alert-group"><h3>{group === 'active' ? 'Active' : 'Recovered'}</h3>
       {rows.filter(row => row.alert.state === group).map(({alert, title, service, severity, incidents, events}) => <a className={'alert-row' + (selected === alert.id ? ' current' : '')} href={'/alerts/' + encodeURIComponent(alert.id)} key={alert.id} onClick={onOpen} aria-current={selected === alert.id ? 'page' : undefined}>
-        <strong>{title}</strong><span>{service?.name ?? 'Integration unrouted queue'} · {severity}{incidents.length ? ' · in an incident' : ''}{alert.suppressed ? ' · suppressed' : ''}{quietLabel(alert)}</span>{events[0] && <span><time dateTime={events[0].observedAt}>{shortTime(events[0].observedAt)}</time></span>}
+        <strong>{title}</strong><span>{service?.name ?? 'Integration unrouted queue'} · {severity}{incidents.length ? ' · in an incident' : ''}{alert.suppressed ? ' · suppressed' : ''}{quietLabel(alert)}</span>{missed.filter(row => row.alert === alert.id).map(row => <span className="alert-row-missed" key="missed">{row.message}</span>)}{events[0] && <span><time dateTime={events[0].observedAt}>{shortTime(events[0].observedAt)}</time></span>}
       </a>)}
       {!rows.some(row => row.alert.state === group) && <p className="muted">No {group} alerts{search || service || urgency || unmatchedOnly ? ' match these filters' : ''}.</p>}
     </div>)}

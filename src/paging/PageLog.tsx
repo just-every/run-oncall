@@ -18,16 +18,17 @@ function PageOutcome({page}: {page: RunPage}) {
 
 /** One log line per page Oncall sent, tried or could not send for this alert. */
 export function PageLog({alert, revision, names}: {alert: string; revision?: number; names: Record<string, string>}) {
-  const [view, setView] = useState<{alert: string; pages: RunPage[]}>();
+  const [view, setView] = useState<{alert: string; pages: RunPage[]; nobodyReached: string | null}>();
   useEffect(() => {
     let live = true;
     request('/api/on-call/notifications?alert=' + encodeURIComponent(alert)).then(value => {
-      if (live) setView({alert, pages: value.runs[0]?.pages ?? []});
+      if (live) setView({alert, pages: value.runs[0]?.pages ?? [], nobodyReached: value.runs[0]?.nobodyReached ?? null});
     }, () => {});
     return () => {live = false;};
   }, [alert, revision]);
-  if (view?.alert !== alert || !view.pages.length) return null;
-  return <ul className="alert-page-log" aria-label="Page delivery log">
+  if (view?.alert !== alert) return null;
+  return <>{view.nobodyReached && <p className="alert-run-outcome"><strong>{view.nobodyReached}</strong></p>}
+  {view.pages.length > 0 && <ul className="alert-page-log" aria-label="Page delivery log">
     {view.pages.map(page => <li key={page.id}>{page.channel === 'email' ? 'Email page' : 'Text-message page'} · step {page.step} · {page.member ? names[page.member] ?? 'Responder' : 'Nobody'}{page.toHint && ` · text ending ${page.toHint}`} · <PageOutcome page={page}/> · <time dateTime={new Date(page.updatedAt).toISOString()}>{shortTime(new Date(page.updatedAt).toISOString())}</time></li>)}
-  </ul>;
+  </ul>}</>;
 }

@@ -506,9 +506,15 @@ async function exercise(w) {
   await advance(300)
   await advance(180)
   await check('Long outage',[[1,0,'retry',0],[2,1,'retry',0]])
+  // The list, the incident and the alert say so while nobody has been reached, and stop saying it once somebody is.
+  const missed=(await inspect('Long outage')).runs[0]
+  assert.equal(missed.nobodyReached,'Nobody was reached. The escalation ended, and Oncall still tries to send the page.')
+  assert.deepEqual((await api('paging/nobody-reached')).alerts.filter(row=>row.alert===missed.alert),[{alert:missed.alert,message:missed.nobodyReached}])
   unavailable=false
   await advance(60)
   await check('Long outage',[primary,[2,1,'sent']],true)
+  assert.equal((await inspect('Long outage')).runs[0].nobodyReached,null)
+  assert.ok(!(await api('paging/nobody-reached')).alerts.some(row=>row.alert===missed.alert))
   console.log('PASS a relay outage longer than the whole rota escalation loses no page')
   // A refusal does not change with waiting, so the backup hears the next minute instead of after 300 seconds.
   receivers.get(addresses[0]).next={status:403,accepted:false}
