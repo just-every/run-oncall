@@ -2,6 +2,7 @@ import {coverage, type Schedule} from '../schedules.ts';
 import {servicePolicy, type EscalationPolicy} from '../escalation.ts';
 import {openingEvent} from '../imported-window.ts';
 import type {Alert, State} from '../domain.ts';
+import {boundary} from './direct.ts';
 import {currentRecord, handoverBase} from './epoch.ts';
 import {pageChannel, stepRecords, stopReason, type DuePage, type EnabledChannels, type OnCallRecord, type OnCallRun} from './model.ts';
 import {unsentOutcome} from './unsent.ts';
@@ -18,14 +19,14 @@ function followed(state: State, alert: Alert, run: OnCallRun, policies: Escalati
   const {scheduleId, secondStep} = run.policy;
   if (!scheduleId || run.state === 'stopped' || alert.state !== 'active' || alert.suppressed || stopReason(state, alert) || given(state, alert)) return;
   const decision = openingEvent(state, alert)?.decision;
-  if (decision?.policy && decision.owner && !(secondStep === 'primary' && run.step === 2)) return;
+  if (decision?.policy && decision.owner && !(secondStep === 'primary' && run.step >= 2)) return;
   if (servicePolicy(policies, alert.service!)?.scheduleId !== scheduleId) return;
   return schedules.find(schedule => schedule.id === scheduleId);
 }
 
 /** One message to each address, at the time of the person's first rule for it. */
 function records(state: State, run: OnCallRun, member: string, now: number, channels: EnabledChannels): OnCallRecord[] {
-  const from = Date.parse(run.step === 1 ? run.startedAt : run.secondStepAt), until = Date.parse(run.step === 1 ? run.secondStepAt : run.endsAt);
+  const from = boundary(run.startedAt, run.policy, run.step - 1), until = boundary(run.startedAt, run.policy, run.step);
   const rows = stepRecords(state, run, run.step, member, from, now), base = `${handoverBase(run, run.step)}${member}:`;
   const own = rows.filter(row => row.rule && Date.parse(row.dueAt) < until).sort((a, b) => a.dueAt.localeCompare(b.dueAt))
     .filter((row, index, all) => all.findIndex(other => other.contact!.id === row.contact!.id) === index);
@@ -38,7 +39,7 @@ function records(state: State, run: OnCallRun, member: string, now: number, chan
 }
 
 /** Pages whoever became first on call while an alert waits for an answer, also after its escalation has ended. Each
- * person is asked once: nobody already on the run, or on its next step, is added. `wakes` says when to look again. */
+ * person is asked once: nobody already on the run, or on a step still to come, is added. `wakes` says when to look again. */
 export function handOver(state: State, due: Set<string>, policies: EscalationPolicy[], schedules: Schedule[], now: number, channels: EnabledChannels) {
   const pages: DuePage[] = [], wakes: {alert: string; at: string}[] = [];
   for (const alert of state.alerts) {
@@ -46,8 +47,9 @@ export function handOver(state: State, due: Set<string>, policies: EscalationPol
     if (!run || !schedule) continue;
     const {primary, windows} = coverage(schedule, state.members, now);
     if (windows[0].end) wakes.push({alert: alert.id, at: windows[0].end});
-    const {secondStep} = run.policy, own = run.records.filter(record => currentRecord(run, record));
-    if (primary === null || own.some(record => record.member === primary)) continue;
+    if (run.policy.secondStep === 'direct') continue;
+    const {secondStep, thirdStep} = run.policy, own = run.records.filter(record => currentRecord(run, record));
+    if (primary === null || own.some(record => record.member === primary) || run.step < 3 && thirdStep === primary) continue;
     if (run.step === 1 && (secondStep === 'backup' || secondStep === 'primary') && coverage(schedule, state.members, Date.parse(run.secondStepAt))[secondStep] === primary) continue;
     const added = records(state, run, primary, now, channels);
     if (own.length + added.length > 200) continue;
