@@ -107,7 +107,7 @@ export function installTriage(api: any, deps: Dependencies) {
           }else{
             const context=input.action==='snooze'?responseContext(await pagingSnapshot(c.env.DB),Date.parse(at)):undefined;
             changed=command(proposed,actor,{type:input.action==='acknowledge'?'bulk-acknowledge':input.action==='resolve'?'bulk-resolve':input.action,
-              incident:item.id,revision:item.revision,operationId:id,reason:payload.reason,evidence:payload.evidence,member:payload.member,priority:payload.priority,urgency:payload.urgency,...(input.action==='snooze'?{minutes:payload.minutes}:{})},at,context);
+              incident:item.id,revision:item.revision,operationId:id,reason:payload.reason,evidence:payload.evidence,member:payload.member,priority:payload.priority,urgency:payload.urgency,...(input.action==='snooze'?{minutes:payload.minutes}:{})},at,context,c.env.AUTH_ORIGIN);
           }
           // An unchanged incident has no timeline entry for this operation. Keep
           // its no-op as an explicit skipped receipt rather than an attributed

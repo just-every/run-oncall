@@ -17,7 +17,7 @@ export function responseReceipt(state: State, id: string): ResponseReceipt | und
 export function receiptForEvent(state: State, event: Event): string {
   return state.intakeReceipts?.find(r => r.event === event.id)?.id ?? state.emailReceipts?.find(r => r.event === event.id)?.id ?? event.id;
 }
-export function latestRecovery(state: State, alerts: Alert[]) {
+export function latestRecovery(state: Pick<State, 'events'>, alerts: Alert[]) {
   return state.events.filter(e => e.intent === 'recover' && alerts.some(a => a.events.includes(e.id)))
     .sort((a, b) => Date.parse(a.acceptedAt) - Date.parse(b.acceptedAt)).at(-1);
 }

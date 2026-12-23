@@ -15,7 +15,7 @@ Paging is OFF by default. Your existing pager stays authoritative. With configur
 ## It does not decide for you
 
 - An alert never declares an incident by itself; a responder does.
-- A recovered alert never resolves an incident; resolving needs a person, a summary and recovery evidence.
+- A recovered alert never resolves an incident; resolving needs a person, a summary and recovery evidence. The recovery a monitoring source reported counts as that evidence.
 - Coverage previews and the now-and-next view explain the schedule you configured. They are not proof that anyone was reached.
 
 ## It does not reach into your other accounts

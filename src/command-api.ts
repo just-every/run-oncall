@@ -41,7 +41,7 @@ export function installCommand(api: ReturnType<typeof createApi>) {
           fail('This record changed. Review the saved value before applying your edit.', 409);
       }
       const priorOutbox=state.apiOutbox?.length??0;
-      const result=command(state,actor,input,new Date(Date.now()).toISOString(),snapshot?responseContext(snapshot,Date.now()):undefined);
+      const result=command(state,actor,input,new Date(Date.now()).toISOString(),snapshot?responseContext(snapshot,Date.now()):undefined,c.env.AUTH_ORIGIN);
       if(['declare','manual-page'].includes(input.type)&&result&&typeof result==='object'&&'id' in result)setAuditSubject(c.env.DB,'entity',String(result.id));
       const guard=sessionGuard(c);
       if ((input.type === 'checklist-delegate' || input.type === 'checklist-standing' || input.type === 'template-delegate' || input.type === 'grouping-delegate') && input.agent !== null) {
