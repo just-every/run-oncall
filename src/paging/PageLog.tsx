@@ -5,6 +5,7 @@ import {shortTime} from '../reviews/time';
 
 function PageOutcome({page}: {page: RunPage}) {
   if (page.confirmAt) return <>Owner has not confirmed a mobile. <a href={page.confirmAt}>Confirm it in Account</a>.</>;
+  if (page.status === 'retry' && !page.attempts) return <>Not sent yet: {page.detail}</>;
   if (page.status === 'retry') return <>Limited until <time dateTime={new Date(page.nextAttempt).toISOString()}>{shortTime(new Date(page.nextAttempt).toISOString())}</time>. One retry scheduled.</>;
   return ({
     sent: page.detail ?? 'Sent', sending: 'Sending', failed: `Failed: ${page.detail}`,
