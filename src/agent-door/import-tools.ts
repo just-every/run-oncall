@@ -107,7 +107,8 @@ export function importTools(env: Bindings): ToolDefinition[] {
         ['New viewers',added.filter(row=>row.role==='viewer')],['Added without access',added.filter(row=>!row.role)]] as const
       return {target:{id:String(input.planId),name:'PagerDuty workspace adoption'},items:[
         'Publish native membership, team access and active status subscriptions',
-        `Reviewed people: ${people.length}`,...lines.filter(([,rows])=>rows.length).map(([title,rows])=>`${title}: ${names(rows)}`),`Plan: ${input.reviewedFingerprint}`,`Workspace: ${input.workspaceFingerprint}`,
+        `Reviewed people: ${people.length}`,...lines.filter(([,rows])=>rows.length).map(([title,rows])=>`${title}: ${names(rows)}`),
+        ...added.some(row=>row.role==='admin')?['The link in a page signs in responders only. A new administrator needs their own sign-in to open an alert']:[],`Plan: ${input.reviewedFingerprint}`,`Workspace: ${input.workspaceFingerprint}`,
       ]}
     },
     run, effectPolicy:importEffects(env,run),
