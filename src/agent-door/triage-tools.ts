@@ -8,6 +8,7 @@ import { changeHash } from '../changes/credentials'
 import { canonical } from '../paging-store'
 import { nativeAccess, nativeCall } from './native'
 import { alertAcknowledged, alertQuiet, projectAlert } from './alert-tools'
+import { nobodyReached } from '../paging/nobody-reached'
 import { isPageAlert } from '../manual-pages/page-alert'
 import { replaced } from '../ended-by-person'
 
@@ -45,8 +46,11 @@ export async function listTriage(env: Bindings, args: Record<string, unknown>, c
     } catch { throw new ToolRefusal('invalid_cursor') }
   }
   const limit = Number(args.limit ?? 25)
-  const items = rows.slice(offset, offset + limit).map(row => {
-    if (row.kind === 'alert') return { ...projectAlert(scoped, alerts.find(alert => alert.id === row.id)!), acknowledged: alertAcknowledged(alerts.find(alert => alert.id === row.id)!, incidents), quiet: alertQuiet(scoped, alerts.find(alert => alert.id === row.id)!, ctx.now()),
+  const page = rows.slice(offset, offset + limit)
+  const missed = await nobodyReached(env, state, alerts.filter(alert => page.some(row => row.kind === 'alert' && row.id === alert.id)))
+  const items = page.map(row => {
+    if (row.kind === 'alert') return { ...projectAlert(scoped, alerts.find(alert => alert.id === row.id)!), nobodyReached: missed.find(item => item.alert === row.id)?.message ?? null,
+      acknowledged: alertAcknowledged(alerts.find(alert => alert.id === row.id)!, incidents), quiet: alertQuiet(scoped, alerts.find(alert => alert.id === row.id)!, ctx.now()),
       kind: row.kind, triageStatus: row.triageStatus }
     const incident = incidents.find(incident => incident.id === row.id)!
     return { ...incident, erasureConfirmation: `erase ${incident.id}`, kind: row.kind, triageStatus: row.triageStatus }
