@@ -1,6 +1,7 @@
 import {fail, type Alert, type Event, type Incident, type Service, type State} from '../family/response-operations/domain.ts';
 import {heldByWindow, openingEvent} from '../family/response-operations/imported-window.ts';
 import {runs} from '../family/response-operations/on-call-notifications/epoch.ts';
+import {memberNotificationRules} from '../family/response-operations/on-call-notifications/rules.ts';
 import {isPageAlert} from '../manual-pages/page-alert.ts';
 import {acknowledgements, marks} from '../reviews/acknowledger.ts';
 import {byLevel, worse, worstOf, type Level} from './level.ts';
@@ -127,6 +128,16 @@ export function answers(state: State, outage: Outage): Answer[] {
 /** The answer that covers this alert too: one given for something at least as bad. */
 export const covering = (given: Answer[], down: Down, now: number) => given.find(answer => !worse(down.levelAt(now), answer.level));
 
+/** Whether mail can tell the person at work of this alert. */
+const mailed = (state: State, {atWork}: Answer, alert: Alert) => {
+  const {contacts, rules} = memberNotificationRules(state, atWork);
+  return rules.some(rule => rule.urgency === (alert.urgency ?? 'high') && contacts.find(contact => contact.id === rule.contact)?.type === 'email');
+};
+/** An answer covers an alert somebody was paged for before it was given, and a later one only if the person at work hears
+ * of it. Otherwise that alert would be answered while nobody knows of it, so it pages. */
+const heard = (state: State, alert: Alert, answer: Answer) => alert.onCall?.state !== 'running' || mailed(state, answer, alert)
+  || alert.onCall.records.some(({state, contact, recordedAt}) => state === 'recorded' && contact && contact.type !== 'phone' && Date.parse(recordedAt!) <= answer.at);
+
 const inIncident = (state: State, alert: Alert) => state.incidents.some(incident => incident.alerts.includes(alert.id));
 
 /** One answer for one outage. Every workspace write gives it to the outage's other open alerts, including one that joined
@@ -137,7 +148,7 @@ export function shareAnswers(state: State, now: number): {alert: Alert; answer: 
     if (outage.length < 2 || outage.every(down => down.ended !== null)) continue;
     const given = answers(state, outage);
     if (given.length) for (const down of outage) {
-      const {alert} = down, answer = covering(given, down, now);
+      const {alert} = down, answer = covering(given.filter(answer => answer.alert.id === alert.id || inIncident(state, alert) || heard(state, alert, answer)), down, now);
       if (down.ended !== null || !answer || answer.alert.id === alert.id) continue;
       if (inIncident(state, alert)) {
         if (answer.incident?.alerts.includes(alert.id)) covered.push({alert, answer});
@@ -162,7 +173,7 @@ export function sharedIncident(state: State, alert: Alert, now: number): Inciden
   const others = outage.filter(down => down !== own && down.ended === null).map(down => down.alert.id);
   const open = state.incidents.filter(incident => incident.state !== 'resolved' && !incident.mergedInto && !incident.sourceRecovery && !incident.manualPage &&
     incident.service === alert.service && incident.timeline.length < 10000 && incident.alerts.some(id => others.includes(id)));
-  const answer = answers(state, outage).find(row => row.incident && open.includes(row.incident) && !worse(own.levelAt(now), row.level));
+  const answer = answers(state, outage).find(row => row.incident && open.includes(row.incident) && !worse(own.levelAt(now), row.level) && mailed(state, row, alert));
   return answer?.incident ?? open.find(incident => incident.state === 'declared') ?? null;
 }
 export const joinedKind = 'alert-joined';
