@@ -8,6 +8,8 @@ import { CATALOGUE, classDefinition, type ClassId } from '../../modules/agent-do
 import { SCHEMA, canonical, type PolicyDocument, type Disposition } from '../../modules/agent-door/policy/document.ts'
 import { reviewDoor, type reviewView } from '../../modules/agent-door/reviews.ts'
 import type { ApprovalDisplaySummary, Person, PolicyState, Runtime } from '../../modules/agent-door/types.ts'
+import { OWN_KEYS_PAGE } from '../../modules/agent-door/own-keys.ts'
+import { ownKeysPage } from '../../modules/agent-door/own-keys-page.ts'
 import { openFromBusiness } from '../../modules/agent-door/page-frame.ts'
 import { asksForOpen } from '../../modules/agent-door/person-proof.ts'
 import { pageScript, pageStyle } from './page-style.ts'
@@ -167,6 +169,7 @@ async function dashboard(rt: Runtime, request: Request, person: Person): Promise
   const proven = !reviews.reviews.length || !await asksForOpen(rt, request)
   if (!proven) content += openFromBusiness(rt)
   content += (await approvalFeed(rt, approvals.approvals)) + (await reviewFeed(rt, reviews.reviews, proven)) || '<section aria-label="Waiting for you"><p>Nothing is waiting for you.</p></section>'
+  if (role === 'owner') content += `<section aria-labelledby="own-agent-title"><h2 id="own-agent-title">Your own agent</h2><p>Let an agent you run, such as Claude Code or Codex, use this app. See what it did last and stop it.</p><a href="${OWN_KEYS_PAGE}" data-own-keys-link>Let your own agent in</a></section>`
   if (recent) content += activity(rt, recent.results.map(record => JSON.parse(record.row) as AuditRow))
   if (counts) content += countTable(counts.results, weekStart)
   if (complete) content += policy
@@ -207,6 +210,7 @@ export async function agentPage(rt: Runtime, request: Request, person: Person | 
   const read = request.method === 'HEAD' ? new Request(request.url, { method: 'GET', headers: request.headers }) : request
   let response: Response
   if (path === '/agents' || path === '/agents/') response = await dashboard(rt, read, person)
+  else if (path === OWN_KEYS_PAGE) response = await ownKeysPage(rt, read, person)
   else {
     const match = /^\/agents\/approvals\/([^/]+)\/?$/.exec(path)
     if (!match) return shell(rt, 'Agents', '<h1>Not found</h1><a href="/agents">Open Agents</a>', 404)

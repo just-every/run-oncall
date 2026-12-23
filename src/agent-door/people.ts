@@ -106,6 +106,16 @@ export function oncallPeople(env: Bindings): PeopleAdapter {
 
   return {
     person,
+    // The oc_own_key_member triggers end a member's own keys with the administrator role, so that a role given back
+    // revives none. The operator version covers the claimed owner's account.
+    async accessVersion(id) {
+      const owner = await claimedOncallOwner(env)
+      if (owner?.id === id) return `owner:${owner.operatorVersion}`
+      const current = await person(id)
+      return current && rolesById.get(id) === 'owner' ? 'administrator' : null
+    },
+    // No mail reaches a person who signs in with a workspace password, so there is no such proof to ask for.
+    provenNow: async request => await passwordSession(request) !== null || operatorAuth(env).provenWhereMailReaches!(request),
     // The installation claim and `rer signin` show only that somebody holds the deployment. A copy on this computer
     // cannot be opened from the Business, so it asks for no such proof.
     ...(ownerClaimConfig(env) && env.AUTH_LOCAL !== 'true' ? { async provesPerson(request: Request) {

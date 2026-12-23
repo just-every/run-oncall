@@ -9,7 +9,9 @@ export function isAgentPath(path: string) {
     path === '/api/rer/agent-decisions' ||
     path === '/api/rer/agent-sponsor-binding' ||
     path === '/api/rer/agent-policy' ||
+    path === '/api/rer/standing-approvals-read' ||
     path === '/agents' ||
+    path === '/agents/keys' ||
     path.startsWith('/agents/api/') ||
-    /^\/agents\/approvals\/[^/]+$/.test(path);
+    /^\/agents\/(?:approvals|standing)\/[^/]+$/.test(path);
 }

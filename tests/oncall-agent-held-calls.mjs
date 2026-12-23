@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
+import {readdir} from 'node:fs/promises'
 import {join,resolve} from 'node:path'
 import {agentRuntime} from './agent-door-runtime.mjs'
 import {accessToken,autonomousPolicy,heldPolicy,seconds,signJws} from '../src/modules/agent-door/conformance/crypto.mjs'
 
-const added=['0191_dry_runs.sql','0192_agent_access_revocations.sql','0193_agent_review_version.sql','0194_agent_saved_authority.sql']
+const added=(await readdir('migrations/core')).filter(name=>name>='0191'&&name.endsWith('.sql')).sort()
 
 /** What happens to a call that waits for a person: over an upgrade, when it is settled, and when its access is withdrawn.
  * With `predecessor` (a built checkout before these migrations) the old Worker writes the store the new one opens. */
@@ -56,6 +57,9 @@ export async function heldCalls(predecessor) {
     for(const verb of ['approve','reject']){
       const secret='Synthetic private held text '+randomUUID(),held=await note(secret)
       assert.ok(held.id);assert.ok((await row(held)).saved.includes(secret),'The approver needs the text while it waits')
+      // The agent brings the question to the owner's Business with this, so the owner hears of it at once.
+      const request=held.answer.result._meta['com.runeditrun/business-request']
+      assert.ok(request.tool);assert.ok(JSON.stringify(request.arguments).includes(held.id),'The request names the call that waits')
       const settled=await decide(held,verb)
       assert.equal(settled.state,verb==='approve'?'executed':'rejected')
       const kept=await row(held)
@@ -87,6 +91,25 @@ export async function heldCalls(predecessor) {
     const paused=await note('Synthetic text before Pause')
     await json('/agents/api/pause',{paused:true});await json('/agents/api/pause',{paused:false})
     assert.equal((await json(paused.path)).approval.state,'refused')
+
+    // An owner's own agent comes in with a key from /agents/keys, under the same policy, Pause and Stop.
+    const made=async(name,access)=>(await json('/agents/api/keys',{name,access,days:7},201)).key
+    const looker=await made('Synthetic looking agent','look'),worker=await made('Synthetic working agent','work')
+    assert.ok(!JSON.stringify(await json('/agents/api/keys')).includes(looker.token.slice(5)),'A key is shown once')
+    const read=token=>tool('oncall.services.read',{id:'agent-service'},{},token)
+    assert.equal((await w.adopt(autonomousPolicy())).status,200)
+    assert.equal((await read(looker.token)).result.isError,false)
+    assert.equal((await note('Synthetic text of an agent that only looks',looker.token)).answer.status,403)
+    assert.equal((await note('Synthetic text of an agent that works',worker.token)).answer.result.isError,false)
+    assert.equal((await w.adopt(holding)).status,200)
+    const asked=await note('Synthetic text of an own agent',worker.token)
+    assert.equal((await decide(asked,'approve')).state,'executed')
+    assert.equal((await tool('oncall.incidents.update',{},{},'rerk_'+'0'.repeat(64))).status,401,'A made-up key opens nothing')
+    await json('/agents/api/pause',{paused:true})
+    assert.equal(code(await note('Synthetic text of an own agent during Pause',worker.token).then(held=>held.answer)),'agents_paused')
+    await json('/agents/api/pause',{paused:false})
+    await json('/agents/api/agents/'+encodeURIComponent(worker.agent)+'/revoke',{})
+    assert.deepEqual([(await read(worker.token)).status,(await read(looker.token)).status],[401,200],'Stop ends that key at once, and no other')
 
     // 5. A request may be large, but what waits for a person has its own limit and is refused whole.
     const large=await note('x'.repeat(2_500_000))
