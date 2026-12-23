@@ -22,7 +22,7 @@ export async function peopleJourney() {
 
 async function scenario(mode) {
   // The relay takes the second person's first page and its receipt gets lost, so that page is sent again.
-  let allowed=false, choiceText, link, pagePass, earlierPass, receiptLost=mode==='owner'
+  let allowed=false, meanwhile=null, choiceText, link, pagePass, earlierPass, receiptLost=mode==='owner'
   const ledger=[],stamp=Date.now(),key=randomBytes(32).toString('hex')
   const bindings=mode==='owner'
     ?{MAIL_PROVIDER:'rer',MAIL_RECIPIENTS:'owner',MAIL_API_KEY:key,MAIL_FROM:'Oncall <oncall@example.test>',MAIL_RELAY_URL:relayMail,TEXT_RELAY_URL:relayText}
@@ -30,7 +30,8 @@ async function scenario(mode) {
   const w=await agentRuntime({clock:stamp,pagingRecorder:{bindings,async fetch(request) {
     if(request.url===reach){
       assert.equal(request.headers.get('Authorization'),'Bearer '+key)
-      const {to}=await request.json()
+      const {to}=await request.json(),save=meanwhile
+      meanwhile=null;await save?.()
       return Response.json({reachable:to===w.context.person.email || (allowed && ['riley.second@example.invalid','dana.deep@example.invalid'].includes(to))})
     }
     assert.ok([relayMail,resend].includes(request.url),'Only the mail edge may receive requests: '+request.url)
@@ -201,6 +202,11 @@ async function scenario(mode) {
       assert.deepEqual(await live(),[true,true])
       allowed=false
       assert.deepEqual(await live(),[true,false])
+      // Something else is saved while the relay is asked. The read looks once more instead of refusing.
+      const saving=async()=>(await json('/api/state')).revision,earlier=await saving()
+      meanwhile=()=>json('/api/command',{type:'service',id:'meanwhile',name:'Meanwhile',environment:'production',owner:owner.id,runbook:['Check the dashboards'],pager:''})
+      assert.deepEqual(await live(),[true,false])
+      assert.ok(await saving()>earlier,'The save landed during the read')
       allowed=true
     }
     // The agent opens its own sender with a key digest; the alert then pages level one and, after the primary wait, the second person.
