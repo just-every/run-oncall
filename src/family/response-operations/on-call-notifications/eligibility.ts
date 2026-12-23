@@ -3,7 +3,7 @@ import {ownerAddress} from '../../../mail.server.mjs';
 import type {PageChannel} from './budget';
 import {boundary} from './direct';
 import {telling, type DuePage} from './model';
-import {currentRecord} from './epoch';
+import {currentRecord, handedOver} from './epoch';
 import {pageAuthority} from '../../../manual-pages/page-authority';
 
 /** `held`: a first attempt that waited for the mail service. It is still owed after its step's wait has ended. */
@@ -19,7 +19,8 @@ export function inWindow({page, attempt, held}: Claim, now: number) {
     : Date.parse(record.step === 1 ? run.startedAt : run.secondStepAt);
   const due = Date.parse(record.dueAt), recorded = Date.parse(record.recordedAt ?? ''), end = direct && held ? boundary(run.startedAt, policy, record.step) : stepEnd(page);
   // A record from before an urgency raise belongs to a closed epoch and is never claimed again.
-  if (!currentRecord(run, record) || !(from <= due && due <= recorded && recorded < end && recorded <= now)) return false;
+  // Somebody who became first on call later is paged then, also after the step has ended.
+  if (!currentRecord(run, record) || !(from <= due && due <= recorded && (recorded < end || handedOver(run, record)) && recorded <= now)) return false;
   // A late rota sweep collects previously due *first* pages before it advances.
   if (attempt === 1 && (!direct || held)) return true;
   return run.state === 'running' && run.step === record.step && now < end

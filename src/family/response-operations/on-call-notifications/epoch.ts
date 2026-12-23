@@ -13,6 +13,10 @@ export const raisedText = 'Urgency raised to high; high-urgency rules restarted'
 export const recordBase = (run:Pick<OnCallRun,'id'|'raise'|'after'>) => run.id+(run.after?`:quiet-${run.after.edge}:${run.after.quiet}`:'')+(run.raise?':raised':'');
 export const currentRecord = (run:Pick<OnCallRun,'id'|'raise'|'after'>,record:Pick<OnCallRecord,'id'>) => record.id.startsWith(recordBase(run)+':');
 
+/** Records of somebody who became first on call during a step, or after the escalation had ended. */
+export const handoverBase = (run:Pick<OnCallRun,'id'|'raise'|'after'>,step:number) => `${recordBase(run)}:${step}:handover:`;
+export const handedOver = (run:Pick<OnCallRun,'id'|'raise'|'after'>,record:Pick<OnCallRecord,'id'|'step'>) => record.id.startsWith(handoverBase(run,record.step));
+
 /** The run and every run a quiet replaced, newest first. */
 export function runs(run:OnCallRun|null|undefined):OnCallRun[] {
   return run ? [run,...runs(run.after?.prior)] : [];

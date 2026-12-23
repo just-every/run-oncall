@@ -61,7 +61,7 @@ export async function beginOnCall(db:D1Database,state:State,channels:()=>Enabled
   return {sql:'EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)',values:[revision]};
 }
 
-function stepRecords(state:State,run:OnCallRun,step:number,member:string|null,from:number,at:number):OnCallRecord[] {
+export function stepRecords(state:State,run:OnCallRun,step:number,member:string|null,from:number,at:number):OnCallRecord[] {
   const base = {step,member,contact:null,rule:null,dueAt:iso(from),recordedAt:iso(at),state:'recorded' as const,sender:'none' as const},id = recordBase(run);
   if(member===null)return [{id:`${id}:${step}:no-one-on-call`,...base,outcome:`No one on call at step ${step}; operator action required`}];
   const {contacts,rules} = memberNotificationRules(state,member);

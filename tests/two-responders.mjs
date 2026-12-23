@@ -456,6 +456,64 @@ async function exercise(w) {
   console.log('PASS rota backup at 300s only for the incident still unacknowledged')
 
   await ack('Sequential')
+
+  // Nobody answers before the rota changes hands: whoever is first on call then is paged, once.
+  const second = async secondStep => {
+    const {id, services, ...policy} = (await api('paging/state')).policies.find(row => row.service === service)
+    await api('paging/policies', {...policy, secondStep})
+  }
+  let saved = rota
+  const shift = async (from, to) => {saved = await api('schedules/rota/overrides', {revision:saved.revision, override:{id:'shift-'+saved.revision, role:'primary',
+    member:members[1], start:new Date(now+from*1000).toISOString(), end:new Date(now+to*1000).toISOString()}})}
+  await second('none')
+  await shift(600, 1200)
+  await trigger('Across the handover')
+  await trigger('Answered before it')
+  await trigger('Given by name')
+  await tick()
+  await ack('Answered before it')
+  const {incident:given} = await inspect('Given by name')
+  await api('command', {type:'reassign', incident:given.id, revision:given.revision, member:members[1], reason:'Knows this service'})
+  await advance(300)
+  await advance(240)
+  await check('Across the handover', [primary])
+  await advance(60)
+  const handedOver = await check('Across the handover', both)
+  assert.match(handedOver.records.at(-1).outcome, /First on call since the handover/)
+  await advance(60)
+  await advance(540) // The first person is on call again and was already paged for it.
+  await check('Across the handover', both)
+  await check('Answered before it', [primary])
+  await check('Given by name', [primary])
+  await ack('Given by name', 'closed')
+  await ack('Across the handover', 'closed')
+  // A change of the rota hands over as well, also while the first person's step still runs.
+  await trigger('Swapped')
+  await tick()
+  await shift(0, 900)
+  await advance(60)
+  await check('Swapped', both)
+  await advance(240)
+  await advance(900)
+  await check('Swapped', both)
+  await ack('Swapped', 'closed')
+  // Somebody whom the next step pages anyway is not paged twice.
+  await second('primary')
+  await shift(120, 900)
+  await trigger('Next step')
+  await tick()
+  await advance(120)
+  await check('Next step', [primary])
+  await advance(180)
+  await check('Next step', [primary, [2, 1, 'sent']])
+  await advance(180)
+  await advance(600)
+  await check('Next step', [primary, [2, 1, 'sent']])
+  await ack('Next step', 'closed')
+  assert.equal((await worker.db.prepare('SELECT COUNT(*) AS n FROM oc_on_call_due WHERE due_at<=julianday(?)').bind(new Date(now).toISOString()).first()).n, 0, 'nothing keeps waking the sweep')
+  await second('backup')
+  console.log('PASS an unanswered alert pages the next first person once at the handover')
+
   // An outage longer than both rota steps still leaves each page owed while nobody has the alert.
   await configure('owner')
   unavailable=true

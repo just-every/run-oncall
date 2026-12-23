@@ -3,7 +3,7 @@ import type { Entry, State } from '../family/response-operations/domain'
 import { fail } from '../family/response-operations/domain'
 import { coverage, coverageSpans, preview, validateSchedule, type Coverage, type CoverageSpan, type Schedule } from '../family/response-operations/schedules'
 import { onCallLine } from './coordination-summary'
-import { bound, canonical, pagingSnapshot, putSchedule, type PagingSnapshot } from '../paging-store'
+import { bound, canonical, lookAgain, pagingSnapshot, putSchedule, type PagingSnapshot } from '../paging-store'
 import { reviewSchedule, type ScheduleReview } from '../schedule-coverage/review'
 import { scheduleChanges } from '../schedule-coordination/model'
 import { requireTeamCoverage } from '../teams/model'
@@ -244,7 +244,7 @@ async function save(env: Bindings, ctx: ToolContext, proposal: ScheduleChange, o
   nativeAudit(env, ctx, 'agent-schedule-' + operation, next.id)
   await persistNative(env, access, token => [
     env.DB.prepare('UPDATE paging_control SET revision=revision+1,write_token=? WHERE id=1 AND revision=? AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?)').bind(token, snapshot.revision, token),
-    putSchedule(env.DB, next, token),
+    putSchedule(env.DB, next, token), lookAgain(env.DB, token),
     ...(receipt ? [receipt(token)] : []),
   ])
   const uri = coverageUri(next)

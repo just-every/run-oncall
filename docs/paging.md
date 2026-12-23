@@ -11,7 +11,7 @@ Oncall does not watch your site itself. You need a monitor that notices a fault 
 3. On the rota page, open **Paging policy**. Set in seconds how long Oncall waits for the first person, then choose **Page the backup after these waits**. Until you save them, the backup is never paged.
 4. Rehearse with a **critical** event: a warning has low urgency and does not use a high-urgency rule. Watch the mail arrive on each phone, open its link there and sign in. Let the first person stay silent once, so you see the backup's page too.
 
-A due page leaves on the next full minute. Each person gets one mail per rule. If the backup stays silent too, the run ends and nobody else is paged. Let the sender's mail ring at night in your phone's own settings.
+A due page leaves on the next full minute. Each person gets one mail per rule. If the backup stays silent too, the run ends and nobody else is paged until the rota changes hands. Let the sender's mail ring at night in your phone's own settings.
 
 ## Answer a page
 
@@ -40,7 +40,7 @@ Oncall checks the exact address with the Business relay when requesting consent,
 
 `GET /health` and `GET /api/paging/channels` report `email: "team"` for the configured Business sender. This describes capability only. Keep your existing pager primary.
 
-The scheduled job processes due email rules once. When an alert's email and text rules have the same due time, email goes first. A saved escalation policy controls when the next step begins and whether it pages the primary again or the backup. Rules whose delay falls outside their step are skipped. When there is no saved policy, the assigned person's matching rules run as one step. When a later trigger raises an open alert from low to high urgency, the high-urgency rules start from that trigger, at the first step of the same escalation policy. Low-urgency pages already sent stay in the log and pending ones stop. An acknowledged, resolved or recovered alert gets no new pages. Acknowledgment, resolution or source recovery stops later pages. The email contains the alert title, service, urgency, a link to the alert and the evidence link its source sent, if any. Someone without a sign-in can still open that evidence where the other tool allows it. The alert's delivery log shows the provider outcome, including refusal or failure.
+The scheduled job processes due email rules once. When an alert's email and text rules have the same due time, email goes first. A saved escalation policy controls when the next step begins and whether it pages the primary again or the backup. When the rota changes hands while an alert is open and unanswered, also after its last step, the person who is first on call from then on is paged once. That covers alerts the rota pages, not one that a rule or a person gave to somebody by name, and nobody whom the same alert already paged. A dry run leaves these pages out. Rules whose delay falls outside their step are skipped. When there is no saved policy, the assigned person's matching rules run as one step. When a later trigger raises an open alert from low to high urgency, the high-urgency rules start from that trigger, at the first step of the same escalation policy. Low-urgency pages already sent stay in the log and pending ones stop. An acknowledged, resolved or recovered alert gets no new pages. Acknowledgment, resolution or source recovery stops later pages. The email contains the alert title, service, urgency, a link to the alert and the evidence link its source sent, if any. Someone without a sign-in can still open that evidence where the other tool allows it. The alert's delivery log shows the provider outcome, including refusal or failure.
 
 ### One page for an outage
 
@@ -53,7 +53,7 @@ When a site goes down, several checks of one service often fail together. With *
 
 The section **Down together** on the alert page lists the alerts of the outage and who answered them. Resolving one alert does not resolve or answer the others.
 
-Before going back to Oncall 0.5.88 or earlier, turn the setting off on each service. The earlier version keeps paging with the setting on, once for every new alert, but refuses to prepare a handoff for that service. It cannot restore an archive made while the setting was on or one with an incident that a later alert joined.
+Before going back to Oncall 0.5.89 or earlier, turn the setting off on each service. The earlier version keeps paging with the setting on, once for every new alert, but refuses to prepare a handoff for that service. It cannot restore an archive made while the setting was on or one with an incident that a later alert joined.
 
 ### Page about an incident no check caught
 

@@ -1,6 +1,6 @@
 import {boundary,totalSteps} from './direct.ts'
 import {firstAnswer} from './answer.ts';
-import {currentRecord,epochOf} from './epoch.ts';
+import {currentRecord,epochOf,handedOver} from './epoch.ts';
 import {isUnsent,recordOutcome} from './unsent.ts';
 import {fail,type State} from '../domain.ts';
 
@@ -34,12 +34,12 @@ export function onCallNotifications(state:State,query:{incident?:string;alert?:s
         records:records.map((r,index)=>{
           const epoch=epochOf(run,r),direct=epoch.policy.secondStep==='direct'?epoch.policy:null;
           const stepEndsAt=direct?new Date(boundary(epoch.startedAt,direct,r.step)).toISOString():r.step===1?epoch.secondStepAt:epoch.endsAt;
-          const next=records.slice(index+1).find(next=>next.step===r.step&&currentRecord(run,next)===currentRecord(run,r)&&next.dueAt<stepEndsAt);
+          const next=records.slice(index+1).find(next=>next.step===r.step&&!handedOver(run,next)&&currentRecord(run,next)===currentRecord(run,r)&&next.dueAt<stepEndsAt);
           return {id:r.id,step:r.step,person:person(r.member),contact:r.contact,rule:r.rule,dueAt:r.dueAt,recordedAt:r.recordedAt,
             status:answered?'answered' as const:epoch.state!=='running'||r.state==='stopped'?'closed' as const:r.state==='pending'&&Date.parse(r.dueAt)>at?'waiting' as const:isUnsent(r)?'unsent' as const:'due' as const,
             next:next?'rule' as const:(direct?r.step<totalSteps(direct):r.step===1&&epoch.policy.secondStep!=='none')?'step' as const:'end' as const,
             waitSeconds:Math.max(0,(Date.parse(next?.dueAt??stepEndsAt)-Date.parse(r.dueAt))/1000),
-            state:r.state,unsent:isUnsent(r),outcome:outcome(recordOutcome(r))};
+            ...(handedOver(run,r)?{handover:true}:{}),state:r.state,unsent:isUnsent(r),outcome:outcome(recordOutcome(r))};
         })};
     }).sort((x,y)=>y.startedAt.localeCompare(x.startedAt));
   return {runs};
