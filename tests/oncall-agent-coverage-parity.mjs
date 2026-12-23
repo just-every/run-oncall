@@ -3,8 +3,9 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {agentReadSnapshot,assertAgentReadUnchanged,shown} from './agent-door-runtime.mjs';
 import {accessToken,autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
 
-// The database checks a signed policy against its own clock too, so frozen Worker time is the next noon that has a whole day before it in its UTC month.
-const next=new Date(Date.now()+86400000);
+// The database checks a signed policy against its own clock too, so frozen Worker time is a noon that has a whole day before it in its UTC month.
+// That day has not begun either, so what setup recorded by the real clock lies outside it at every hour of the day.
+const next=new Date(Date.now()+129600000);
 export const observed=Date.UTC(next.getUTCFullYear(),next.getUTCMonth(),Math.max(3,next.getUTCDate()),12);
 export const monthStart=offset=>new Date(Date.UTC(next.getUTCFullYear(),next.getUTCMonth()+offset,1)).toISOString();
 const start=observed+60000,end=start+60000;
