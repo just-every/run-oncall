@@ -1,3 +1,80 @@
+# 0.5.88 · 2026-12-23
+
+Your agent can connect another service by itself, and you can see what Oncall would have done with your old pager's history before you switch.
+
+**Before you upgrade, answer the agent requests that are waiting for approval.** The upgrade closes any that are left. They do not run, and the agent has to ask again.
+
+- **Your agent can connect another service by itself.** With `oncall.integrations.create_source` it makes the address that Cloudflare, Amazon CloudWatch, PagerDuty, Opsgenie, Splunk, Alertmanager, Grafana, Datadog or Pingdom sends alerts to, for one service and within what your company policy allows. The agent is shown the address once. You paste it into the other service. **Settings → Routing** shows which agent made it and when it was last used, and you can revoke it there.
+- **Try your old pager's history first.** `oncall.history.dry_run` replays past incidents through today's services, rules, rota and escalation. It says case by case who would have been paged, how soon, and where the old service did better. Nobody is contacted. Administrators read every case under **Settings → Move in → Dry runs**.
+- **Ask who an alert would reach before it happens.** `oncall.policies.read_rota` says who a new critical, warning or info alert would page, by which channel and after how long, or why nobody would be. It also answers for a rota with no saved escalation. Reports now say when an agent recorded an acknowledgment, instead of crediting the person it named.
+- **Your agent can quieten alerts and look after its own sources under the `rer-agent-classes/2` effect catalogue.** The company enrolls each tool by name.
+- **When your agent gets a call wrong, it is told everything that is wrong at once**, and what to do next.
+- **Pausing agents closes what was waiting.** A late approval no longer runs it. Stop, and withdrawing an agent's access, do the same. Resume does not reopen it; the agent asks again.
+- **One access token can be withdrawn on its own**, and stops at once.
+
+**Check your own agents:** a call that would change something is now refused with `undeclared_arguments` when it carries an argument the tool does not take. Before, it ran without that argument. Nothing runs, and the answer names the arguments the tool accepts.
+
+What the tools need:
+
+| Tool | Grant | Policy classes |
+| --- | --- | --- |
+| `oncall.integrations.create_source` | `endpoints:write`, administrator sponsor | access, live |
+| `oncall.integrations.rotate_source` | `endpoints:write`, administrator sponsor | access |
+| `oncall.integrations.revoke_source` | `endpoints:write`, administrator sponsor | access |
+| `oncall.history.dry_run` | `analytics:read` for every service, administrator sponsor; `imports:read` too when it uses the PagerDuty import | standard, sensitive |
+| `oncall.policies.read_rota` | `policies:read` | standard, sensitive |
+
+Existing grants stay as they are, and company policy decides each call.
+
+Limits:
+
+- **A withdrawn agent's address keeps taking alerts until somebody closes it.** An administrator closes it in **Settings → Routing**.
+- Each address belongs to one service. Sentry makes its own secret, so an administrator adds that one.
+- Amazon topics work in the US, GovCloud and China regions only.
+- If the answer with the address is lost after it was shown, the agent makes a new one with `oncall.integrations.rotate_source`, or an administrator reads it with **Show key**. When an administrator changes the key, the agent can no longer manage that address.
+- A receiver from a PagerDuty import is still closed with `oncall.integrations.revoke_receiver`.
+- A replay covers at most 1,000 events and 366 days. It uses today's settings for the whole period and cannot show delivery, or whether people would have answered faster. The newest 20 are kept, and any erasure removes them all.
+- A call that waits for approval can be at most about 1.8 MB.
+
+### Upgrade from 0.5.87
+
+Upgrade from v0.5.87 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session. Stop if the view is unavailable or incomplete. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the serving installation database directly. Require two zero counts in one fresh read immediately before the change. Stop on missing or conflicting evidence.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
+
+Then have the approvers answer every agent call that is waiting for approval, and let approved calls finish. The upgrade closes calls still waiting as refused with `approval_unbound`. An approved call that had not finished becomes uncertain; check what it did before asking again.
+
+Apply the four migrations once, in order: `0191_dry_runs.sql`, `0192_agent_access_revocations.sql`, `0193_agent_review_version.sql` and `0194_agent_saved_authority.sql`. They add tables, a column, an index and triggers and remove nothing. 0194 also closes the waiting calls. Keep 0189 and 0190, the same stores and bindings, a protected archive, the project pin at rer 0.2.279 and the installed launcher at 0.2.279 or later. For hosted D1, record a Time Travel bookmark and serving Worker version immediately before upgrade. Keep PagerDuty primary.
+
+Refresh tool discovery after the upgrade. Make a closed call again with a new idempotency key. Correct any agent whose change is now refused with `undeclared_arguments`: send only the arguments the answer names.
+
+To connect another service, follow [Connect a service that already sends alerts](docs/agents.md#connect-a-service-that-already-sends-alerts). Give the address to the person privately and never write it in an incident, a note or a log. When you withdraw an agent, look in **Settings → Routing** for addresses it made and close the ones you no longer want: they keep taking alerts until somebody does.
+
+### Return to 0.5.87
+
+Use the same stores and bindings. Your data stays and no migration needs reversing: keep 0191 to 0194. Do these steps first.
+
+1. **Access tokens.** An access token that was withdrawn on its own works again on 0.5.87 until it expires, which can be up to a day. Let such tokens expire, or withdraw that agent's whole access in the Business, which 0.5.87 respects. Go back when this count is zero:
+
+```sql
+SELECT count(*) FROM agent_door_access_revocations WHERE token_exp>unixepoch('now');
+```
+
+2. **Addresses an agent made** keep taking alerts, and an administrator can still revoke them in **Settings → Routing**. The agent cannot change or close them on 0.5.87, so close the ones you do not want first.
+3. **Waiting calls.** Answer them. Calls held on 0.5.87 are closed, not run, when you come forward to 0.5.88 again.
+4. Repeat the two zero counts above.
+
+Saved replays stay in their table and are not shown. Tools for agents on the effect catalogue go back to what 0.5.87 offered. Restoring an archive made by 0.5.88 on 0.5.87 was not tried, so keep the archive from before the upgrade. Keep incidents, pages, approvals and receipts. Never rewind the store, replay work or resend a page.
+
 # 0.5.87 · 2026-12-22
 
 Pages are more often worth waking for, and the person woken can act. A wrong recovery is refused instead of paging, an agent can quieten one noisy alert for a stated time, a responder without a password signs in from the page email, and an agent can rotate or revoke a source it opened.
