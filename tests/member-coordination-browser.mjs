@@ -181,7 +181,7 @@ async function teamSettings(page, owner) {
  };
  await page.goto(worker.origin+'/settings/team');
  let own=page.getByRole('article',{name:owner.name,exact:true});
- await own.getByRole('button',{name:'Member actions',exact:true}).click();
+ await own.getByRole('button',{name:'Member actions for '+owner.name,exact:true}).click();
  const actions=own.getByRole('region',{name:'Actions for '+owner.name,exact:true});
  await expect(actions.getByRole('button',{name:'Revoke access',exact:true})).toHaveCount(0);
  await expect(actions.getByText(/only active admin/)).toBeVisible();
@@ -219,7 +219,7 @@ async function teamSettings(page, owner) {
  // confirmation. The real server refuses: the UI must clear the rejected edit.
  const other=ok(await call(page,'/api/members',{name:'Example Deputy',role:'admin',password:'synthetic-oncall-deputy-password'}),201);
  await page.reload();
- await own.getByRole('button',{name:'Member actions',exact:true}).click();await own.getByRole('button',{name:'Revoke access',exact:true}).click();
+ await own.getByRole('button',{name:'Member actions for '+corrected,exact:true}).click();await own.getByRole('button',{name:'Revoke access',exact:true}).click();
  await request('/api/command',{type:'member',id:other.id,field:'role',from:'admin',to:'viewer'});
  const refused=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/command'&&r.request().postDataJSON()?.id===owner.id);
  await own.locator('.autosave-confirm').getByRole('button',{name:'Revoke access',exact:true}).click();assert.equal((await refused).status(),400);
@@ -242,7 +242,9 @@ async function teamSettings(page, owner) {
  const deputy=page.getByRole('article',{name:other.name,exact:true});
  const interrupt=route=>route.request().postDataJSON()?.type==='member'?route.abort():route.continue();
  await page.route('**/api/command',interrupt);
- await deputy.getByRole('button',{name:'Member actions',exact:true}).click();await deputy.getByRole('button',{name:'Revoke access',exact:true}).click();
+ await deputy.getByRole('button',{name:'Member actions for '+other.name,exact:true}).click();
+ assert.deepEqual(await deputy.getByRole('region',{name:'Actions for '+other.name,exact:true}).getByRole('button').allTextContents(),['Reset password','Done','Revoke access'],'Revoke access does not stand beside Reset password');
+ await deputy.getByRole('button',{name:'Revoke access',exact:true}).click();
  await deputy.locator('.autosave-confirm').getByRole('button',{name:'Revoke access',exact:true}).click();
  await expect(deputy.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
  await page.unroute('**/api/command',interrupt);await deputy.getByRole('button',{name:'Retry',exact:true}).click();
@@ -1450,7 +1452,7 @@ try {
  const again=await open(1440);await passwordSignIn(again.page,responder,'/incidents/'+encodeURIComponent(declared.id));await openIncident(again.page,declared.id)
  await owner.page.goto(worker.origin+'/settings/team');await owner.page.reload()
  const card=owner.page.getByRole('article',{name:responder.name,exact:true});
- await card.getByRole('button',{name:'Member actions',exact:true}).click();await card.getByRole('button',{name:'Revoke access',exact:true}).click();
+ await card.getByRole('button',{name:'Member actions for '+responder.name,exact:true}).click();await card.getByRole('button',{name:'Revoke access',exact:true}).click();
  await card.locator('.autosave-confirm').getByRole('button',{name:'Revoke access',exact:true}).click();
  await expect.poll(async()=>ok(await call(owner.page,'/api/state')).members.find(m=>m.id===rosaRecord.id).active).toBe(false);
  await denied(again.page,'revoked member session',declared.id)
