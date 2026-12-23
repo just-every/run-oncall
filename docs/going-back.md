@@ -26,7 +26,11 @@ Put the notice date in a calendar, a month ahead. If one of these is still missi
 
 ## Put back an earlier version of Oncall
 
-An update pages nobody by itself, and neither does putting back Oncall 0.5.90 or earlier on the same store. The earlier version does not know some of what this one keeps. Before you install it, an administrator does these four things, in this order:
+An update pages nobody by itself, and neither does putting back an earlier version on the same store.
+
+**Back to 0.5.91:** do step 3 below and leave out the other steps. 0.5.91 gives up a text that waits, and nobody is paged for it. Keys made at `/agents/keys` do not work there and work again after the next update, until their last day. Stop them first if you do not want that. 0.5.91 does not know the switch for records coming in under **Agents**, so look at **Allow Business imports** in the owner’s own settings once you are back.
+
+**Back to 0.5.90 or earlier:** that version does not know some of what this one keeps. Before you install it, an administrator does these four things, in this order:
 
 1. **Choose Nobody else as the third person on every rota.** Open the rota from **On call**, then **Paging policy**. The earlier version never pages that person, and refuses to export its paging records while one is named.
 2. **Turn off one page for an outage on every service.** Set **Alerts that page together** on the service page to **Off: every alert pages by itself**. The earlier version pages once for every alert and refuses to prepare a handoff while the setting is on.
