@@ -24,7 +24,7 @@ const rotation = object({ anchorLocal: { type: 'string', minLength: 16, maxLengt
 const override = object({ id, role: { enum: ['primary', 'backup'] }, start: instant, end: instant, member })
 const layer = object({
   id, name: { type: 'string', minLength: 1, maxLength: 200 }, role: { enum: ['primary', 'backup'] }, timezone: id,
-  kind: { enum: ['daily', 'weekly', 'custom', 'business'] }, rotation, start: instant, end: nullableInstant,
+  kind: { enum: ['daily', 'weekly', 'custom', 'business'], description: 'Only business keeps to weekdays, startHour and endHour. The other kinds cover every hour and ignore them. For a weekday or weekend part use business; its rotation may have any periodDays.' }, rotation, start: instant, end: nullableInstant,
   weekdays: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, maxItems: 7, uniqueItems: true },
   startHour: { type: 'integer', minimum: 0, maximum: 23 }, endHour: { type: 'integer', minimum: 1, maximum: 24 },
   holidayCalendars: { type: 'array', items: { enum: ['us-federal', 'company'] }, maxItems: 2, uniqueItems: true },
