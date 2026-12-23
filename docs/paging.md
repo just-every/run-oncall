@@ -202,6 +202,17 @@ Oncall cannot tell anybody that it has stopped. Let a monitor that does not page
 
 `pagesLate` turns true when a page has waited three minutes: either the minute job has stopped, or the mail service has not taken it. The person it is for may not know of the alert yet, so let the monitor call the people on duty another way. While no page waits it stays false, also when the job or mail has stopped.
 
+### Answer while mail is stuck
+
+Somebody who hears of an alert another way can still press **Acknowledge** in Oncall. That stops every page that waits for it, so nobody is woken later by a mail for an alert that is taken. If nobody presses, the waiting pages go to everyone the escalation has passed as soon as the mail service answers again.
+
+Pressing needs a sign-in that does not come by mail. A sign-in link from **Email a sign-in link** or from a page mail is stuck too. Two ways work:
+
+* A device that signed in from a page mail within the last 12 hours, or with a password.
+* A workspace password. An administrator sets it in **Settings → Team**, under **Member actions → Reset password**. The person opens `/signin/local` on the installation and types their name as Oncall shows it, and the password. From then on their page mails carry the ordinary link only and no longer sign them in by themselves, so they need the password at hand for every page.
+
+Try it once by day before you rely on it.
+
 ### Diagnose a missing page
 
 A healthy `GET /health` confirms storage availability. To check delivery, find the incident and linked alert in `GET /api/state`. Inspect `GET /api/on-call/notifications?incident=<id>` and `GET /api/paging/channels` with a workspace session. Compare the run's rule records with its page log for **each** member.
