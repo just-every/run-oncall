@@ -774,7 +774,7 @@ async function agedResolutionReplay(mode,policy){
    assert.deepEqual(retry.result._meta['com.runeditrun/receipt'],stored.receipt?{...stored.receipt,decision:stored.decision}:undefined);
    assert.equal(retry.result._meta['com.runeditrun/review'],stored.review);
    assert.equal(retry.result._meta['com.runeditrun/approval'],undefined);
-   if(approved)assert.deepEqual((await read(approvalPath)).approval,approved,'The signed-in person sees the same executed approval');
+   if(approved)assert.deepEqual((await read(approvalPath)).approval,{...approved,ran_at:new Date(started).toISOString()},'The signed-in person sees the same executed approval and when it ran');
    assert.deepEqual(await read('/api/paging/state'),pagingOnce);
    const after=await snapshot();
    assert.deepEqual(retainedCalls(after),retained,'Replay preserves the terminal row, outcome and expiry');
@@ -1261,7 +1261,7 @@ try{
   assert.equal(refused.result.structuredContent,undefined,'Refused replay cannot disclose its cached result');
   assert.equal(await snapshot(),once,'Refused replay cannot repeat the native mutation');
   const row=(await audit()).rows.find(row=>row.id===refused.decision.id);
-  assert.deepEqual(row.resource,{kind:'service',id:'agent-service'});
+  assert.deepEqual(row.resource,expected==='agents_paused'?null:{kind:'service',id:'agent-service'},'Under Pause no tool code runs, not even to name the target');
   assert.equal(row.code,expected);
   assert.equal(row.sponsor.id,owner.id);
 
