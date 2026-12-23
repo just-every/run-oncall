@@ -1,6 +1,7 @@
 import type {Bindings} from '../auth.server'
 import type {State} from '../family/response-operations/domain'
 import {intakeSourceIdentity} from '../intake/model'
+import {isReceiver} from '../intake/receiver-stage'
 import {ToolRefusal,type ToolContext,type ToolDefinition} from '../modules/agent-door/index'
 import {fenceRecord,recordEffect,type EffectFence} from './effect-authority'
 import {nativeAccess,nativeActor,nativeAudit,nativeCall,persistNative} from './native'
@@ -30,6 +31,7 @@ async function own(env:Bindings,ctx:ToolContext,args:Args,run=false,fence?:Effec
   // People can give an Events API source and an address the same ID. The agent means the one it opened.
   const held=address&&(!events||address.opener?.id===me)?{address,opener:address.opener&&{agent:address.opener.id,name:address.opener.name},where:'Routing'}:events&&{...events,address:null,where:'Integrations'}
   if(!held)throw new ToolRefusal('not_found')
+  if(held.address&&isReceiver(access.state,source))throw refused('Source '+source+' came with a reviewed PagerDuty import. Close it with oncall.integrations.revoke_receiver. An administrator changes its key in Settings → Routing.')
   if(!held.opener)throw refused('A person holds source '+source+'. An administrator rotates or revokes it in Settings → '+held.where+'.')
   if(held.opener.agent!==me)throw refused('Another agent, '+held.opener.name+', opened source '+source+'. That agent or an administrator can change it.')
   if(held.address)guardAddress(access,held.address)

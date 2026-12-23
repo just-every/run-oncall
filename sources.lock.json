@@ -1868,7 +1868,7 @@
       "executable": false
     },
     "src/agent-door/address-read.ts": {
-      "sha256": "f376d82e52375644ac753470c3f96376fcb6dcf9c4f4cd4ecd1f9fd8bad2f37b",
+      "sha256": "0aa87fc126f8a18d613f396e283888eea23d600ce94cf5616607815139b5d4fd",
       "executable": false
     },
     "src/agent-door/address-reveal.ts": {
@@ -2100,7 +2100,7 @@
       "executable": false
     },
     "src/agent-door/source-own-tools.ts": {
-      "sha256": "64d3f868603853a6971037c0ea4442491fd5849735f6cddd6cee3386b4f54b21",
+      "sha256": "a4a73086803223403e218f1a2664267f23ad213d84356d3c20db57f6c96fcdbd",
       "executable": false
     },
     "src/agent-door/team-receipts.ts": {
@@ -7188,11 +7188,11 @@
       "executable": false
     },
     "src/routing/key-opener.ts": {
-      "sha256": "2288a704536084c5b2e47dcb5f64943629e00b235970608c14dbfae9b56cde25",
+      "sha256": "9fe39d0549d22e983ef029508e64d7bf0ce7981443797ad15849a000f3ddc4bf",
       "executable": false
     },
     "src/routing/KeyHistory.tsx": {
-      "sha256": "4a51c49736452e3aa82818503e6061c0f7d559b45cf756665b3733d965bf5b7d",
+      "sha256": "99d1066b8878ffc52325eda01302ccc0056df32b40dedf86188bcc3b346427dd",
       "executable": false
     },
     "src/routing/management.ts": {
@@ -7620,7 +7620,7 @@
       "executable": false
     },
     "tests/agent-direct.mjs": {
-      "sha256": "f18b1fc58350bf50be159e2605b299a5f7d1f33bb83a1c5602e2cc42ce6db67b",
+      "sha256": "315b1582f0730798a1df494e7e78b612b360bac4b02812a9f9fc6106188df465",
       "executable": false
     },
     "tests/agent-door-browser.mjs": {

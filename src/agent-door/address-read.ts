@@ -1,6 +1,6 @@
 import type {Bindings} from '../auth.server'
 import type {IntakeSource} from '../intake/model'
-import {agentOpener,keyCloser,lastReceived} from '../routing/key-opener'
+import {keyCloser,keyOpener,lastReceived} from '../routing/key-opener'
 import type {NativeAccess} from './native'
 
 type Who={kind:'agent';id:string;name:string;you:boolean}|{kind:'person'}
@@ -16,7 +16,7 @@ export async function addressReader(env:Bindings,{state}:NativeAccess,me:string)
     // A greeting or a refused message uses the key and leaves no receipt, so the last request counts too.
     const received=lastReceived(state,source.id),times=[received?Date.parse(received):0,requests.get('intake:'+source.id)??0],last=Math.max(...times)
     return {id:'intake:'+source.id,service:source.service,active:source.active,provider:source.provider,
-      openedBy:who(agentOpener(state,source.id,source.active?digests.get(source.id)??'':undefined)?.agent.agent),
+      openedBy:who(keyOpener(state,source.id,source.active?digests.get(source.id)??'':undefined)?.agent),
       lastUsed:last?new Date(last).toISOString():null,
       ...(source.sns?{subscription:source.sns.status}:{}),...(source.active?{}:{closedBy:who(keyCloser(state,source.id)?.metadata?.agent?.agent)})}
   }

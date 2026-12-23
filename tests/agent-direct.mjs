@@ -103,8 +103,12 @@ export async function agentDirect({tool,origin,responder,agentId,observe,outboun
    targets.push({key,receiver})
  }
  const inventory=(await read('integrations.read',{})).data
+ const agent={kind:'agent',id:agentId,name:'Responder assistant',you:true}
  for(const {receiver:r} of targets)
-   assert.deepEqual(inventory.find(x=>x.id==='intake:'+r.id),{id:'intake:'+r.id,provider:r.provider,service:r.service,active:true})
+   assert.deepEqual(inventory.find(x=>x.id==='intake:'+r.id),{id:'intake:'+r.id,provider:r.provider,service:r.service,active:true,openedBy:agent,lastUsed:null})
+ // A reviewed receiver keeps its own tools: having bound it does not let the address tools change it.
+ for(const name of ['revoke_source','rotate_source'])
+   assert.match(JSON.parse((await write('integrations.'+name,{id:targets[0].receiver.id})).result.content[0].text).reason,/revoke_receiver/)
  const member=initial.levels[0].members[0]
  const rules=()=>read('policies.read_notifications',{member})
  const rule={member,revision:(await rules()).revision,texting:true,contacts:[{id:'mobile',type:'sms',label:'Mobile',address:'',countryCode:null}],
@@ -183,6 +187,7 @@ export async function agentDirect({tool,origin,responder,agentId,observe,outboun
  assert.equal(retired.active,false)
  assert.deepEqual(await grants(),[])
  denied(await write('integrations.revoke_receiver',target))
+ assert.deepEqual((await read('integrations.read',{})).data.find(x=>x.id==='intake:'+target.id).closedBy,agent)
  assert.deepEqual(await outbound(),before)
  console.log('PASS signed MCP only, five Pingdom/Cloudflare/Sentry receiver rules and routed alerts, notifications, assignments, both texting decisions, role/scope denials, audit, repeat, pause, zero outbound')
  return {...command,revision:final.revision}
