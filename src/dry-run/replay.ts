@@ -9,20 +9,27 @@ import {coordinateAlert} from '../triage-alerts';
 import type {OldEvent, Period} from './events';
 
 /** One page the live engine would have handed to its sender, at the minute its schedule runs. */
-export type PlannedPage = {member: string; step: number; channel: 'email' | 'text'; rule: string; urgency: 'high' | 'low'; at: number};
+export type PlannedPage = {member: string; step: number; channel: 'email' | 'text'; rule: string; urgency: 'high' | 'low'; at: number;
+  /** When the engine stops waiting for an answer to this step. */
+  until: number};
 export type Replayed = {
   event: OldEvent; service: string | null;
   /** `opened` started its own alert; `joined` repeated one that was still open. */
   admission: 'opened' | 'joined' | 'refused' | 'no-service';
   /** The case whose alert this event belongs to. */
   alertCase: number | null;
+  /** What Oncall was doing about the alert when this event joined it: still asking, or left alone because somebody
+   * was already on it. `over` means neither: its steps were used up, or the old service had finished with it. */
+  joined: 'asking' | 'answered' | 'over' | null;
+  /** The alert was closed by hand or by a timeout before this event, and no clear from the monitor is on record. */
+  leftOpen: boolean;
   urgency: 'high' | 'low' | null; incident: boolean;
   held: {reason: string; flapping: boolean; first: number | null} | null;
   pages: PlannedPage[];
+  /** What the next minute would have brought, had nobody answered. Oncall pages once a minute, so that is no delay worth judging. */
+  next: PlannedPage[];
   /** When the first page was due, had nobody answered or fixed it sooner. */
   dueAt: number | null; escalatedAt: number | null;
-  /** When the live engine had tried every step and stopped, with nobody having answered. */
-  exhaustedAt: number | null;
   /** What the live engine recorded where a step could reach nobody. */
   reasons: {member: string | null; text: string}[];
 };
@@ -33,7 +40,7 @@ const source: Omit<IntakeSource, 'service'> = {id: 'dry-run', name: 'Dry run', p
 
 /** Today's settings with none of the workspace's own events, alerts, incidents, clients or deliveries.
  * Everything is a copy, so the live decision code can write to it. */
-function rehearsal(workspace: State, saved: Schedule[], from: number, now: number) {
+function rehearsal(workspace: State, saved: Schedule[], from: number, to: number, now: number) {
   const {members, services, policies, teams, scheduleRecords, businessServices} = structuredClone(workspace);
   const answerer: Member = {id: answererId, name: 'Whoever answered', role: 'responder', active: true};
   const state: State = {...empty(), members: [...members, answerer], services, policies, teams, scheduleRecords, businessServices};
@@ -43,12 +50,16 @@ function rehearsal(workspace: State, saved: Schedule[], from: number, now: numbe
     const current = service.responsePolicies?.at(-1);
     if (current) service.responsePolicies = [{...current, at: earlier(current.at)}];
   }
-  const schedules = structuredClone(saved).map(schedule => ({...schedule, validFrom: earlier(schedule.validFrom),
-    ...(schedule.layers ? {layers: schedule.layers.map(layer => ({...layer, start: earlier(layer.start)}))} : {})}));
+  // A layer that began during the period is a dated change of the rota, and keeps its date.
+  const layerStart = (start: string, first: string) => start === first || Date.parse(start) >= to ? earlier(start) : start;
+  const schedules = structuredClone(saved).map(schedule => {
+    const first = schedule.layers?.map(layer => layer.start).sort()[0] ?? '';
+    return {...schedule, validFrom: earlier(schedule.validFrom), ...(schedule.layers ? {layers: schedule.layers.map(layer => ({...layer, start: layerStart(layer.start, first)}))} : {})};
+  });
   return {state, answerer, schedules};
 }
 
-type Moment = {at: number; order: number; index: number; kind: 'trigger' | 'answer' | 'clear'};
+type Moment = {at: number; order: number; index: number; kind: 'trigger' | 'answer' | 'close' | 'clear'};
 function timeline(events: OldEvent[]): Moment[] {
   const moments: Moment[] = [];
   events.forEach((event, index) => {
@@ -56,19 +67,19 @@ function timeline(events: OldEvent[]): Moment[] {
     moments.push({at, order: 1, index, kind: 'trigger'});
     if (event.acknowledged_at) moments.push({at: Date.parse(event.acknowledged_at), order: 2, index, kind: 'answer'});
     // A problem that clears in the instant another opens has cleared first, but never before itself.
-    if (cleared !== null) moments.push({at: cleared, order: cleared === at ? 3 : 0, index, kind: 'clear'});
+    // A person closes an alert after answering it. A timeout of the old service tells Oncall nothing.
+    if (cleared !== null && event.closed_by !== 'timeout') moments.push(event.closed_by === 'person' ? {at: cleared, order: 3, index, kind: 'close'} : {at: cleared, order: cleared === at ? 3 : 0, index, kind: 'clear'});
   });
   return moments.sort((a, b) => a.at - b.at || a.order - b.order || a.index - b.index);
 }
 
 /** Run the old service's events through the live admission, routing, grouping, rota and escalation code.
  * It has no database, sender or clock of its own, so it can reach nobody and change nothing. */
-export function replayHistory(workspace: State, archive: {schedules: Schedule[]; policies: EscalationPolicy[]}, events: OldEvent[], period: Period, serviceOf: (event: OldEvent) => string | null, now: number): Replayed[] {
-  const {state, answerer, schedules} = rehearsal(workspace, archive.schedules, Date.parse(period.from), now);
-  const channels = {email: true, text: true};
+export function replayHistory(workspace: State, archive: {schedules: Schedule[]; policies: EscalationPolicy[]}, events: OldEvent[], period: Period, serviceOf: (event: OldEvent) => string | null, channels: {email: boolean; text: boolean}, now: number): Replayed[] {
+  const {state, answerer, schedules} = rehearsal(workspace, archive.schedules, Date.parse(period.from), Date.parse(period.to), now);
   const alertOf: (Alert | null)[] = events.map(() => null), admissions: Replayed['admission'][] = events.map(() => 'no-service');
-  const refusals = new Map<number, string>(), opener = new Map<string, number>(), openEvents = new Map<string, Set<number>>();
-  const sent = new Map<string, PlannedPage[]>(), eventCase = new Map<string, number>();
+  const refusals = new Map<number, string>(), opener = new Map<string, number>(), joins = new Map<number, Pick<Replayed, 'joined' | 'leftOpen'>>();
+  const sent = new Map<string, PlannedPage[]>(), eventCase = new Map<string, number>(), answered = new Set<string>(), next = new Map<number, PlannedPage[]>();
   let clock = Date.parse(period.from);
 
   const nextDue = () => {
@@ -79,16 +90,21 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
     }
     return due;
   };
+  const planned = ({run, record}: ReturnType<typeof advanceOnCall>[number], at: number): PlannedPage => ({member: record.member!, step: record.step, channel: record.contact!.type === 'sms' ? 'text' : 'email', rule: record.rule!.id, urgency: run.urgency, at,
+    until: Date.parse(record.step === 1 ? run.secondStepAt : run.endsAt)});
+  const nextMinute = (alert: Alert, from: number) => {
+    const at = Math.floor(from / minute) * minute + minute;
+    // Entering a step can move its round-robin turn, so this looks ahead on copies of all it can change.
+    const copy = {...state, audit: [], alerts: [structuredClone(alert)], incidents: structuredClone(state.incidents.filter(row => row.alerts.includes(alert.id))),
+      scheduleRecords: state.scheduleRecords?.map(row => row.kind === 'direct-escalation' ? structuredClone(row) : row)};
+    return advanceOnCall(copy, schedules, at).map(due => planned(due, at));
+  };
   // The live engine advances pages once a minute.
   const advance = (until: number) => {
     for (;;) {
       const due = nextDue(), at = Math.ceil(Math.max(due, clock + 1) / minute) * minute;
       if (due === Infinity || at > until) break;
-      for (const {alert, run, record} of advanceOnCall(state, schedules, at)) {
-        const pages = sent.get(alert.id) ?? [];
-        pages.push({member: record.member!, step: record.step, channel: record.contact!.type === 'sms' ? 'text' : 'email', rule: record.rule!.id, urgency: run.urgency, at});
-        sent.set(alert.id, pages);
-      }
+      for (const due of advanceOnCall(state, schedules, at)) sent.set(due.alert.id, [...(sent.get(due.alert.id) ?? []), planned(due, at)]);
       clock = at;
     }
     clock = Math.max(clock, until === Infinity ? clock : until);
@@ -110,10 +126,13 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
         alertOf[index] = admitted;
         eventCase.set(receipt.event!, index);
         if (!opener.has(admitted.id)) opener.set(admitted.id, index);
-        openEvents.set(admitted.id, (openEvents.get(admitted.id) ?? new Set()).add(index));
         // Admission freezes the settings beside every event. Here they never change, so one copy serves all.
         state.events.at(-1)!.routingSnapshot = {policies: state.policies, members: [], evaluatedAt: iso(at)};
         startOnCall(state, archive.policies, schedules, at, channels);
+        if (opener.get(admitted.id) !== index) {
+          const open = events.filter((row, other) => other < index && alertOf[other] === admitted && !(row.resolved_at && Date.parse(row.resolved_at) <= at));
+          joins.set(index, {joined: admitted.onCall?.state === 'running' ? 'asking' : open.some(row => row.acknowledged_at && Date.parse(row.acknowledged_at) <= at) ? 'answered' : 'over', leftOpen: !open.length});
+        }
       } catch (error) {
         if (!(error instanceof Fault)) throw error;
         // The live door refuses the whole request, so nothing of it stays.
@@ -122,15 +141,18 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
         admissions[index] = 'refused'; alertOf[index] = null; refusals.set(index, error.message);
       }
     } else if (alert && kind === 'answer') {
+      if (!answered.has(alert.id)) {answered.add(alert.id); next.set(index, nextMinute(alert, at));}
       const incident = state.incidents.find(row => row.alerts.includes(alert.id));
       if (incident?.state === 'declared') command(state, answerer, {type: 'transition', incident: incident.id, revision: incident.revision, state: 'acknowledged', summary: 'Answered in the old service'}, iso(at));
       else if (!incident && alert.state === 'active' && (alert.coordination?.state ?? 'open') === 'open')
         coordinateAlert(state, answerer, {id: alert.id, revision: alert.revision ?? 1, action: 'acknowledge', reason: 'Answered in the old service', operationId: 'dry-run:' + index}, iso(at));
       stopOnCall(state, at);
+    } else if (alert && kind === 'close') {
+      // Closing by hand stops the pages and leaves the alert waiting for its monitor, as in the live workspace.
+      if (alert.state === 'active' && alert.coordination?.state !== 'closed' && !state.incidents.some(row => row.alerts.includes(alert.id)))
+        coordinateAlert(state, answerer, {id: alert.id, revision: alert.revision ?? 1, action: 'resolve', reason: 'Closed in the old service', operationId: 'dry-run:close:' + index}, iso(at));
+      stopOnCall(state, at);
     } else if (alert) {
-      const open = openEvents.get(alert.id)!;
-      open.delete(index);
-      if (open.size) continue;
       receiveCompatible(state, {...source, service}, 'pagerduty-v2', signal(event, index, 'recover'), iso(at));
       stopOnCall(state, at);
     }
@@ -139,8 +161,8 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
 
   const incidents = new Set(state.incidents.flatMap(incident => incident.alerts));
   return events.map((event, index): Replayed => {
-    const alert = alertOf[index], none = {alertCase: null, urgency: null, incident: false, held: null, pages: [], dueAt: null, escalatedAt: null, exhaustedAt: null, reasons: []};
-    const base = {event, service: services[index], admission: admissions[index]};
+    const alert = alertOf[index], none = {alertCase: null, urgency: null, incident: false, held: null, pages: [], dueAt: null, escalatedAt: null, reasons: []};
+    const base = {event, service: services[index], admission: admissions[index], ...(joins.get(index) ?? {joined: null, leftOpen: false}), next: next.get(index) ?? []};
     if (!alert) return {...base, ...none, reasons: refusals.has(index) ? [{member: null, text: `Oncall would have refused this event: ${refusals.get(index)}`}] : []};
     const run = alert.onCall, first = state.events.find(row => row.id === alert.events[0])!;
     const correlation = first.decision.correlation, group = correlation?.group ? eventCase.get(correlation.group) ?? null : null;
@@ -149,7 +171,7 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
     return {...base, alertCase: opener.get(alert.id)!, urgency: alert.urgency ?? 'high', incident: incidents.has(alert.id), pages,
       held: alert.suppressed ? {reason: correlation?.held ? correlation.reason : first.decision.reason, flapping: !!correlation?.held, first: group} : null,
       dueAt: notified.length ? Math.min(...notified.map(record => Date.parse(record.dueAt))) : null,
-      escalatedAt: escalation(run, at), exhaustedAt: run?.state === 'completed' ? Date.parse(run.endedAt!) : null, reasons: run ? unreached(run) : [unstarted(state, alert, schedules, first.acceptedAt)]};
+      escalatedAt: escalation(run, at), reasons: run ? unreached(run) : [unstarted(state, alert, schedules, first.acceptedAt)]};
   });
 }
 

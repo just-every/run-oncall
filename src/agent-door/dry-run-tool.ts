@@ -56,15 +56,16 @@ export function dryRunTool(env: Bindings): ToolDefinition {
     // The answer is saved only while the company still allows this call.
     if (fence) fenceRecord(current, ctx, fence)
     else if (ctx.consent && ctx.decidedPolicy?.source === 'business') await guardCoordinationPolicy(env, current, ctx)
-    const events = supplied ? readEvents(supplied, period) : await imported(ctx, period)
+    const { events, unreadable } = supplied ? { events: readEvents(supplied, period), unreadable: 0 } : await imported(ctx, period)
     if (events.length > maximumEvents) fail(`This period holds ${events.length} events. A dry run covers at most ${maximumEvents}; choose a shorter period`)
     const { workspace, archive } = await pagingSnapshot(env.DB)
     if (workspace.revision !== current.state.revision) throw new ToolRefusal('revision_conflict')
     const { email, text } = pagingInputs(env), sending = !!(email || text)
-    const rows = replayHistory(workspace, archive, events, period, serviceMatcher(workspace), ctx.now())
+    // How long Oncall asks can depend on which channels can send. With none set up yet, the plan assumes both.
+    const rows = replayHistory(workspace, archive, events, period, serviceMatcher(workspace), sending ? { email, text } : { email: true, text: true }, ctx.now())
     const sendable = sending ? await deliverable(env, workspace, rows.flatMap(row => row.pages)) : () => ({ ok: true, reason: '' })
     const id = crypto.randomUUID(), url = env.AUTH_ORIGIN + dryRunPath(id)
-    const report = dryRunReport(workspace, rows, { period, ranAt: new Date(ctx.now()).toISOString(), url, source: supplied ? 'supplied' : 'import', sending, sendable })
+    const report = dryRunReport(workspace, rows, { period, ranAt: new Date(ctx.now()).toISOString(), url, source: supplied ? 'supplied' : 'import', unreadable, sending, sendable })
     await save(current, ctx, id, report)
     const { all: _all, source: _source, ...answer } = report
     return { result: answer }
@@ -72,7 +73,7 @@ export function dryRunTool(env: Bindings): ToolDefinition {
   return defineTool({
     name: 'oncall.history.dry_run', title: 'Replay another pager’s history through Oncall',
     description: `See what Oncall would have done with your old pager’s past incidents, before you switch. Give the period, and the old service’s events; leave events out to use the PagerDuty import Oncall already holds (needs imports:read).
-It runs today’s services, rules, rota and escalation over each event with the same code that pages live, and says case by case who would have been paged, by email or text, how soon, when it would have moved on, and what it would have grouped, left silent or missed. It says where the old service did better.
+It runs today’s services, rules, rota and escalation over each event with the same code that pages live, and says case by case who would have been paged, by email or text, how soon, when it would have moved on, and what it would have grouped, left silent or missed. It says where the old service did better, and where the history is too thin to tell. The headline counts every event; at most 12 come back as examples, those the old service did better on first. Ask again for a shorter period to read more of them.
 It sends no page, mail, text or webhook, opens no incident or alert, and changes no report. It saves only its answer, which an administrator reads in full at url. Give repeats of one problem the same key, or each counts as its own problem.`,
     scope: 'analytics:read', readOnly: false, classes: ['standard', 'sensitive'], clauses: ['OC-038', 'OC-054'], untrusted: true,
     inputSchema: input({
@@ -85,7 +86,11 @@ It sends no page, mail, text or webhook, opens no incident or alert, and changes
         key: { type: 'string', minLength: 1, maxLength: 200, description: 'The monitor’s key for this problem. Repeats share it.' },
         severity: { enum: ['critical', 'warning', 'info'], description: 'Left out, high urgency counts as critical and low as warning.' },
         acknowledged_at: { ...time, description: 'When somebody first answered it.' }, acknowledged_by: { type: 'string', minLength: 1, maxLength: 200, description: 'The name of who acknowledged it.' }, resolved_at: { ...time, description: 'When it ended.' },
+        closed_by: { enum: ['monitor', 'person', 'timeout'], description: 'What ended it: the monitor’s own clear, a person by hand, or the old service’s own time limit. Always give it for events that share a key. Oncall keeps an alert open until its monitor clears it, so a repeat after a close by hand may page nobody. Left out, the monitor is assumed.' },
         pages: { type: 'integer', minimum: 0, maximum: 10000, description: 'Messages the old service sent.' }, escalations: { type: 'integer', minimum: 0, maximum: 1000, description: 'Times it moved on to the next person.' },
+        asked: { type: 'array', maxItems: 200, description: 'Every message the old service sent about it up to the answer: when, and to whom. In PagerDuty these are the notify_log_entry rows; where an export has none, use its assign and escalate rows. An empty list means it asked nobody. Leave it out when the history does not say: a late answer is then reported as one nobody can judge.', items: input({ at: time, to: { type: 'string', minLength: 1, maxLength: 200, description: 'The name of the person asked.' } }, ['at']) },
+        asked_again_at: { ...time, description: 'When that answer ran out and the old service asked again, if somebody else then took it up. In PagerDuty this is an unacknowledge_log_entry. An answer in Oncall does not run out.' },
+        incomplete: { const: true, description: 'Set it when the old service’s record of this event has a gap: no log, a log that was cut off, or an answer dated before the event began. Leave that answer out. An unanswered event is then reported as one nobody can judge, not as one nobody answered.' },
       }, ['at', 'service', 'title', 'urgency']) },
     }, ['from', 'to']),
     outputSchema: { type: 'object', required: ['basis', 'period', 'ran_at', 'cases', 'headline', 'measures', 'examples', 'not_compared', 'url'], properties: {

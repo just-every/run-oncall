@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {agentRuntime} from './agent-door-runtime.mjs';
+import {ownerDoor} from './worker.mjs';
 import {autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
 
 const minute=60_000,start=Math.floor(Date.now()/minute)*minute,mail=[];
@@ -40,18 +41,46 @@ try{
 
  // A dry run reaches nobody: it saves its answer for administrators and leaves every record the live pages count.
  const live=async()=>Object.fromEntries(await Promise.all(['workspace_control','oc_alerts','oc_events','oc_incidents','oc_page_deliveries','oc_page_budget','oc_notification_receipts','oc_api_outbox','oc_audit'].map(async table=>[table,(await w.db.prepare(`SELECT * FROM ${table}`).all()).results])));
- const ago=minutes=>new Date(start-minutes*minute).toISOString(),untouched=await live();
+ const ago=minutes=>new Date(start-minutes*minute).toISOString();
+ // The held PagerDuty import, as its API saves it: each log entry names its incident and nothing binds the two.
+ const ref=(id,type,summary)=>({id,type:type+'_reference',summary}),tomThere=ref('PTOM','user','Tom Okafor'),bookings=ref('PBOOK','service','bookings');
+ const page=(kind,rows)=>[{[kind]:rows,offset:0,limit:100,total:rows.length,more:false}],ended=(id,title,from,to)=>({id,type:'incident',summary:title,title,created_at:ago(from),status:'resolved',last_status_change_at:ago(to),incident_key:id,urgency:'high',service:bookings});
+ const entry=(incident,type,at,agent,extra)=>({id:`R${incident}${type}${at}`,type:type+'_log_entry',created_at:ago(at),agent,incident:ref(incident,'incident',incident),...extra});
+ const door=ownerDoor({request:w.nativeRequest},w.cookie),file=await door.preview('pagerduty',JSON.stringify({
+  users:page('users',[{id:'PTOM',type:'user',summary:'Tom Okafor',name:'Tom Okafor',email:toTom,role:'user',teams:[],contact_methods:[],notification_rules:[]}]),
+  services:page('services',[{id:'PBOOK',type:'service',summary:'bookings',name:'bookings',status:'active',teams:[]}]),
+  incidents:page('incidents',[ended('QROUND','Second round',500,480),ended('QCUT','Log cut off',400,350)]),
+  log_entries:page('log_entries',[entry('QROUND','trigger',500,bookings),entry('QROUND','notify',500,bookings,{user:tomThere}),entry('QROUND','notify',489,bookings,{user:tomThere}),
+   entry('QROUND','acknowledge',488,tomThere),entry('QROUND','resolve',480,bookings),entry('QCUT','trigger',400,bookings),entry('QCUT','notify',400,bookings,{user:tomThere})])}));
+ assert.equal(file.status,200,JSON.stringify(file.value));assert.equal((await door.apply('pagerduty',file.value)).status,200);
+ const untouched=await live();
  const wrong=await w.tool('oncall.history.dry_run',{from:'last week',to:ago(0),events:[{at:ago(500),service:'bookings',urgency:'loud'}]});
  assert.deepEqual(error(wrong).problems.map(row=>row.field).sort(),['events[0].title','events[0].urgency','from','idempotency_key'],'Everything wrong with a call comes back at once');
+ const fromImport=done(await call('history.dry_run',{from:ago(600),to:ago(0)}));
+ assert.deepEqual(fromImport.examples.map(row=>[row.title,row.better]),[['Second round','old'],['Log cut off',null]]);
+ assert.match(fromImport.examples[0].old,/^Tom Okafor acknowledged it after 12 min\./);
  const replay=done(await call('history.dry_run',{from:ago(600),to:ago(0),events:[
   {at:ago(500),service:'bookings',title:'Bookings failing',urgency:'high',acknowledged_at:ago(488),acknowledged_by:'Tom Okafor'},
+  {at:ago(400),service:'bookings',title:'Asked again',urgency:'high',acknowledged_at:ago(388),acknowledged_by:'Tom Okafor',asked:[{at:ago(400),to:'Tom Okafor'},{at:ago(390),to:'Tom Okafor'}]},
+  {at:ago(300),service:'bookings',title:'Answered late',urgency:'high',acknowledged_at:ago(240),acknowledged_by:'Tom Okafor',pages:9,escalations:3,asked:[{at:ago(300),to:'Tom Okafor'},{at:ago(296),to:'Tom Okafor'}]},
+  {at:ago(200),service:'bookings',title:'Answered at once',urgency:'high',acknowledged_at:ago(197),acknowledged_by:'Tom Okafor'},
+  {at:ago(180),service:'bookings',title:'Answered by the second',urgency:'high',acknowledged_at:ago(173),acknowledged_by:'Priya Raman',asked:[{at:ago(180),to:'Tom Okafor'},{at:ago(175),to:'Priya Raman'}]},
+  {at:ago(160),service:'bookings',title:'Closed by hand',key:'till',urgency:'high',acknowledged_at:ago(158),acknowledged_by:'Tom Okafor',resolved_at:ago(150),closed_by:'person'},
+  {at:ago(140),service:'bookings',title:'Back again',key:'till',urgency:'high',acknowledged_at:ago(138),acknowledged_by:'Tom Okafor',asked:[{at:ago(140),to:'Tom Okafor'}]},
+  {at:ago(130),service:'bookings',title:'Answer ran out',urgency:'high',acknowledged_at:ago(128),acknowledged_by:'Tom Okafor',asked_again_at:ago(118),asked:[{at:ago(130),to:'Tom Okafor'}]},
+  {at:ago(115),service:'bookings',title:'Asked sooner',urgency:'high',acknowledged_at:ago(102),acknowledged_by:'Priya Raman',asked:[{at:ago(115),to:'Tom Okafor'},{at:ago(103),to:'Priya Raman'}]},
   {at:ago(100),service:'kiosk',title:'Kiosk offline',urgency:'high',acknowledged_at:ago(90)}]}));
- assert.deepEqual(replay.examples.map(row=>[row.title,row.better]),[['Kiosk offline','old'],['Bookings failing','same']]);
- assert.match(replay.examples[1].new,/^Pages Tom Okafor by email after 1 min, then Priya Raman by email after \d min\.$/);
+ // Oncall stops after eight minutes. Who had asked again since decides a later answer; a history without the times cannot.
+ const told=Object.fromEntries(replay.examples.map(row=>[row.title,row]));
+ assert.deepEqual(Object.values(told).map(row=>[row.title,row.better]).sort(),[['Answer ran out','old'],['Answered at once','same'],['Answered by the second','same'],['Answered late','same'],['Asked again','old'],['Asked sooner','new'],['Back again','old'],['Bookings failing',null],['Closed by hand','same'],['Kiosk offline','old']]);
+ assert.match(replay.headline,/The old service did better on 4, Oncall on 1, and for 1 nobody can tell\.$/);
+ assert.match(told['Back again'].new,/closed by hand .* so nobody would have been told of this one\.$/);
+ assert.match(told['Bookings failing'].new,/^Pages Tom Okafor by email after 1 min, then Priya Raman by email after \d min\.$/);
+ assert.match(told['Bookings failing'].note,/does not say when the old service sent its messages/);
  await tick(1);await tick(10);
  assert.deepEqual(sent(),[],'A dry run sends nothing, then or later');assert.deepEqual(await live(),untouched,'A dry run leaves every live record as it was');
  const saved='/api/move-in/dry-runs/'+replay.url.split('/').at(-1);
- assert.equal((await api(saved)).all.length,2);
+ assert.equal((await api(saved)).all.length,10);
  const reader=await w.memberSession('Noor Haddad','responder');
  for(const [cookie,status] of [['',401],[reader.cookie,403]]){const answer=await w.request(w.origin+saved,{headers:{Cookie:cookie}});assert.equal(answer.status,status);await answer.body?.cancel()}
 

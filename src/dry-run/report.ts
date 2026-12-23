@@ -33,17 +33,77 @@ const median = (values: number[]) => {
 function oldText(event: OldEvent) {
   const at = Date.parse(event.at), after = (time: string) => duration(Date.parse(time) - at);
   return [
-    event.acknowledged_at ? `${event.acknowledged_by ?? 'Somebody'} acknowledged it after ${after(event.acknowledged_at)}.` : 'No acknowledgement was recorded.',
-    event.resolved_at ? `It was over after ${after(event.resolved_at)}.` : 'No end was recorded.',
+    event.acknowledged_at ? `${event.acknowledged_by ?? 'Somebody'} acknowledged it after ${after(event.acknowledged_at)}.` : event.incomplete ? 'Its record is incomplete, and names no usable acknowledgement.' : 'No acknowledgement was recorded.',
+    event.resolved_at ? `${event.closed_by === 'timeout' ? 'It gave up' : 'It was over'} after ${after(event.resolved_at)}.` : 'No end was recorded.',
     event.pages === undefined ? '' : `${plural(event.pages, 'message')} sent${event.escalations ? `, passed on ${plural(event.escalations, 'time')}` : ''}.`,
+    event.asked?.length ? `It last asked after ${after(event.asked.at(-1)!.at)}.` : '',
   ].filter(Boolean).join(' ');
+}
+
+/** An answer this soon after a message is taken as the answer to it. Half an hour is the longest an
+ * on-call person is commonly given before the next is asked. Later than that, no message explains it. */
+const answersWithin = 30 * minute;
+/** Asking the same person this much later is worth telling an owner. Less is lost in how often each service looks. */
+const noticeable = 5 * minute;
+const plain = (name: string) => name.trim().toLowerCase();
+
+/** Somebody answered when nobody was waiting on a page Oncall had sent. Which service did better then depends
+ * on whether the old one had asked again since, which only the times of its messages can show. */
+function afterSilence(event: OldEvent, pages: PlannedPage[], nameOf: (id: string) => string): {better: Better; note: string} | null {
+  const at = Date.parse(event.at), answer = Date.parse(event.acknowledged_at!), until = Math.max(...pages.filter(page => page.at <= answer).map(page => page.until));
+  if (answer <= until) return null;
+  const silent = `Oncall would have stopped asking after ${duration(until - at)}, before this was answered.`;
+  if (!event.asked) return {better: null, note: `${silent} The history does not say when the old service sent its messages, so nobody can tell whether it was still asking.`};
+  const last = event.asked.length ? Date.parse(event.asked.at(-1)!.at) : null;
+  if (last === null || last <= until) return {better: 'same', note: `${silent} The old service had not asked again either.`};
+  if (answer - last > answersWithin) return {better: 'same', note: `${silent} The old service went on until ${duration(last - at)}, but the answer came long after that too.`};
+  // Somebody who answered the first time they were asked would not have needed asking again, had Oncall asked them sooner.
+  const by = event.acknowledged_by, theirs = by ? event.asked.filter(row => row.to && plain(row.to) === plain(by)).map(row => Date.parse(row.at)) : [], now = by ? pages.find(page => plain(nameOf(page.member)) === plain(by)) : undefined;
+  if (now && theirs.length && theirs.at(-1)! - theirs[0] <= noticeable && theirs[0] - now.at >= noticeable) return {better: 'new', note: `${silent} But it would have asked ${by} ${duration(theirs[0] - now.at)} sooner, and the old service got its answer when it first asked them.`};
+  return {better: 'old', note: `${silent} The old service asked again after ${duration(last - at)} and got the answer.`};
+}
+
+/** Nobody answered, so whoever asked for longer got nothing for it. */
+function unanswered(event: OldEvent, pages: PlannedPage[]): {better: Better; note?: string} {
+  if (event.incomplete) return {better: null, note: 'The old service’s record of this event is incomplete, so nobody can tell whether, when or by whom it was answered.'};
+  if (!event.asked && event.pages === undefined) return {better: null, note: 'The history records neither an answer nor a message, so it does not say what the old service did.'};
+  const at = Date.parse(event.at), last = event.asked?.length ? Date.parse(event.asked.at(-1)!.at) : null;
+  return {better: 'same', ...(last !== null && pages.length && last > pages.at(-1)!.until ?{note: `Nobody answered. The old service went on asking until ${duration(last - at)}, Oncall until ${duration(pages.at(-1)!.at - at)}.`} : {})};
+}
+
+type Who = {better: Better; reached: boolean; note?: string};
+/** Whether the person who answered would have heard of it from Oncall by then. `reached` are the names it had asked. */
+function whoAnswered(event: OldEvent, pages: {name: string; at: number}[], member: (name: string) => boolean): Who {
+  const reached = pages.map(page => page.name), by = event.acknowledged_by, has = (names: string[], name: string) => names.some(row => plain(row) === plain(name));
+  const asked = event.asked?.flatMap(row => row.to ? [row.to] : []) ?? [], named = !!event.asked && asked.length === event.asked.length, others = listed([...new Set(reached)]);
+  if (!by) return named && asked.length && asked.every(name => has(reached, name)) ? {better: 'same', reached: false}
+    : {better: null, reached: false, note: `The history does not name who answered, so nobody can tell whether Oncall had asked them.`};
+  if (has(reached, by)) {
+    // Both had asked them. It matters who did so first only when a person would notice, and when the answer followed.
+    const old = event.asked?.find(row => row.to && plain(row.to) === plain(by)), now = pages.find(page => plain(page.name) === plain(by))!.at, before = old ? now - Date.parse(old.at) : 0;
+    if (Math.abs(before) < noticeable || Date.parse(event.acknowledged_at!) - Math.max(now, now - before) > answersWithin) return {better: 'same', reached: true};
+    return {better: before > 0 ? 'old' : 'new', reached: true, note: `${before > 0 ? 'The old service had asked' : 'Oncall would have asked'} ${by} ${duration(Math.abs(before))} sooner.`};
+  }
+  if (named && !has(asked, by)) return {better: 'same', reached: false, note: `${by} answered without having been asked by either service.`};
+  if (!member(by)) return {better: 'same', reached: false, note: `${by} is not in Oncall today. By then Oncall had asked ${others}, who is on call now.`};
+  if (!has(asked, by)) return {better: null, reached: false, note: `Oncall had asked ${others} by then, and not ${by}. The history does not say whom the old service had asked.`};
+  // Whoever left the old service unanswered is taken to do the same here. Nobody can say that of somebody it never asked.
+  return reached.every(name => has(asked, name))
+    ? {better: 'old', reached: false, note: `The old service had asked ${by}, who answered. By then Oncall had only asked ${others}, who had not answered the old service.`}
+    : {better: null, reached: false, note: `Oncall had asked ${others} by then, and not ${by}, who answered. Nobody can tell whether ${others} would have answered.`};
+}
+
+/** Oncall would have told nobody at all. Only an old service known to have asked nobody either did no better. */
+function neverTold(event: OldEvent): Better {
+  if (event.acknowledged_at) return event.asked?.length === 0 ? 'same' : 'old';
+  return event.urgency === 'high' ? event.asked?.length === 0 ? 'same' : 'old' : unanswered(event, []).better;
 }
 
 type Judged = {row: Replayed; outcome: Outcome; pages: PlannedPage[]; first: PlannedPage | null; text: string; note?: string; better: Better; samePerson: boolean};
 
 /** `sending` is false while the installation has no sender at all. The plan is judged then, and the answer says so. */
-export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt, url, source, sending, sendable}:
-  {period: Period; ranAt: string; url: string; source: DryRunReport['source']; sending: boolean; sendable: Sendable}): DryRunReport {
+export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt, url, source, unreadable, sending, sendable}:
+  {period: Period; ranAt: string; url: string; source: DryRunReport['source']; unreadable: number; sending: boolean; sendable: Sendable}): DryRunReport {
   const nameOf = (id: string | null) => workspace.members.find(row => row.id === id)?.name ?? 'Nobody';
   const same = (left: string | undefined, right: string) => !!left && left.trim().toLowerCase() === right.trim().toLowerCase();
   const reasonText = ({member, text}: {member: string | null; text: string}) => (member ? `${nameOf(member)}: ${text}` : text).replace(/[.\s]+$/, '');
@@ -51,54 +111,70 @@ export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt,
 
   const judged: Judged[] = [];
   const judge = (row: Replayed, index: number): Judged => {
-    const {event} = row, at = Date.parse(event.at), answered = !!event.acknowledged_at, high = event.urgency === 'high';
-    const pages = row.pages.filter(page => sendable(page).ok), first = pages[0] ?? null;
+    const {event} = row, at = Date.parse(event.at), answered = !!event.acknowledged_at;
+    const pages = row.pages.filter(page => sendable(page).ok), first = pages[0] ?? null, next = row.next.filter(page => sendable(page).ok);
+    const who = answered ? whoAnswered(event, [...pages.filter(page => page.at <= Date.parse(event.acknowledged_at!)), ...next].map(page => ({name: nameOf(page.member), at: page.at})),
+      name => workspace.members.some(person => person.active && same(name, person.name))) : null;
     const told = {row, pages, first, samePerson: false};
     if (row.admission === 'no-service') return {...told, outcome: 'no-service', better: 'old', text: 'Oncall has no service for this event, so it would not have arrived.', note: `Add a service for “${event.service_name ?? event.service}” before switching.`};
     if (row.held) {
       const earlier = row.held.first !== null && row.held.first !== index ? rows[row.held.first] : null, known = !!earlier?.pages.some(page => sendable(page).ok);
-      return {...told, outcome: 'held', better: row.held.flapping && known ? answered ? null : 'new' : answered ? 'old' : null,
+      return {...told, outcome: 'held', better: row.held.flapping ? known ? answered ? null : 'new' : neverTold(event) : answered ? neverTold(event) : unanswered(event, []).better,
         text: row.held.flapping ? `Left silent as a flapping repeat${earlier ? ` of ${caseLink(row.held.first!)}` : ''}.` : 'Left silent by a rule on this service.',
         note: row.held.flapping ? answered ? known ? 'Somebody did answer this repeat in the old service.' : 'Nobody had been paged about it, and somebody did answer it in the old service.' : undefined : `The rule says: ${row.held.reason}`};
     }
-    if (!first && row.admission === 'joined' && judged[row.alertCase!].outcome === 'late')
-      return {...told, outcome: 'joined', better: null, text: `Joined ${caseLink(row.alertCase!)}, which was still open, so it would have started no pages of its own.`};
+    if (row.admission === 'joined') {
+      const joined = `Joined ${caseLink(row.alertCase!)}, `;
+      if (row.joined === 'answered') return {...told, outcome: 'joined', better: first ? 'new' : null, text: `${joined}which somebody had already answered, so it would have started no pages of its own.`};
+      if (row.joined === 'asking' && pages.some(page => page.until > at)) {
+        const late = answered ? afterSilence(event, pages, nameOf) : null;
+        return {...told, outcome: 'joined', better: late ? late.better : 'new', text: `${joined}for which Oncall was still asking, so it would have started no pages of its own.`, ...(late ? {note: late.note} : {})};
+      }
+      return {...told, outcome: 'nobody', better: neverTold(event),
+        text: `${joined}${row.leftOpen ? 'which had been closed by hand or by a timeout and which the monitor had never cleared' : first ? 'which was still open with every step used up' : 'which was still open and had reached nobody'}, so nobody would have been told of this one.`,
+        ...(row.leftOpen ? {note: 'Had the monitor sent its clear after that, this would have paged as a new problem. The history does not show such a clear.'} : {})};
+    }
     if (!first) {
       const due = row.dueAt, over = [event.acknowledged_at, event.resolved_at].filter(value => value !== undefined).map(value => Date.parse(value!)).sort((a, b) => a - b)[0];
       const refused = row.pages.map(page => ({member: page.member, text: sendable(page).reason}));
       if (!refused.length && due !== null && over !== undefined && due >= over - minute) {
-        return {...told, outcome: 'late', better: answered ? 'old' : null, text: `No page before it was ${answered ? 'answered' : 'over'}: ${due - at < minute ? 'Oncall sends pages once a minute' : `the first was due after ${duration(due - at)}`}.`,
-          note: answered ? 'The old service got an answer sooner than Oncall would have asked.' : undefined};
+        // Less than a minute behind is no difference worth judging. What is left is whom it was about to ask.
+        const close = who && next.length ? who : null, {better, note} = close ?? (answered ? {better: neverTold(event), note: 'The old service got an answer sooner than Oncall would have asked.'} : unanswered(event, []));
+        return {...told, outcome: 'late', samePerson: !!close?.reached, better, text: `No page before it was ${answered ? 'answered' : 'over'}: ${due - at < minute ? 'Oncall sends pages once a minute' : `the first was due after ${duration(due - at)}`}.`, ...(note ? {note} : {})};
       }
       const why = [...new Set([...refused, ...row.reasons].map(reasonText))];
-      return {...told, outcome: 'nobody', better: answered || high ? 'old' : null, text: `Nobody would have been paged. ${why.length ? why.join('. ') : 'No rule was due'}.`};
+      return {...told, outcome: 'nobody', better: neverTold(event), text: `Nobody would have been paged. ${why.length ? why.join('. ') : 'No rule was due'}.`};
     }
-    if (row.admission === 'joined') return {...told, outcome: 'joined', better: 'new', text: `Joined ${caseLink(row.alertCase!)}, which was still open, so it would have started no pages of its own.`};
     const steps = [...new Set(pages.map(page => page.step))].map(step => pages.filter(page => page.step === step));
     const sentence = (step: PlannedPage[], lead: string) => {
       const people = [...new Set(step.map(page => page.member))].map(member => `${nameOf(member)} by ${listed([...new Set(step.filter(page => page.member === member).map(page => page.channel))])}`);
       return `${lead} ${listed(people)} after ${duration(step[0].at - at)}`;
     };
-    const failed = row.pages.filter(page => page.step < first.step && !sendable(page).ok).map(page => reasonText({member: page.member, text: sendable(page).reason}));
+    const failed = row.pages.filter(page => !sendable(page).ok && !pages.some(sent => sent.step === page.step && sent.member === page.member)).map(page => reasonText({member: page.member, text: sendable(page).reason}));
     const skipped = row.reasons.map(reasonText), problems = [...new Set([...failed, ...skipped])];
-    const samePerson = steps[0].some(page => same(event.acknowledged_by, nameOf(page.member)));
-    // Somebody answered only after Oncall had run out of steps, and the old service had asked more often.
-    const stopped = answered && row.exhaustedAt !== null && Date.parse(event.acknowledged_at!) > row.exhaustedAt;
-    const askedLonger = stopped && ((event.pages ?? 0) > pages.length || (event.escalations ?? 0) > steps.length - 1);
+    const late = answered ? afterSilence(event, pages, nameOf) : unanswered(event, pages);
+    // An answer long after both had stopped was prompted by neither. Any other depends on who had been asked.
+    const decided = late && (late.better !== 'same' || !answered || !event.asked?.length || Date.parse(event.acknowledged_at!) - Date.parse(event.asked.at(-1)!.at) > answersWithin) ? late : who!;
     const notes = [
-      ...(askedLonger ? [`Oncall would have stopped asking after ${duration(row.exhaustedAt! - at)}, before this was answered. The old service asked more often.`] : []),
-      ...(problems.length ? [`Not every step would work. ${problems.join('. ')}.`] : answered && event.acknowledged_by && !samePerson ? [`Today’s rota starts with somebody other than ${event.acknowledged_by}.`] : []),
+      ...(late?.note ? [late.note] : []), ...(decided !== late && decided.note ? [decided.note] : []),
+      ...(problems.length ? [`Not every step would work. ${problems.join('. ')}.`] : []),
     ];
-    return {...told, outcome: 'paged', samePerson, better: askedLonger ? 'old' : samePerson ? 'same' : null,
+    return {...told, outcome: 'paged', samePerson: !!who?.reached, better: decided.better,
       text: `${sentence(steps[0], 'Pages')}${steps.length > 1 ? `, then ${steps.slice(1, 3).map(step => sentence(step, '').trim()).join(', then ')}${steps.length > 3 ? ` and ${steps.length - 3} more steps` : ''}` : ''}.${row.incident ? ' Opens an incident.' : ''}`,
       ...(notes.length ? {note: notes.join(' ')} : {})};
   };
   // A repeat is judged by the case it joined, which always comes before it.
-  rows.forEach((row, index) => judged.push(judge(row, index)));
+  rows.forEach((row, index) => {
+    const verdict = judge(row, index), again = row.event.asked_again_at;
+    if (!again || verdict.better === 'old') {judged.push(verdict); return;}
+    // Oncall never asks again after an answer, so whatever the first answer was worth, the second would not have come.
+    const note = `The first answer ran out after ${duration(Date.parse(again) - Date.parse(row.event.at))}. The old service asked again and somebody else took it up. Oncall asks nobody again once somebody has answered.`;
+    judged.push({...verdict, better: verdict.better === null ? null : 'old', note: [verdict.note, note].filter(Boolean).join(' ')});
+  });
   const all = judged.map(({row: {event, service}, outcome, text, note, better}, index): DryRunCase => ({n: index + 1, at: event.at, title: event.title,
     service: workspace.services.find(row => row.id === service)?.name ?? event.service_name ?? event.service, urgency: event.urgency, outcome, old: oldText(event), new: text, better, ...(note ? {note} : {}), url: `${url}#case-${index + 1}`}));
   return {basis: 'replay', period, ran_at: ranAt, cases: rows.length, headline: headline(judged, sending), measures: rows.length ? measures(judged) : [],
-    examples: examples(judged, all), not_compared: limits(rows, sending), url, source, all};
+    examples: examples(judged, all), not_compared: limits(rows, sending, unreadable), url, source, all};
 }
 
 const count = (rows: Judged[], ...outcomes: Outcome[]) => rows.filter(row => outcomes.includes(row.outcome)).length;
@@ -106,9 +182,12 @@ const missed = (rows: Judged[]) => rows.filter(row => row.better === 'old');
 
 function headline(rows: Judged[], sending: boolean) {
   if (!rows.length) return 'There is nothing to compare: the old service recorded no events in this period.';
-  const quiet = count(rows, 'joined', 'held'), late = count(rows, 'late'), paged = count(rows, 'paged'), nobody = count(rows, 'nobody', 'no-service'), worse = missed(rows).length;
+  const quiet = count(rows, 'joined', 'held'), late = count(rows, 'late'), paged = count(rows, 'paged'), nobody = count(rows, 'nobody', 'no-service');
+  const verdicts = {old: missed(rows).length, new: rows.filter(row => row.better === 'new').length, unknown: rows.filter(row => row.better === null).length};
+  // The examples cannot show every event, so the headline must count what they leave out.
+  const judged = [`The old service did better on ${verdicts.old || 'none'}`, `Oncall on ${verdicts.new || 'none'}`, ...(verdicts.unknown ? [`and for ${verdicts.unknown} nobody can tell`] : [])];
   const parts = [...(paged ? [`paged somebody for ${paged}`] : []), ...(quiet ? [`kept ${quiet} quiet as repeats or by rule`] : []), ...(late ? [`been too late to page for ${late}`] : []), ...(nobody ? [`reached nobody for ${nobody}`] : [])];
-  return `${sending ? '' : 'Oncall has no sender set up yet, so this is its plan: '}${sending ? 'Of' : 'of'} ${plural(rows.length, 'event')}, Oncall would have ${listed(parts)}${worse ? `; the old service did better on ${worse}` : ''}.`;
+  return `${sending ? '' : 'Oncall has no sender set up yet, so this is its plan: '}${sending ? 'Of' : 'of'} ${plural(rows.length, 'event')}, Oncall would have ${listed(parts)}. ${verdicts.unknown ? judged.join(', ') : listed(judged)}.`;
 }
 
 function measures(rows: Judged[]): DryRunAnswer['measures'] {
@@ -124,39 +203,41 @@ function measures(rows: Judged[]): DryRunAnswer['measures'] {
   const pages = known('pages'), steps = known('escalations');
   const time = (value: number | null) => value === null ? null : duration(value);
   const newPages = pages.rows.filter(row => row.outcome === 'paged').reduce((total, row) => total + row.pages.length, 0), sentBefore = pages.rows.reduce((total, row) => total + (row.row.event.pages ?? 0), 0);
-  const nothingLost = !missed(rows).length;
+  // Fewer messages are a gain only when every event is known to have gone at least as well.
+  const nothingLost = rows.every(row => row.better === 'new' || row.better === 'same'), worse = missed(rows).length, gained = rows.filter(row => row.better === 'new').length;
   return [
+    {label: 'Events it did better on than the other', old: String(worse), new: String(gained), better: worse > gained ? 'old' : gained > worse ? 'new' : 'same'},
     {label: 'Events somebody answered that Oncall would not have paged for in time', old: '0', new: String(lost), better: lost ? 'old' : 'same'},
     {label: 'Separate problems', old: String(rows.length), new: String(separate), better: nothingLost && !unmatched ? separate < rows.length ? 'new' : 'same' : null},
-    {label: 'Kept quiet as repeats or by rule', old: null, new: String(count(rows, 'joined', 'held')), better: null},
     {label: 'Median time to the first page', old: null, new: time(median(paged.map(row => since(row, row.first!.at)))), better: null},
     {label: 'Median time to an answer', old: time(median(answers.map(row => since(row, Date.parse(row.row.event.acknowledged_at!))))), new: null, better: null},
     {label: 'Events passed to the next step' + steps.of, old: steps.some ? String(steps.rows.filter(row => row.row.event.escalations).length) : null, new: String(steps.rows.filter(row => row.outcome === 'paged' && row.row.escalatedAt !== null).length), better: null},
     {label: 'Messages sent' + pages.of, old: pages.some ? String(sentBefore) : null, new: String(newPages), better: pages.some && nothingLost ? newPages < sentBefore ? 'new' : newPages === sentBefore ? 'same' : 'old' : null},
-    {label: 'Answered by a person Oncall would have paged first', old: null, new: `${named.filter(row => row.samePerson).length} of ${named.length}`, better: null},
+    {label: 'Answered by a person Oncall had asked by then', old: null, new: `${named.filter(row => row.samePerson).length} of ${named.length}`, better: null},
   ];
 }
 
-/** The worst first: what the old service handled and Oncall would have missed. Two gains and two ordinary cases keep the picture whole. */
+/** The worst first: what the old service handled and Oncall would have missed. None of those gives way to a gain or an ordinary case. */
 function examples(rows: Judged[], all: DryRunCase[]): Example[] {
   const weight = ({row: {event}}: Judged) => (event.acknowledged_at ? 0 : 1) + (event.urgency === 'high' ? 0 : 2);
   const order = rows.map((row, index) => ({row, index})).sort((a, b) => weight(a.row) - weight(b.row) || a.index - b.index);
   const of = (better: Better) => order.filter(item => item.row.better === better);
-  const old = of('old'), rest = [...of('new').slice(0, 2), ...of('same').slice(0, 1), ...of(null).slice(0, 1)];
-  const chosen = [...old.slice(0, 12 - rest.length), ...rest];
-  const more = [...of('new'), ...of(null), ...of('same')].filter(item => !chosen.includes(item)).slice(0, 12 - chosen.length);
+  const chosen = [...of('old'), ...of('new').slice(0, 2), ...of(null).slice(0, 2), ...of('same').slice(0, 1)].slice(0, 12);
+  const more = [...of(null), ...of('new'), ...of('same')].filter(item => !chosen.includes(item)).slice(0, 12 - chosen.length);
   return [...chosen, ...more].map(({index}) => {const {at, title, old, new: now, better, note, url} = all[index]; return {at, title, old, new: now, better, ...(note ? {note} : {}), url};});
 }
 
-function limits(rows: Replayed[], sending: boolean) {
-  if (!rows.length) return ['No events were given or imported for this period, so nothing about either service was compared.'];
+function limits(rows: Replayed[], sending: boolean, unreadable: number) {
+  const left = unreadable ? [`${plural(unreadable, 'imported incident')} could not be replayed, because the file does not say when ${unreadable === 1 ? 'it' : 'each'} began or which service it was about. What Oncall would have done with ${unreadable === 1 ? 'it' : 'them'} is not known.`] : [];
+  if (!rows.length) return [...left, 'No events were given or imported for this period, so nothing about either service was compared.'];
   const events = rows.map(row => row.event), loose = events.filter(event => event.key === undefined).length, plain = events.filter(event => event.severity === undefined).length;
   return [
     sending ? 'Delivery is not proved: each person’s saved rules and consent were checked, but no mail or text provider was asked.' : 'Oncall has no mail or text sender set up, so who could really receive a page was not checked.',
-    'People are assumed to answer and fix things exactly when they did in the old service, so this cannot show whether they would have been faster or slower.',
+    'People are assumed to answer and fix things exactly when they did in the old service, even where Oncall would send mail and the old service rang their phone. So this cannot show whether they would have been faster or slower, or slept through it.',
     'Today’s rota, rules and escalation were used for the whole period, so it does not show who was really on call on those days.',
     'Quiet times set on single alerts, sending limits, retries and outages of either service are left out.',
-    ...(plain ? [`${plural(plain, 'event')} came without a severity; high urgency was replayed as critical and low urgency as a warning.`] : []),
-    ...(loose ? [`${plural(loose, 'event')} came without a key that marks repeats, so Oncall treated ${loose === 1 ? 'it' : 'each'} as its own problem.`] : []),
+    ...left,
+    ...(plain || loose ? [[...(plain ? [`${plural(plain, 'event')} came without a severity; high urgency was replayed as critical and low urgency as a warning.`] : []),
+      ...(loose ? [`${plural(loose, 'event')} came without a key that marks repeats, so Oncall treated ${loose === 1 ? 'it' : 'each'} as its own problem.`] : [])].join(' ')] : []),
   ];
 }
