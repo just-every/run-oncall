@@ -1,0 +1,11 @@
+{
+"about": "The same events as the old service’s export, in plain form. All times are UTC. `reached` is whom the old service tried and how; it does not say they noticed.",
+"company": "Fernhollow Forms",
+"from": "2026-10-12T00:00:00Z",
+"to": "2026-11-12T00:00:00Z",
+"rotaZone": "Europe/London",
+"events": [
+{"id":"P3CQVTN","number":7,"service":"Web app","title":"Template gallery empty","severity":"error","urgencyAtStart":"high","startedAt":"2026-10-13T10:05:30Z","signals":[{"at":"2026-10-13T10:05:30Z","action":"trigger","key":"n1"},{"at":"2026-10-13T10:29:00Z","action":"resolve","key":"n1"}],"reached":[{"at":"2026-10-13T10:05:30Z","who":"Ravi Sandhu","by":"push"},{"at":"2026-10-13T10:07:30Z","who":"Ravi Sandhu","by":"phone"}],"answers":[{"at":"2026-10-13T10:07:50Z","what":"acknowledge","who":"Ravi Sandhu"}],"endedAt":"2026-10-13T10:29:00Z","endedBy":"the monitor"},
+{"id":"P80SO5P","number":8,"service":"Billing jobs","title":"Receipts sent late","severity":"warning","urgencyAtStart":"low","startedAt":"2026-10-14T15:30:10Z","signals":[{"at":"2026-10-14T15:30:10Z","action":"trigger","key":"n2"},{"at":"2026-10-14T15:33:40Z","action":"resolve","key":"n2"}],"reached":[{"at":"2026-10-14T15:30:10Z","who":"Ravi Sandhu","by":"email"}],"answers":[],"endedAt":"2026-10-14T15:33:40Z","endedBy":"the monitor"}
+]
+}

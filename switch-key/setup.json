@@ -1,0 +1,83 @@
+{
+  "about": "Fernhollow Forms, an invented online form builder with six people. Everything here is invented; addresses are at example.com. All times are UTC. `start` is Oncall as set up on 12 October 2026 before the first event. `changes` happened on their dates. After the last change the installation is what a reader finds today.",
+  "company": "Fernhollow Forms",
+  "rotaZone": "Europe/London",
+  "today": "2026-11-12T12:00:00Z",
+  "start": {
+    "at": "2026-10-12T07:00:00Z",
+    "owner": "Ines Duarte",
+    "people": [
+      {"key": "ines", "name": "Ines Duarte", "role": "admin",
+        "contacts": [{"id": "mail", "type": "email", "label": "Work email", "address": "ines@example.com", "countryCode": null}],
+        "rules": [{"id": "high-mail", "contact": "mail", "delayMinutes": 0, "urgency": "high"}, {"id": "low-mail", "contact": "mail", "delayMinutes": 0, "urgency": "low"}]},
+      {"key": "ravi", "name": "Ravi Sandhu", "role": "responder",
+        "contacts": [{"id": "mail", "type": "email", "label": "Work email", "address": "ravi@example.com", "countryCode": null}, {"id": "phone", "type": "phone", "label": "Mobile call", "address": "2025550111", "countryCode": 1}],
+        "rules": [{"id": "high-mail", "contact": "mail", "delayMinutes": 0, "urgency": "high"}, {"id": "high-phone", "contact": "phone", "delayMinutes": 2, "urgency": "high"}, {"id": "low-mail", "contact": "mail", "delayMinutes": 0, "urgency": "low"}]},
+      {"key": "marta", "name": "Marta Kowalska", "role": "responder",
+        "contacts": [{"id": "mail", "type": "email", "label": "Work email", "address": "marta@example.com", "countryCode": null}],
+        "rules": [{"id": "high-mail", "contact": "mail", "delayMinutes": 0, "urgency": "high"}, {"id": "high-mail-again", "contact": "mail", "delayMinutes": 3, "urgency": "high"}, {"id": "low-mail", "contact": "mail", "delayMinutes": 0, "urgency": "low"}]},
+      {"key": "tom", "name": "Tom Ashby", "role": "responder",
+        "contacts": [{"id": "phone", "type": "phone", "label": "Mobile call", "address": "2025550112", "countryCode": 1}, {"id": "mail", "type": "email", "label": "Work email", "address": "tom@example.com", "countryCode": null}],
+        "rules": [{"id": "high-phone", "contact": "phone", "delayMinutes": 0, "urgency": "high"}, {"id": "high-phone-again", "contact": "phone", "delayMinutes": 2, "urgency": "high"}, {"id": "low-mail", "contact": "mail", "delayMinutes": 0, "urgency": "low"}]},
+      {"key": "lena", "name": "Lena Fischer", "role": "responder",
+        "contacts": [{"id": "mail", "type": "email", "label": "Work email", "address": "lena@example.com", "countryCode": null}, {"id": "text", "type": "sms", "label": "Mobile text", "address": "2025550113", "countryCode": 1}],
+        "rules": [{"id": "high-mail", "contact": "mail", "delayMinutes": 0, "urgency": "high"}, {"id": "high-text", "contact": "text", "delayMinutes": 1, "urgency": "high"}, {"id": "low-mail", "contact": "mail", "delayMinutes": 0, "urgency": "low"}]},
+      {"key": "jonas", "name": "Jonas Berg", "role": "responder",
+        "contacts": [{"id": "mail", "type": "email", "label": "Work email", "address": "jonas@example.com", "countryCode": null}],
+        "rules": [{"id": "high-mail", "contact": "mail", "delayMinutes": 0, "urgency": "high"}, {"id": "low-mail", "contact": "mail", "delayMinutes": 0, "urgency": "low"}]}
+    ],
+    "services": [
+      {"id": "public-api", "name": "Public API", "urgency": {"mode": "high"}},
+      {"id": "web-app", "name": "Web app", "urgency": {"mode": "severity"}},
+      {"id": "billing-jobs", "name": "Billing jobs", "urgency": {"mode": "severity"}},
+      {"id": "database", "name": "Database", "urgency": {"mode": "high"}},
+      {"id": "reports", "name": "Reports", "urgency": {"mode": "support-hours", "timezone": "Europe/London", "days": [1, 2, 3, 4, 5], "start": "09:00", "end": "17:30", "inside": "high", "outside": "low"}}
+    ],
+    "schedule": {
+      "id": "main-rota", "name": "Main rota", "service": "public-api", "services": ["public-api", "web-app", "billing-jobs", "database", "reports"],
+      "revision": 0, "timezone": "Europe/London", "validFrom": "2026-10-01T00:00:00Z", "validUntil": null,
+      "primary": {"anchorLocal": "2026-10-12T09:00", "periodDays": 7, "members": ["ravi", "marta", "jonas", "tom"], "ambiguity": "earlier"},
+      "backup": {"anchorLocal": "2026-10-12T09:00", "periodDays": 7, "members": ["marta", "jonas", "tom", "ravi"], "ambiguity": "earlier"},
+      "overrides": []
+    },
+    "escalation": {"secondStep": "backup", "primaryWaitSeconds": 300, "backupWaitSeconds": 600, "retrySeconds": 60, "maxAttempts": 3},
+    "response": {"defaultMode": "incident", "recoveredNotice": "silent"},
+    "channels": {"email": "connected, to anyone on call (a local stand-in answers for the mail provider)", "sms": "not connected", "phone": "Oncall has no phone sender", "push": "Oncall has no push sender"},
+    "noCounterpart": ["Legacy importer"]
+  },
+  "changes": [
+    {"at": "2026-10-15T09:30:00Z", "why": "Lena takes Ravi's Thursday night", "override": {"id": "lena-thursday-night", "role": "primary", "start": "2026-10-15T17:00:00Z", "end": "2026-10-16T08:00:00Z", "member": "lena"}},
+    {"at": "2026-10-19T10:00:00Z", "why": "Marta is on holiday from Wednesday; Tom takes her days", "override": {"id": "tom-for-marta", "role": "primary", "start": "2026-10-21T08:00:00Z", "end": "2026-10-24T08:00:00Z", "member": "tom"}},
+    {"at": "2026-10-23T15:00:00Z", "why": "Jonas is leaving, Lena joins the rota. Tom becomes backup at once, while he is also covering as primary", "rota": {"primary": {"anchorLocal": "2026-10-12T09:00", "members": ["ravi", "marta", "tom", "lena"]}, "backup": {"anchorLocal": "2026-10-12T09:00", "members": ["marta", "tom", "lena", "ravi"]}}},
+    {"at": "2026-10-24T16:00:00Z", "why": "Jonas Berg has left the company", "deactivate": "jonas"},
+    {"at": "2026-11-05T16:00:00Z", "why": "Database upgrade 22:00 to midnight, alerts not wanted", "maintenance": {"service": "database", "start": "2026-11-05T22:00:00Z", "end": "2026-11-06T00:00:00Z"}},
+    {"at": "2026-11-06T10:00:00Z", "why": "Lena is on holiday for the weekend. The old service had an override to Marta; in Oncall only the holiday was entered and nobody put in her place", "holiday": {"id": "lena-weekend", "member": "lena", "start": "2026-11-06T17:00:00Z", "end": "2026-11-09T09:00:00Z"}},
+    {"at": "2026-11-09T08:30:00Z", "why": "Noor Haddad joins and starts on call the same morning; the rota is written anew", "person": {"key": "noor", "name": "Noor Haddad", "role": "responder",
+      "contacts": [{"id": "phone", "type": "phone", "label": "Mobile call", "address": "2025550114", "countryCode": 1}, {"id": "mail", "type": "email", "label": "Work email", "address": "noor@example.com", "countryCode": null}],
+      "rules": [{"id": "high-phone", "contact": "phone", "delayMinutes": 0, "urgency": "high"}, {"id": "high-mail-late", "contact": "mail", "delayMinutes": 7, "urgency": "high"}, {"id": "low-mail", "contact": "mail", "delayMinutes": 0, "urgency": "low"}]}},
+    {"at": "2026-11-09T09:00:00Z", "why": "The new rota starts at the Monday handover", "rota": {"primary": {"anchorLocal": "2026-11-09T09:00", "members": ["noor", "tom", "lena", "ravi", "marta"]}, "backup": {"anchorLocal": "2026-11-09T09:00", "members": ["ravi", "marta", "noor", "tom", "lena"]}}}
+  ],
+  "oldService": {
+    "accountZone": "America/New_York",
+    "escalation": [{"target": "primary", "minutes": 5}, {"target": "backup", "minutes": 10}, {"target": "ines", "minutes": 15}],
+    "repeats": 1,
+    "acknowledgementTimeoutSeconds": {"public-api": 1800},
+    "autoResolveSeconds": {"billing-jobs": 14400},
+    "primary": [
+      ["2026-10-12T08:00:00Z", "ravi"], ["2026-10-15T17:00:00Z", "lena"], ["2026-10-16T08:00:00Z", "ravi"], ["2026-10-19T08:00:00Z", "marta"],
+      ["2026-10-21T08:00:00Z", "tom"], ["2026-10-24T08:00:00Z", "marta"], ["2026-10-26T09:00:00Z", "tom"], ["2026-11-02T09:00:00Z", "lena"],
+      ["2026-11-06T17:00:00Z", "marta"], ["2026-11-09T09:00:00Z", "noor"], ["2026-11-16T09:00:00Z", null]],
+    "backup": [
+      ["2026-10-12T08:00:00Z", "marta"], ["2026-10-19T08:00:00Z", "jonas"], ["2026-10-23T15:00:00Z", "tom"], ["2026-10-26T09:00:00Z", "lena"],
+      ["2026-11-02T09:00:00Z", "ravi"], ["2026-11-16T09:00:00Z", null]],
+    "rules": {
+      "ines": {"high": [["push", 0], ["phone", 1]], "low": [["email", 0]]},
+      "ravi": {"high": [["push", 0], ["phone", 2]], "low": [["email", 0]]},
+      "marta": {"high": [["push", 0], ["phone", 1]], "low": [["email", 0]]},
+      "tom": {"high": [["phone", 0], ["phone", 2]], "low": [["email", 0]]},
+      "lena": {"high": [["email", 0], ["sms", 1], ["phone", 3]], "low": [["email", 0]]},
+      "jonas": {"high": [["push", 0], ["phone", 2]], "low": [["email", 0]]},
+      "noor": {"high": [["phone", 0], ["email", 7]], "low": [["push", 0]]}
+    }
+  }
+}

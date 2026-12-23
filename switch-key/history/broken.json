@@ -1,0 +1,14 @@
+{
+"incidents": [{"incidents": [
+{"id":"PQ15YOG","type":"incident","incident_number":4101,"title":"Checkout page slower than 2 s","created_at":"2026-10-12T06:14:20-04:00","status":"resolved","incident_key":"c01","service":{"id":"P2UYHX1","type":"service_reference","summary":"Web app"},"resolved_at":"2026-10-12T06:31:00-04:00","urgency":"low"},
+{"id":"P2O01BX","type":"incident","incident_number":4103,"title":"Public API error rate 12%","created_at":"2026-10-13T09:05:10","status":"resolved","incident_key":"c02","service":{"id":"P2RMA70","type":"service_reference","summary":"Public API"},"resolved_at":"2026-10-13T09:28:00","urgency":"high"},
+{"id":"POIJVAY","type":"incident","incident_number":4106,"title":"PDF export failing","created_at":"2026-10-14T05:40:15-04:00","status":"resolved","incident_key":"c05","resolved_at":"2026-10-14T06:12:00-04:00","urgency":"high"},
+{"id":"P3T695E","type":"incident","incident_number":4108,"title":"Public API returning 5xx","created_at":"2026-10-15T05:10:00-04:00","status":"resolved","incident_key":"api-5xx","service":{"id":"P2RMA70","type":"service_reference","summary":"Public API"},"resolved_at":"2026-10-15T05:34:00-04:00","urgency":"high"}
+], "limit": 4, "offset": 0, "more": true, "total": null},
+{"incidents": [
+{"id":"P3T695E","type":"incident","incident_number":4108,"title":"Public API returning 5xx","created_at":"2026-10-15T05:10:00-04:00","status":"resolved","incident_key":"api-5xx","service":{"id":"P2RMA70","type":"service_reference","summary":"Public API"},"resolved_at":"2026-10-15T05:34:00-04:00","urgency":"high"},
+{"id":"P4K78JS","type":"incident","incident_number":4110,"title":"Database primary not accepting writes","created_at":"2026-10-15T17:47:05","status":"resolved","incident_key":"c09","service":{"id":"P3T8WM6","type":"service_reference","summary":"Database"},"resolved_at":"2026-10-15T18:20:00","urgency":"high"},
+{"id":"P3BGZIS","type":"incident","incident_number":4115,"title":"Database disk controller fault","created_at":"2026-10-17T23:11:05-04:00","status":"resolved","incident_key":"c13-1","service":{"id":"P3T8WM6","type":"service_reference","summary":"Database"},"resolved_at":"2026-10-17T23:52:00-04:00","urgency":"high"},
+{"id":"P4VFTFX","type":"incident","incident_number":4123,"title":"Public API down","created_at":"2026-10-20T18:30:15-04:00","status":"resolved","incident_key":"c19","service":{"id":"P2RMA70","type":"service_reference","summary":"Public API"},"resolved_at":"2026-10-20T19:02:00-04:00","urgency":"high"}
+], "limit": 4, "offset": 4, "more": true, "total": null}]
+}
