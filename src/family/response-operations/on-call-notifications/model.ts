@@ -408,7 +408,7 @@ export function advanceOnCall(state:State,schedules:Schedule[],now:number,channe
       continue;
     }
     const second = Date.parse(run.secondStepAt), ends = Date.parse(run.endsAt);
-    if(run.policy.secondStep==='none'&&now>=ends){recordDue(alert,run,now,ends-1,{due,channels});if(!goesOn(alert,run))end(run,'completed',now,'Escalation ended after step 1; no repeat');continue;}
+    if(run.policy.secondStep==='none'&&now>=ends){recordDue(alert,run,now,ends-1,{due,channels});if(!goesOn(alert,run))end(run,'completed',now,'Escalation ended after step 1; nobody else is paged');continue;}
     if(run.step===1&&now>=second&&run.policy.secondStep!=='none') {
       recordDue(alert,run,now,second-1,{due,channels});
       for(const r of run.records)if(r.state==='pending'){r.state='stopped';r.outcome='Step 1 wait ended';}
@@ -426,7 +426,7 @@ export function advanceOnCall(state:State,schedules:Schedule[],now:number,channe
       run.step = 3;run.endsAt = iso(boundary(run.startedAt,run.policy,3));run.outcome = 'Step 3 (named person) recorded';
       recordDue(alert,run,now,Date.parse(run.endsAt)-1,{due,channels});
     }
-    if(now>=Date.parse(run.endsAt)&&!goesOn(alert,run))end(run,'completed',now,`Escalation ended after step ${run.step}; no repeat`);
+    if(now>=Date.parse(run.endsAt)&&!goesOn(alert,run))end(run,'completed',now,`Escalation ended after step ${run.step}; nobody else is paged`);
   }
   return due;
 }
