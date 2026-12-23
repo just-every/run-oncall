@@ -791,7 +791,9 @@ function applyCommand(
       resolved: [],
     };
     if (!next[incident.state].includes(input.state))
-      fail("Invalid lifecycle transition");
+      fail(next[incident.state].length
+        ? `This incident is ${incident.state}. Its next state is ${next[incident.state].join(" or ")}, not ${text(input.state, "state", 40)}.`
+        : `This incident is ${incident.state}, so its state can no longer change.`);
     description = `${incident.state} → ${input.state}: ${text(input.summary, "transition summary", 3000)}`;
     if (input.state === "acknowledged") {
       const responder = actor.machine ? input.member : actor.id;

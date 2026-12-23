@@ -1102,6 +1102,12 @@ try {
   assert.deepEqual(afterSourceRecovery.alerts.filter(alert => alert.id !== admittedAlert),
     beforeSourceRecovery.alerts.filter(alert => alert.id !== admittedAlert),
     "OC-001: delayed recovery of the older generation leaves the newer generation, other source and staging alert unchanged");
+  const tooEarly = await request('/api/command', {
+    type: 'transition', incident: incident.id, revision: incident.revision,
+    state: 'resolved', summary: 'Closing before the recovery is recorded',
+  }, cookie);
+  ok(tooEarly, 400);
+  assert.match(tooEarly.value.error, /mitigating.*next state is recovered/, 'a refused close says which step comes first');
   const beforeUnevidencedRecovery = ok(await request('/api/state', undefined, cookie));
   ok(await request('/api/command', {
     type: 'transition', incident: incident.id, revision: incident.revision,
