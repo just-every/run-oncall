@@ -101,6 +101,7 @@ export const stillDown = (outage: Outage, alert: Alert, now: number) => outage.f
 export type Answer = {at: number; member: string; atWork: string; alert: Alert; title: string; incident: Incident | null; level: Level};
 // An answer carried over from another alert names that alert, so it never counts as an answer of its own.
 const shared = 'with:';
+export const isShared = (entry: {operationId?: string}) => !!entry.operationId?.startsWith(shared);
 export const answeredWith = (alert: Alert) => {
   const last = alert.coordination?.state === 'acknowledged' ? alert.coordination.history.findLast(entry => entry.kind === 'bulk-acknowledge') : undefined;
   return last?.operationId?.startsWith(shared) ? last.operationId.slice(shared.length) : null;
@@ -109,7 +110,7 @@ export const answeredWith = (alert: Alert) => {
 export function answers(state: State, outage: Outage): Answer[] {
   const active = (id: string | null | undefined): id is string => state.members.some(member => member.id === id && member.active);
   return outage.flatMap(({alert, title, opened, levelAt}): Answer[] => {
-    const own = alert.coordination?.history.filter(entry => entry.kind === 'bulk-acknowledge' && !entry.operationId?.startsWith(shared)) ?? [];
+    const own = alert.coordination?.history.filter(entry => entry.kind === 'bulk-acknowledge' && !isShared(entry)) ?? [];
     const assigned = alert.coordination?.assignee;
     return [
       ...own.map(entry => ({at: Date.parse(entry.at), member: entry.actor, atWork: active(assigned) ? assigned : entry.actor, alert, title, incident: null, level: levelAt(Date.parse(entry.at))})),
