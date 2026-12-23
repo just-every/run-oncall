@@ -1,3 +1,4 @@
+import { heldByWindow } from '../family/response-operations/imported-window.ts';
 import { fail, type Alert, type Entry, type Event, type Incident, type State } from '../family/response-operations/domain.ts';
 import { automaticDeclarationText, cancellationText, responseAdmissionUrgency, sourceRecoveryText } from './model.ts';
 import { latestRecovery, responseReceipt } from './receipts.ts';
@@ -58,7 +59,9 @@ function automaticEvent(state: State, incident: Incident): Event | undefined {
   if (!alert || !event || event.intent !== 'trigger' || !receipt || receipt.event.id !== event.id || receipt.alert.id !== alert.id ||
     !policy || policy.by !== a.by || !state.members.some(m => m.id === a.by) || alert.obligation?.policy?.mode !== 'incident' ||
     alert.obligation.policy.version !== a.policyVersion || alert.obligation.policy.rule !== a.rule ||
-    incident.createdAt !== event.acceptedAt || incident.timeline[0]?.at !== event.acceptedAt) return undefined;
+    incident.timeline[0]?.at !== incident.createdAt) return undefined;
+  // Maintenance puts the declaration off until it ends.
+  if (incident.createdAt !== event.acceptedAt && !(heldByWindow(event) && Date.parse(incident.createdAt) > Date.parse(event.acceptedAt))) return undefined;
   return event;
 }
 function validDeclaredEntry(state: State, incident: Incident, entry: Entry) {
@@ -66,7 +69,7 @@ function validDeclaredEntry(state: State, incident: Incident, entry: Entry) {
   if (!event || !a || entry !== incident.timeline[0]) return false;
   const metadata = responseFields(entry.metadata, ['event', 'policyVersion', 'rule']);
   const lifecycle = responseFields(entry.lifecycle, ['from', 'to']);
-  return entry.kind === 'declared' && entry.actor === `source:${event.source}` && entry.at === event.acceptedAt &&
+  return entry.kind === 'declared' && entry.actor === `source:${event.source}` && entry.at === incident.createdAt &&
     entry.text === automaticDeclarationText(event, a.policyVersion, a.rule) && metadata.event === a.event &&
     metadata.policyVersion === a.policyVersion && metadata.rule === a.rule && lifecycle.from === null && lifecycle.to === 'declared' && entry.operationId === undefined && entry.review === undefined;
 }

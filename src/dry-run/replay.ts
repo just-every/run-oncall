@@ -5,6 +5,8 @@ import {command, empty, Fault, type Alert, type Member, type State} from '../fam
 import {advanceOnCall, startOnCall, stopOnCall, unmatchedRotaPrimary, type OnCallRun} from '../family/response-operations/on-call-notifications/model';
 import type {Schedule} from '../family/response-operations/schedules';
 import type {EscalationPolicy} from '../family/response-operations/escalation';
+import {windowDue} from '../family/response-operations/imported-window';
+import {lapseWindows} from '../family/response-operations/window-end';
 import {coordinateAlert} from '../triage-alerts';
 import type {OldEvent, Period} from './events';
 
@@ -80,10 +82,12 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
   const alertOf: (Alert | null)[] = events.map(() => null), admissions: Replayed['admission'][] = events.map(() => 'no-service');
   const refusals = new Map<number, string>(), opener = new Map<string, number>(), joins = new Map<number, Pick<Replayed, 'joined' | 'leftOpen'>>();
   const sent = new Map<string, PlannedPage[]>(), eventCase = new Map<string, number>(), answered = new Set<string>(), next = new Map<number, PlannedPage[]>();
+  // When the maintenance that holds an alert ends. The live due index keeps the same.
+  const windows = new Map<string, number>();
   let clock = Date.parse(period.from);
 
   const nextDue = () => {
-    let due = Infinity;
+    let due = Math.min(Infinity, ...windows.values());
     for (const {onCall: run} of state.alerts) if (run?.state === 'running') {
       due = Math.min(due, Date.parse(run.endsAt), ...(run.step === 1 ? [Date.parse(run.secondStepAt)] : []),
         ...run.records.filter(record => record.state === 'pending').map(record => Date.parse(record.dueAt)));
@@ -104,6 +108,12 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
     for (;;) {
       const due = nextDue(), at = Math.ceil(Math.max(due, clock + 1) / minute) * minute;
       if (due === Infinity || at > until) break;
+      const over = new Set([...windows].filter(([, end]) => end <= at).map(([alert]) => alert));
+      if (over.size) {
+        for (const id of over) windows.delete(id);
+        lapseWindows(state, over, at);
+        startOnCall(state, archive.policies, schedules, at, channels);
+      }
       for (const due of advanceOnCall(state, schedules, at)) sent.set(due.alert.id, [...(sent.get(due.alert.id) ?? []), planned(due, at)]);
       clock = at;
     }
@@ -129,6 +139,7 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
         // Admission freezes the settings beside every event. Here they never change, so one copy serves all.
         state.events.at(-1)!.routingSnapshot = {policies: state.policies, members: [], evaluatedAt: iso(at)};
         startOnCall(state, archive.policies, schedules, at, channels);
+        for (const row of windowDue(state, at)) windows.set(row.alert, Date.parse(row.at));
         if (opener.get(admitted.id) !== index) {
           const open = events.filter((row, other) => other < index && alertOf[other] === admitted && !(row.resolved_at && Date.parse(row.resolved_at) <= at));
           joins.set(index, {joined: admitted.onCall?.state === 'running' ? 'asking' : open.some(row => row.acknowledged_at && Date.parse(row.acknowledged_at) <= at) ? 'answered' : 'over', leftOpen: !open.length});

@@ -77,18 +77,23 @@ export function finishResponseAdmission(state: State, alert: Alert, event: Event
     return;
   }
   if(automatic&&event.intent==='trigger'&&!alert.suppressed&&obligation.policy.mode==='alert-only'&&!state.incidents.some(i=>i.alerts.includes(alert.id)))launchRuleWorkflow(state,event,alert,alert.events[0]===event.id);
-  if (!automatic || event.intent !== 'trigger' || alert.suppressed || obligation.policy.mode !== 'incident' ||
-    state.incidents.some(i => i.alerts.includes(alert.id))) return;
+  if (automatic && event.intent === 'trigger' && !alert.suppressed) declareFromAlert(state, alert, event, receiptId, event.acceptedAt);
+}
+
+/** Where the service's response policy asks for it, an alert nobody declared yet becomes an incident. */
+export function declareFromAlert(state: State, alert: Alert, event: Event, receiptId: string, at: string) {
+  const obligation = alert.obligation;
+  if (obligation?.policy?.mode !== 'incident' || state.incidents.some(i => i.alerts.includes(alert.id))) return;
   const service = state.services.find(s => s.id === alert.service);
   const policy = service?.responsePolicies?.find(p => p.version === obligation.policy!.version);
   if (!service || !policy) fail('Missing automatic declaration policy');
   const author = state.members.find(m => m.id === policy.by);
   if (!author) fail('Missing response policy author');
-  const entry: Entry = {id: crypto.randomUUID(), at: event.acceptedAt, actor: `source:${event.source}`, kind: 'declared',
+  const entry: Entry = {id: crypto.randomUUID(), at, actor: `source:${event.source}`, kind: 'declared',
     text: automaticDeclarationText(event, policy.version, obligation.policy.rule), lifecycle: {from: null, to: 'declared'},
     metadata: {event: event.id, policyVersion: policy.version, rule: obligation.policy.rule}};
   const incident: Incident = {id: crypto.randomUUID(), title: event.title, service: service.id, severity: event.decision.transformation?.severity??event.severity,...(event.decision.transformation?.priority?{priority:event.decision.transformation.priority}:{}),
-    state: 'declared', commander: null, revision: 1, createdAt: event.acceptedAt, alerts: [alert.id], timeline: [entry],
+    state: 'declared', commander: null, revision: 1, createdAt: at, alerts: [alert.id], timeline: [entry],
     runbook: service.runbook.map(text => ({text, done: false})), actions: [], recovery: '', review: '', urgency: alert.urgency ?? 'high',
     automaticDeclaration: {alert: alert.id, event: event.id, receipt: receiptId, policyVersion: policy.version, rule: obligation.policy.rule, by: policy.by}};
   instantiateIncidentTemplate(state,incident);

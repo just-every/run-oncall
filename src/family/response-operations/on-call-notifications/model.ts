@@ -6,7 +6,7 @@ import {coverage,scheduleServices,type Schedule} from '../schedules.ts';
 import {servicePolicy,type EscalationPolicy} from '../escalation.ts';
 import {fail,updateAdmissionDecision,type Alert,type Event,type State} from '../domain.ts';
 import {isPageAlert} from '../../../manual-pages/page-alert.ts';
-import {openingEvent} from '../imported-window.ts';
+import {heldByWindow,openingEvent} from '../imported-window.ts';
 import {memberNotificationRules,type Contact,type NotificationRule} from './rules.ts';
 
 /** The alert retains the recipients, rules and times held for each step of its notification run. */
@@ -41,6 +41,13 @@ export function markQuietEdge(state:State,alert:Alert,quiet:Quiet,edge:OnCallAft
   let ids = pendingQuiets.get(state);
   if(!ids)pendingQuiets.set(state,ids=new Map());
   ids.set(alert.id,{quiet,edge});
+}
+/** Maintenance ended in this sweep with the alert still open. */
+const pendingWindows = new WeakMap<State,Set<string>>();
+export function markWindowEnd(state:State,alert:Alert) {
+  let ids = pendingWindows.get(state);
+  if(!ids)pendingWindows.set(state,ids=new Set());
+  ids.add(alert.id);
 }
 /** Called by intake writers before their workspace write; a no-op unless this request opened a generation. */
 export async function beginOnCall(db:D1Database,state:State,channels:()=>EnabledChannels) {
@@ -111,10 +118,13 @@ export function unmatchedRotaPrimary(state:State, service:string, schedules:Sche
   return staffed;
 }
 
-function assignRotaPrimary(state:State,alert:Alert,first:Event,schedules:Schedule[]) {
-  if(alert.owner!==null||alert.coordination||first.decision.policy!==null||first.decision.action!=='unmatched')return;
-  const staffed=unmatchedRotaPrimary(state,first.service,schedules,Date.parse(first.acceptedAt));
+function assignRotaPrimary(state:State,alert:Alert,first:Event,schedules:Schedule[],t0:number) {
+  // An alert that waited for maintenance to end goes to whoever is on call then. What was decided at its admission stands.
+  const waited = heldByWindow(first);
+  if(alert.owner!==null||alert.coordination||!waited&&(first.decision.policy!==null||first.decision.action!=='unmatched'))return;
+  const staffed=unmatchedRotaPrimary(state,first.service,schedules,waited?t0:Date.parse(first.acceptedAt));
   if(!staffed)return;
+  if(waited){alert.owner=staffed.primary;return;}
 
   const {schedule,primary} = staffed;
   const decision = {...first.decision,action:'route' as const,owner:primary,
@@ -144,7 +154,7 @@ function chooseEscalation(state:State,alert:Alert,policies:EscalationPolicy[],sc
   const saved = servicePolicy(policies,alert.service!);
   const direct=directPolicies(state).find(p=>p.active&&p.data.services.includes(alert.service!));
   if(direct&&!saved&&!alert.coordination?.assignee&&!alert.owner)return {direct};
-  if(!saved&&first)assignRotaPrimary(state,alert,first,schedules);
+  if(!saved&&first)assignRotaPrimary(state,alert,first,schedules,t0);
   const schedule = saved ? schedules.find(s=>s.id===saved.scheduleId) : undefined;
   const target = alert.coordination?.assignee ?? alert.owner ?? (schedule ? coverage(schedule,state.members,t0).primary : null);
   const policy = saved ? {...saved,secondStep:saved.secondStep??'backup'} : rulePolicy(state,alert.service!,target,urgency,channels);
@@ -232,6 +242,15 @@ export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Sc
   pendingStarts.delete(state);
   const edges = pendingQuiets.get(state);
   pendingQuiets.delete(state);
+  const windows = pendingWindows.get(state);
+  pendingWindows.delete(state);
+  for(const id of windows??[]) {
+    const alert = state.alerts.find(a=>a.id===id), first = alert&&openingEvent(state,alert);
+    // Already paged before or after the maintenance, answered, or held by a quiet time that has its own end.
+    if(!alert||!first||!heldByWindow(first)||alert.onCall||stopReason(state,alert)||liveQuiet(state,alert,now)?.mode==='hold')continue;
+    const urgency = alert.urgency??'high', escalation = chooseEscalation(state,alert,policies,schedules,now,urgency,channels,first);
+    if(escalation)openRun(state,alert,escalation,now,now,urgency,channels);
+  }
   for(const [id,edge] of edges??[]) {
     const alert = state.alerts.find(a=>a.id===id);
     if(alert)moveQuiet(state,alert,edge,policies,schedules,now,channels);
@@ -241,7 +260,7 @@ export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Sc
     if(!alert||alert.state!=='active'||alert.suppressed||alert.service===null)continue;
     const first = openingEvent(state,alert);
     if(!first||liveQuiet(state,alert,now)?.mode==='hold')continue;
-    if(eventId!==first.id){raiseOnCall(state,alert,eventId,policies,schedules,now,channels);continue;}
+    if(eventId!==first.id||alert.onCall&&eventId!==alert.events[0]){raiseOnCall(state,alert,eventId,policies,schedules,now,channels);continue;}
     if(alert.onCall)continue;
     const t0 = Date.parse(first.acceptedAt), urgency = alert.urgency??'high';
     const escalation = chooseEscalation(state,alert,policies,schedules,t0,urgency,channels,first);

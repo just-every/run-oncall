@@ -3,7 +3,7 @@ import {currentRecord,epochKeys,recordBase,runs} from './epoch.ts';
 import {problemQuiets,quietEnd} from '../../../quiet/model.ts';
 import {assignedText,onCallActor,pageChannel} from './model.ts';
 import {validatePolicy} from '../escalation.ts';
-import {openingEvent} from '../imported-window.ts';
+import {heldByWindow,openingEvent} from '../imported-window.ts';
 import {fail,type Alert,type Entry,type Event,type Incident,type State} from '../domain.ts';
 import {validateNotificationRules} from './rules.ts';
 
@@ -31,10 +31,13 @@ export function validateOnCall(state:State,alert:Alert) {
     if(after.prior!==null)validateOnCall(state,{...alert,onCall:after.prior});
   }
   const keys = after===undefined ? runKeys : [...runKeys,'after'];
-  // A run opened by a quiet starts at that moment instead of the alert's first event.
-  const first = opened&&quiet ? {...opened,acceptedAt:after.edge==='start'?quiet.at:quietEnd(quiet)} : opened;
+  const admitted = state.events.find(e=>e.id===alert.events[0]);
+  // A run opened by a quiet starts at that moment instead of the alert's first event, and one opened by the end of
+  // maintenance at the sweep that found it over.
+  const opening = (startedAt:any) => opened&&quiet ? {...opened,acceptedAt:after.edge==='start'?quiet.at:quietEnd(quiet)}
+    : opened&&admitted&&heldByWindow(admitted)&&date(startedAt)&&Date.parse(startedAt)>Date.parse(admitted.acceptedAt) ? {...opened,acceptedAt:startedAt} : opened;
   const raise = run&&typeof run==='object'&&Object.hasOwn(run,'raise') ? run.raise : undefined;
-  if(raise===undefined)return validateEpoch(state,alert,run,keys,first,run?.records);
+  if(raise===undefined)return validateEpoch(state,alert,run,keys,opening(run?.startedAt),run?.records);
   const event = state.events.find(e=>e.id===raise?.event);
   if(!shape(raise,['event','prior'])||!event||event.intent!=='trigger'||event.id===alert.events[0]||!alert.events.includes(event.id)||run.urgency!=='high'||!Array.isArray(run.records)||
     raise.prior!==null&&(!shape(raise.prior,epochKeys)||raise.prior.urgency!=='low'||!['stopped','completed'].includes(raise.prior.state)))fail('Invalid on-call urgency raise');
@@ -43,7 +46,7 @@ export function validateOnCall(state:State,alert:Alert) {
   validateEpoch(state,alert,run,[...keys,'raise'],event,run.records.filter(current));
   if(raise.prior===null){if(earlier.length)fail('Invalid on-call urgency raise');return;}
   const header = {...run,...raise.prior};delete header.raise;
-  validateEpoch(state,alert,header,keys,first,earlier);
+  validateEpoch(state,alert,header,keys,opening(header.startedAt),earlier);
 }
 
 function validateEpoch(state:State,alert:Alert,run:any,keys:readonly string[],start:Event|undefined,records:any) {

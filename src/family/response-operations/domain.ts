@@ -36,7 +36,7 @@ import { validateIntakeArchive, type IntakeSource, type IntakeReceipt } from '..
 import { reviewCommand, validateReviewFields, validateLifecycleEntry } from '../../reviews/review-controls.ts';
 import { dependencies, validateChangeArchive, type ChangeRecord, type ChangeSource } from "../../changes/model.ts";
 import { incidentControl, isResponseChange, validateIncidentControls } from "./incident-controls.ts";
-import { heldByImportedWindow, importedWindow, insideWindow, openingEvent } from "./imported-window.ts";
+import { heldByImportedWindow, heldByWindow, importedWindow, insideWindow, openingEvent } from "./imported-window.ts";
 import { validateTriageRecords, type TriageRecord } from "./triage.ts";
 import type { AlertUrgencyEntry, Urgency, UrgencyDecision, UrgencyRule } from '../../urgency/types.ts';
 import { admitAlertUrgency, declarationUrgency, serviceUrgency } from '../../urgency/model.ts';
@@ -442,7 +442,9 @@ export function admit(state: State, input: any, at = new Date().toISOString(), e
       const opening=openingEvent(state,alert);
       alert.suppressed=event.decision.action==='suppress';
       // An imported window holds an alert that opened outside it without taking it from its responder.
-      if(!opening||heldByImportedWindow(opening)||![priorEvent,event].some(e=>e&&importedWindow(e.routingSnapshot.policies.find(p=>p.id===e.decision.policy))))alert.owner=event.decision.owner;
+      // Once the end of maintenance has paged somebody, later signals leave the alert with them.
+      const pagedAtEnd=alert.onCall&&heldByWindow(state.events.find(e=>e.id===alert.events[0]));
+      if(!pagedAtEnd&&(!opening||heldByImportedWindow(opening)||![priorEvent,event].some(e=>e&&importedWindow(e.routingSnapshot.policies.find(p=>p.id===e.decision.policy)))))alert.owner=event.decision.owner;
     }
     admitUnderQuiet(state, alert, event);
     admitAlertUrgency(state, alert, event, created);

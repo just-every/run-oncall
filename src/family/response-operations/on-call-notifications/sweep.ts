@@ -7,6 +7,9 @@ import {claimEmailPages, closeInterruptedEmailPages, sendClaimedEmailPage} from 
 import {claimTextPages, closeInterruptedTextPages, dueTextRetries, retryTextPages, sendClaimedTextPage} from './text';
 import {advanceOnCall, startOnCall, type DuePage} from './model';
 import {lapseQuiets, problemQuiets} from '../../../quiet/model';
+import {holdDue} from '../../../hold-due';
+import {heldByWindow} from '../imported-window';
+import {lapseWindows} from '../window-end';
 import {expirePageBudgets} from './budget';
 
 /** The minute Cron advances saved rules and dispatches pages in due order for each alert. */
@@ -31,7 +34,8 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
   if (due.length) {
     let saved = true;
     const before = JSON.stringify(state.alerts), revision = state.revision;
-    // An alert still open when its quiet time ends pages now, before its due rules are collected.
+    // An alert still open when its maintenance or quiet time ends pages now, before its due rules are collected.
+    lapseWindows(state, new Set(due), at);
     lapseQuiets(state, new Set(due), at);
     startOnCall(state, snapshot.archive.policies, snapshot.archive.schedules, at, {email: !!mail, text: !!relay});
     const pages = advanceOnCall(state, snapshot.archive.schedules, at);
@@ -65,8 +69,13 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
         }));
       }
     }
-    // A quiet that ended with nothing left to page has no run to clear its index row.
-    const idle = state.alerts.filter(alert => due.includes(alert.id) && alert.onCall?.state !== 'running' && problemQuiets(state, alert).length).map(alert => alert.id);
+    // A quiet or maintenance that ended with nothing left to page has no run to clear its index row.
+    const idle = state.alerts.filter(alert => due.includes(alert.id) && alert.onCall?.state !== 'running' &&
+      (problemQuiets(state, alert).length || state.events.some(event => alert.events.includes(event.id) && heldByWindow(event)))).map(alert => alert.id);
+    // One that something else still holds waits for that end.
+    const later = holdDue(state, at).filter(hold => idle.includes(hold.alert));
+    if (saved && later.length) await db.prepare(`UPDATE oc_on_call_due SET due_at=(SELECT julianday(json_extract(value,'$.at')) FROM json_each(?1) WHERE json_extract(value,'$.alert')=oc_on_call_due.alert)
+      WHERE alert IN (SELECT json_extract(value,'$.alert') FROM json_each(?1)) AND due_at<=julianday(?2)`).bind(JSON.stringify(later), new Date(at).toISOString()).run();
     if (saved && idle.length) await db.prepare(`DELETE FROM oc_on_call_due WHERE alert IN (SELECT value FROM json_each(?)) AND due_at<=julianday(?)
       AND NOT EXISTS(SELECT 1 FROM oc_alerts a WHERE a.id=oc_on_call_due.alert AND json_extract(a.data,'$.onCall.state')='running')`)
       .bind(JSON.stringify(idle), new Date(at).toISOString()).run();

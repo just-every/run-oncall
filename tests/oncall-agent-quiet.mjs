@@ -91,6 +91,13 @@ export async function quietJourney() {
     await send({key:'backup',generation:'1',title:'Backup failed'});assert.deepEqual(await wait(1),[],'Repeats join the new alert')
     await send({key:'backup',generation:'1',title:'Backup failed',intent:'recover'})
     assert.equal((await json('/api/state')).alerts.findLast(row=>row.key==='backup').state,'recovered','The sender’s own all-clear closes it')
+    // Maintenance holds a page only while it lasts. One alert ends in time, one is answered, one outlives it without another signal.
+    const maintenance=async(minutes,baseVersion)=>json('/api/command',{type:'policy',service:'search',severity:'*',action:'suppress',owner:owner.id,reason:'Moving the index',baseVersion,suppressionWindow:{start:until(-1),end:until(minutes)}})
+    await maintenance(600,0)
+    for(const key of ['short','seen','long'])await send({key,generation:'1',title:'Search '+key})
+    assert.deepEqual(await wait(10),[]);await send({key:'short',generation:'1',title:'Search short',intent:'recover'});await acts((await alert('seen','1')).id,'acknowledge')
+    await maintenance(20,1);assert.deepEqual(await wait(19),[],'The window was cut to twenty minutes')
+    assert.deepEqual(await wait(2),['Search long']);assert.deepEqual(await wait(5),[],'Once')
     // Company policy can keep the decision for a person.
     assert.equal((await w.adopt({...autonomousPolicy(),rules:[{id:'hold',class:'*',do:'approval',approver:['sponsor'],wait:'PT1H'}]})).status,200)
     const asked=await w.tool('oncall.alerts.quieten',{alert:(await json('/api/state')).alerts.find(row=>row.key==='disk').id,mode:'hold',until:until(60),reason:'Known and planned',idempotency_key:randomUUID()})
