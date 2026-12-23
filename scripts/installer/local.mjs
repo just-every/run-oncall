@@ -10,6 +10,7 @@ import * as model from './ui/seed.mjs';
 import { firstServices, peopleLinks, restoreAdministrator } from '../../src/first-services.mjs';
 import { validateMailConfiguration } from '../../src/mail-configuration.mjs';
 import { setupMembers, prepareWorkspaceAccess } from './access.mjs';
+import { keepErased } from './restore.mjs';
 import { refuse } from '@runeditrun/rer/errors';
 
 export { selectLocalState };
@@ -65,7 +66,7 @@ export const commandAdapter = createCommandAdapter(lifecycle, {
  site: { entry: 'src/site/pages.tsx', output: 'dist/site', declaration: 'deploy-site.json', config: 'vite.site.config.ts' },
  publicPages: ['/', '/docs', '/docs/install', '/signin/local'],
  dev: developmentTarget, preview: previewTarget, verify: ['pnpm', ['run', 'verify:app']], deploy: ownerDeploy('deploy.json', lifecycle),
- portability: localPortability({ database: 'oncall-local', policyModule: 'scripts/installer/archive-policy.mjs', transient: ['local runtime caches and logs'] }),
+ portability: keepErased(localPortability({ database: 'oncall-local', policyModule: 'scripts/installer/archive-policy.mjs', transient: ['local runtime caches and logs'] })),
  browserModule: 'scripts/installer/ui/seed.mjs',
  // Local dev identity: the local-only Worker entry, the build output rer build
  // scans for the dev layer.
