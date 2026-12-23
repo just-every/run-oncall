@@ -118,8 +118,8 @@ async function exercise(w, recipients) {
   }, 201);
   await read('/api/intake/sources', {id: service, name: 'Checkout monitor', provider: 'pagerduty', service, key: intakeKey, revision: 0}, 201);
 
-  const trigger = id => read('/v2/enqueue', {routing_key: intakeKey, event_action: 'trigger', dedup_key: id,
-    payload: {summary: 'Checkout timeout ' + id, source: 'checkout monitor', severity: 'critical', custom_details: {privateMarker}}}, 202);
+  const trigger = (id, severity = 'critical') => read('/v2/enqueue', {routing_key: intakeKey, event_action: 'trigger', dedup_key: id,
+    payload: {summary: 'Checkout timeout ' + id, source: 'checkout monitor', severity, custom_details: {privateMarker}}}, 202);
   const run = async alert => {
     const {runs} = await read('/api/on-call/notifications?alert=' + encodeURIComponent(alert.id));
     assert.equal(runs.length, 1);
@@ -267,6 +267,56 @@ async function exercise(w, recipients) {
   assert.deepEqual(stopped.pages.map(item => [item.channel, item.step, item.status, item.attempts]),
     [['email', 1, 'sent', 1], ['sms', 1, 'failed', 1]]);
 
+  // Checks that fail together: every alert pages by itself until the owner of the service chooses one page.
+  await saveRules(admin, 2, [contact.email, contact.text], [rule('email-first', contact.email, 0), rule('text-first', contact.text, 0)]);
+  await start('single-one');
+  await trigger('single-two');
+  await cron();
+  await assertCalls('email', 'sms', 'email', 'sms');
+  const open = async (...ids) => {
+    const {alerts} = await read('/api/state');
+    return ids.map(id => alerts.find(item => item.key === id));
+  };
+  for (const alert of await open('single-one', 'single-two')) await acknowledge(alert);
+  await w.time(at + 60_000);
+  await read('/api/command', {type: 'service', id: service, field: 'pageTogether', from: null, to: 15});
+
+  // One page names all that is down, and one answer stops the escalation of all.
+  const down = ['home', 'cart', 'login'];
+  const home = await start('home');
+  for (const id of down.slice(1)) await trigger(id);
+  await tick(at + 1_000);
+  for (const {text} of await assertCalls('email', 'sms')) {
+    for (const id of down) assert.ok(text.includes('Checkout timeout ' + id), 'the page names ' + id);
+  }
+  await acknowledge(home);
+  for (const alert of await open(...down)) assert.equal((await run(alert)).status, 'answered');
+  // One that joins while somebody is at work tells that person by mail, and wakes nobody.
+  await tick(at + 120_000);
+  await trigger('search');
+  await tick(at + 121_000);
+  const [, , told] = await assertCalls('email', 'sms', 'email');
+  assert.ok(told.text.includes('Checkout timeout search'));
+  await tick(at + 600_000);
+  await assertCalls('email', 'sms', 'email');
+  // What comes after the outage is over is a new page.
+  for (const id of [...down, 'search']) await read('/v2/enqueue', {routing_key: intakeKey, event_action: 'resolve', dedup_key: id}, 202);
+  at += 600_000;
+  const again = await start('again');
+  await tick(at + 1_000);
+  await assertCalls('email', 'sms');
+  await acknowledge(again);
+  // An answer to a warning is no answer to something worse.
+  await read('/v2/enqueue', {routing_key: intakeKey, event_action: 'resolve', dedup_key: 'again'}, 202);
+  at += 600_000;
+  await w.time(at);
+  await trigger('slow', 'warning');
+  await acknowledge((await open('slow'))[0]);
+  await read('/__provider_control', {mode: 'normal'});
+  await trigger('dead');
+  await tick(at + 1_000);
+  await assertCalls('email', 'sms');
+
   assert.deepEqual(await w.outboundRequests(), []);
 }
 
@@ -278,4 +328,4 @@ for (const recipients of ['owner', 'any']) {
     await w.close();
   }
 }
-console.log('PASS Oncall relay paging from intake and Cron, email first, masked acceptance, visible refusals, owner-only SMS, one scheduled retry, and acknowledgment');
+console.log('PASS Oncall relay paging from intake and Cron, email first, masked acceptance, visible refusals, owner-only SMS, one scheduled retry, acknowledgment, and one page and one answer for an outage');

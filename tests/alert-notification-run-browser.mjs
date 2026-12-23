@@ -94,14 +94,23 @@ export async function alertNotificationRunBrowser(page,context,{worker,setTime})
   view=await read(third);assert.equal(view.status,'answered');assert.equal(view.answeredBy.id,backup.id);
   section=await open(third);await expect(section.getByRole('listitem').first()).toContainText('Answered by '+backup.name);
   await send('backup-answers','resolve');assert.equal((await read(third)).answeredBy.id,backup.id);
+  // The owner chooses one page for an outage; each alert page then names all that is down and shows the shared answer.
+  await page.goto(worker.origin+'/settings/services/'+service);await page.getByText('Alerts that page together',{exact:true}).click();
+  await page.getByLabel('One page for alerts that open').selectOption('15');await expect(page.getByText('Saved',{exact:true})).toBeVisible();
+  await send('outage-one');await send('outage-two');const first=await find('outage-one'),other=await find('outage-two');
+  await open(first);const down=page.getByRole('region',{name:'Down together'});
+  await expect(down.getByRole('listitem')).toHaveCount(2);await expect(down).toContainText('Synthetic support alert outage-one');await expect(down.getByRole('link',{name:'Synthetic support alert outage-two'})).toBeVisible();await expect(down.getByText('Not answered yet')).toHaveCount(2);await proof('outage');
+  const outage=(await request('/api/triage?'+new URLSearchParams({kind:'alerts',status:'open',q:'Synthetic support alert outage-one',limit:'100'}))).items.find(row=>row.id===first.id);
+  assert.ok((await request('/api/triage/bulk',{operationId:'synthetic-oncall-outage-ack',action:'acknowledge',items:[{kind:outage.kind,id:outage.id,revision:outage.revision}],confirmedCount:1,reason:'Responder takes ownership'})).results[0].ok);
+  assert.equal((await read(other)).status,'answered');await open(other);await expect(down.getByText('Not answered yet')).toHaveCount(0);await expect(down.getByText(actor.name)).toHaveCount(2);await proof('outage-answered');
   // A policy-less service must not be described as a failed rule match.
   const plain='synthetic-oncall-without-run';await request('/api/command',{type:'service',id:plain,name:'Unscheduled support',environment:'test',owner:actor.id,runbook:[],pager:''});
   const plainKey=randomBytes(32).toString('hex');await request('/api/intake/sources',{id:plain,name:'Synthetic unscheduled monitoring',provider:'pagerduty',service:plain,key:plainKey,revision:0},201);
   await request('/v2/enqueue',{routing_key:plainKey,event_action:'trigger',dedup_key:'without-run',payload:{summary:'Synthetic unscheduled alert',source:'synthetic-monitor',severity:'critical'}},202);
   const without=await find('without-run');assert.equal(without.onCall,undefined);section=await open(without);await expect(section.getByRole('listitem')).toHaveCount(0);await expect(section.getByRole('link',{name:'Add one'})).toHaveCount(0);
   assert.equal((await request('/api/paging/state')).paging,'OFF');assert.equal((await worker.outboundRequests()).length-outboundBefore,0);
-  const receipt={journey:'alertNotificationRunBrowser',assertionWidth:1440,proofWidths:[1440,390],cases:['two-rules-and-backup','ordered-snapshot','settings-change-preserves-run','no-matching-rule','acknowledged','actual-backup-step','source-recovered','backup-signs-in-and-answers','no-recorded-run','anonymous-refused'],outboundRequests:0,paging:'OFF',seriousCriticalAccessibilityFindings:0};
+  const receipt={journey:'alertNotificationRunBrowser',assertionWidth:1440,proofWidths:[1440,390],cases:['two-rules-and-backup','ordered-snapshot','settings-change-preserves-run','no-matching-rule','acknowledged','actual-backup-step','source-recovered','backup-signs-in-and-answers','outage-one-answer','no-recorded-run','anonymous-refused'],outboundRequests:0,paging:'OFF',seriousCriticalAccessibilityFindings:0};
   await writeFile(`${directory}/alert-run-receipt.json`,JSON.stringify(receipt,null,2)+'\n');
-  console.log('PASS alertNotificationRunBrowser: recorded assignment and current backup, ordered rules and waits, frozen contacts, no rule, acknowledged/closed run, actual second step, no recorded run, protected read; paging OFF and zero outbound; assertions 1440, proof 1440/390');
+  console.log('PASS alertNotificationRunBrowser: recorded assignment and current backup, ordered rules and waits, frozen contacts, no rule, acknowledged/closed run, actual second step, one answer for an outage, no recorded run, protected read; paging OFF and zero outbound; assertions 1440, proof 1440/390');
  } finally {await setTime(null);}
 }
