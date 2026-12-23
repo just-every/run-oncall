@@ -207,8 +207,11 @@ export async function managedSeed(bindings={}){
  const origin=`http://127.0.0.1:${port}`,children=[],env={...process.env,CI:'true',RER_SERVER_JOURNEY:'1',WRANGLER_SEND_METRICS:'false',...bindings}
  const safe=s=>s.replace(/#rer-dev=[^\s"']+/g,'#rer-dev=[redacted]').replace(/\?token=[^\s"']+/g,'?token=[redacted]')
  const commandOutcomes=[]
- function spawnCommand(args,childEnv=env){const child=spawn(process.execPath,[fileURLToPath(import.meta.resolve('@runeditrun/rer/internal/bin/rer.mjs')),...args],{env:childEnv,stdio:['ignore','pipe','pipe']});children.push(child);let output='';for(const stream of [child.stdout,child.stderr])stream.on('data',c=>output+=c);return {child,output:()=>output}}
- async function command(args,status=0,childEnv=env){const run=spawnCommand(args,childEnv),code=await new Promise(r=>run.child.once('exit',r));assert.equal(code,status,safe(run.output()).slice(-1400));commandOutcomes.push({verb:args[0],exitCode:code,expectedExitCode:status});return run.output()}
+ function spawnCommand(args,childEnv=env){const child=spawn(process.execPath,[fileURLToPath(import.meta.resolve('@runeditrun/rer/internal/bin/rer.mjs')),...args],{env:childEnv,stdio:['ignore','pipe','pipe']});children.push(child);let output='',answer='';for(const stream of [child.stdout,child.stderr])stream.on('data',c=>output+=c);child.stdout.on('data',c=>answer+=c);const answered=new Promise(r=>child.once('close',()=>r(answer)));return {child,output:()=>output,answered}}
+ async function finished(args,status,childEnv){const run=spawnCommand(args,childEnv),code=await new Promise(r=>run.child.once('exit',r));assert.equal(code,status,safe(run.output()).slice(-1400));commandOutcomes.push({verb:args[0],exitCode:code,expectedExitCode:status});return run}
+ const command=async(args,status=0,childEnv=env)=>(await finished(args,status,childEnv)).output()
+ // A --json answer is what the CLI writes to stdout; its notes to a person go to stderr.
+ const commandJson=async(args,status=0,childEnv=env)=>JSON.parse(await (await finished(args,status,childEnv)).answered)
  let openLink
  async function start(host='127.0.0.1'){
   const run=spawnCommand(['dev','--host',host,'--foreground','--port',String(port),'--idle-timeout','180','--non-interactive']);for(let n=0;n<600;n++){if(run.child.exitCode!==null||run.child.signalCode!==null)throw Error(safe(run.output()).slice(-1400));const link=run.output().match(/RER_OPEN (http[^\s]+)/)?.[1];if(link){openLink=link;return;}await new Promise(r=>setTimeout(r,250))}throw Error('Managed dev readiness timeout')}
@@ -251,7 +254,7 @@ export async function managedSeed(bindings={}){
    child.kill('SIGTERM');await exited
   }
  }
- return {port,origin,command,start,preview,startHttp,owner,request,close,outboundRequests:async()=>{assert.ok(outboundLedger);return (await readFile(outboundLedger,'utf8')).split('\n').filter(Boolean).map(line=>JSON.parse(line))},get commandOutcomes(){return [...commandOutcomes]},get openLink(){return openLink}}
+ return {port,origin,command,commandJson,start,preview,startHttp,owner,request,close,outboundRequests:async()=>{assert.ok(outboundLedger);return (await readFile(outboundLedger,'utf8')).split('\n').filter(Boolean).map(line=>JSON.parse(line))},get commandOutcomes(){return [...commandOutcomes]},get openLink(){return openLink}}
 }
 
 
@@ -757,7 +760,7 @@ assert.ok(ok(await req('/api/state')).apiOutbox.some(o=>o.incident===machineOper
  // disposable managed checkout. Never substitute a validator invocation.
  const checkArgs=['check','--profile','first-party','--json','--non-interactive'];
  const cleanCheck=async()=>{
-  const result=JSON.parse(await m.command(checkArgs));
+  const result=await m.commandJson(checkArgs);
   assert.equal(result.ok,true);assert.equal(result.exitCode,0);
   assert.ok(result.clauses.length>0&&result.clauses.every(clause=>clause.ok),'The clean CLI check must have no unrelated failures');
  };
@@ -766,7 +769,7 @@ assert.ok(ok(await req('/api/state')).apiOutbox.some(o=>o.incident===machineOper
  changedSurface.tools.find(tool=>tool.name===catalogTool.name).classes.push(uncatalogued);
  try{
   await writeFile('agent-surface.json',JSON.stringify(changedSurface,null,2)+'\n');
-  const refused=JSON.parse(await m.command(checkArgs,1));
+  const refused=await m.commandJson(checkArgs,1);
   assert.equal(refused.ok,false);assert.notEqual(refused.exitCode,0);
   const prefix=`SC-14.agents.BASE-AGENT-013.surface.${catalogTool.name}`,failures=refused.clauses.filter(clause=>!clause.ok);
   const diagnostic=failures.find(clause=>clause.id===prefix+'.classes');
