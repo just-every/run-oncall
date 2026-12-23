@@ -50,7 +50,7 @@ function ReadinessPage() {
   return ()=>abort.abort();
  },[version]);
  return <div className="readiness">
-  <div className="readiness-intro"><p>Release evidence and current durable observations. Keep your existing pager authoritative.</p><button disabled={loading} onClick={()=>setVersion(v=>v+1)}>Refresh readiness</button></div>
+  <div className="readiness-intro"><p>Release evidence and current durable observations.</p><button disabled={loading} onClick={()=>setVersion(v=>v+1)}>Refresh readiness</button></div>
   {loading&&<p role="status">Reading readiness…</p>}
   {error&&<p role="alert">{error}</p>}
   {report&&<>
@@ -70,7 +70,7 @@ function ReadinessPage() {
    <section aria-labelledby="installation-title" id="us-installation">
     <h2 id="installation-title">US installation and dependency checklist</h2>
     <p>Reviewed {report.installation.reviewedOn}. Release evidence comes from the matrix and the contract field proof register. Reading this checklist grants no provider, deployment, publication or cutover authority.</p>
-    <p>Account steps require verification for this installation. Keep your existing pager authoritative.</p>
+    <p>Account steps require verification for this installation.</p>
     <div className="panel readiness-matrix">{report.installation.items.map(item=><article key={item.id} data-installation-item={item.id}>
      <div><h3>{item.name}</h3>{item.id!=='mail'&&!item.checks&&<><span className="readiness-state" data-state={item.state}>{label(item.state)}</span><p>{completionLabel[item.completion]}</p></>}</div>
      <div>{item.checks?<HostingStatus checks={item.checks}/>:<p>{item.signInConfirmedAt && item.signInConfirmedSender
