@@ -1,5 +1,7 @@
 import { adoptPagerDutyAccount, reviewedAccountSnapshot } from './account-adoption'
 import {nativeId} from './pagerduty-coverage'
+import {roles} from './pagerduty-account'
+import {sourceStanding} from './pagerduty-people'
 import {vendorName,vendorNames} from './vendor-formats'
 import { preview as previewResponse } from '../modules/import-kit/src/door/planning'
 import { auditIdentity } from '../audit-store'
@@ -58,7 +60,11 @@ export function importReader(db: D1Database, vendor: Vendor, principal: string):
 export async function adoptionPeople(db:D1Database, principal:string, planId:string, fingerprint:string) {
  const saved=await reviewedAccountSnapshot(importReader(db,'pagerduty',principal),planId)
  if(saved.plan.fingerprint!==fingerprint) throw new Fault(409,'Reviewed import changed')
- return saved.plan.source.records.filter(record=>record.kind==='users').map(record=>nativeId(record.sourceId))
+ const {records}=saved.plan.source,standing=sourceStanding(records)
+ return records.filter(record=>record.kind==='users').map(record=>{
+  const user=record.payload as {name:string;role:string}
+  return {id:nativeId(record.sourceId),source:record.sourceId,name:user.name,role:standing.get(record.sourceId)?.current?roles.get(user.role)??null:null}
+ })
 }
 
 async function body(request: Request): Promise<Record<string, unknown> | undefined> {

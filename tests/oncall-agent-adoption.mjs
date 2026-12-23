@@ -52,6 +52,16 @@ export async function adoptionConsent() {
     const before=await accessState()
     await refused(call('account-adopt',args),'policy_blocked')
     assert.deepEqual(await accessState(),before)
+    // An owner who is asked first reads who gets in, not only how many.
+    const asking=autonomousPolicy()
+    asking.rules=[{id:'prepare',class:'standard',do:'autonomous'},{id:'ask-access',class:'access',do:'approval',approver:['sponsor'],wait:'PT1H'}]
+    assert.equal((await w.adopt(asking)).status,200)
+    const held=(await call('account-adopt',args)).result._meta['com.runeditrun/approval']
+    const {items}=(await json('/agents/api/approvals/'+held.id)).summary
+    const named=title=>items.find(item=>item.startsWith(title+': '))?.slice(title.length+2).split(', ')??[]
+    assert.deepEqual(named('Already here, unchanged'),[preview.people.find(p=>p.pagerdutyUserId===sourceId).name])
+    assert.equal(['Already here, unchanged','New administrators','New responders','New viewers','Added without access'].flatMap(named).length,preview.people.length)
+    assert.ok(named('New administrators').length&&named('New responders').length)
     await policy(preview.people.length-1)
     await refused(call('account-adopt',args),'policy_blocked')
     assert.deepEqual(await accessState(),before)
