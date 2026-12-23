@@ -27,7 +27,7 @@ export function quietTools(env: Bindings): ToolDefinition[] {
     access.guard.sql += ' AND ' + paging.sql
     access.guard.values.push(...paging.values)
     nativeAudit(env, ctx, kind, id)
-    await persistNative(env, access)
+    await persistNative(env, access, undefined, kind === 'alert-quiet-end')
   }
   const target = (args: Args, ctx: ToolContext) => nativeCall(async () => ({ kind: 'alert', id: (await read(args, ctx)).alert.id }))
   const quieten = (args: Args, ctx: ToolContext, fence?: EffectFence) => nativeCall(async () => {

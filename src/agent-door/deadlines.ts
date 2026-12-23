@@ -67,7 +67,7 @@ export async function expireAgentDeadline(env: Bindings, args: Record<string, un
     access.guard.sql += ' AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM oc_agent_deadlines WHERE deadline=? AND principal=?)'
     access.guard.values.push(snapshot.revision, deadline.id, binding.principal)
     nativeAudit(env, ctx, 'incident.deadline-expire', incident.id)
-    await persistNative(env, access)
+    await persistNative(env, access, undefined, true)
     const uri = `oncall://incidents/${encodeURIComponent(incident.id)}`
     ctx.emit('incident.deadline-expired', uri, { incident: incident.id, deadline: deadline.id, revision: incident.revision, paging: 'OFF' })
     return { result: incident, resources: [{ uri, name: incident.title }] }

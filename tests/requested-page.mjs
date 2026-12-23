@@ -195,6 +195,18 @@ try{
 
  await acknowledge(human);
 
+ // People's own records may be full. An agent still pages, acknowledges and resolves; a new record is refused.
+ const crowded=await declare('Refunds failing again');
+ await w.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<1999) INSERT INTO oc_audit(id,ordinal,data)
+  SELECT 'old-notice-'||i,1000000+i,json_object('id','old-notice-'||i,'at','2026-01-01T00:00:00.000Z','actor',?,'kind','schedule-change-notice','text',hex(zeroblob(300))) FROM n`).bind(priya.id).run();
+ const noRoom=await call('notes.add',{incident:crowded,revision:(await incident(crowded)).revision,text:'Written while full'});
+ assert.match(error(noRoom).reason,/Workspace storage profile exceeded/);
+ assert.equal(done(await call('incidents.page',{incident:crowded})).outcome,'paging');
+ await tick(1);assert.deepEqual(sent(),[toTom]);
+ await acknowledge(crowded);
+ done(await call('incidents.update',{incident:crowded,revision:(await incident(crowded)).revision,change:'transition',state:'mitigating',summary:'Refunds work again'}));
+ await w.db.prepare("DELETE FROM oc_audit WHERE id LIKE 'old-notice-%'").run();
+
  // A revoked agent's unsent page stays unsent.
  const orphan=await declare('Agent revoked');done(await call('incidents.page',{incident:orphan}));
  await api('/agents/api/agents/'+encodeURIComponent(w.context.agentId)+'/revoke',{});
