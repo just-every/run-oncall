@@ -25,6 +25,7 @@ import { validateBusinessStatus } from '../../business-status/archive.ts';
 import type { ResponsePolicy, AutomaticDeclaration, IncidentSourceRecovery } from '../../response-policy/types.ts';
 import { refreshIncidentRecovery } from '../../response-policy/model.ts';
 import { validateResponseArchive, validResponseSourceEntry } from '../../response-policy/archive.ts';
+import { currentGeneration, sameGeneration } from '../../ended-by-person.ts';
 import { recordAlertObligation, validateAlertObligation, type AlertObligation } from '../../alert-obligation.ts';
 import { validateErasureFences, type ErasureFence } from '../../erasure-fence.ts'
 import {validateAllowances,type KeyAllowance} from '../../intake-rate/model.ts';
@@ -378,6 +379,7 @@ export function admit(state: State, input: any, at = new Date().toISOString(), e
   );
   if (old) {
     const { id, acceptedAt, decision, routingSnapshot, urgency, ...original } = old;
+    if (sameGeneration(original.generation, signal.generation)) original.generation = signal.generation;
     if (JSON.stringify(original) !== JSON.stringify(signal))
       fail("Event identity already accepted with different content", 409);
     return {
@@ -394,6 +396,7 @@ export function admit(state: State, input: any, at = new Date().toISOString(), e
     fail('Unknown "service" / "environment" combination');
   if (state.events.length >= 10000)
     fail("Local event capacity reached; export before extending capacity", 429);
+  signal.generation = currentGeneration(state, signal, Date.parse(at));
   const eventId=crypto.randomUUID();
   const event: Event = {
     ...signal,

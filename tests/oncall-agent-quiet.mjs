@@ -82,6 +82,15 @@ export async function quietJourney() {
     for(const minutes of [30,60])await call('oncall.alerts.quieten',{alert:queue,mode:'hold',until:until(minutes),reason:'The vendor is on it'})
     assert.deepEqual([await wait(31),await wait(28)],[[],[]],'The first end time no longer counts')
     assert.deepEqual(await wait(2),['Queue stuck'],'The longer quiet time ends with a page')
+    // What a person ended starts again with the next signal, once, whichever name the sender gives the occurrence.
+    const acts=async(id,action)=>{const row=(await json('/api/state')).alerts.find(row=>row.id===id);await json('/api/triage/bulk',{operationId:randomUUID(),action,items:[{id,revision:row.revision??1,kind:'alert'}],confirmedCount:1,reason:'Looked at it'})}
+    await send({key:'backup',generation:'1',title:'Backup failed'});assert.deepEqual(await wait(1),['Backup failed'])
+    await acts((await alert('backup','1')).id,'resolve');assert.deepEqual(await wait(60),[],'A closed alert stays quiet by itself')
+    for(const _ of [1,2])await send({key:'backup',generation:'1',title:'Backup failed'})
+    assert.deepEqual(await wait(1),['Backup failed'],'It fails again after a person closed it: one new page')
+    await send({key:'backup',generation:'1',title:'Backup failed'});assert.deepEqual(await wait(1),[],'Repeats join the new alert')
+    await send({key:'backup',generation:'1',title:'Backup failed',intent:'recover'})
+    assert.equal((await json('/api/state')).alerts.findLast(row=>row.key==='backup').state,'recovered','The sender’s own all-clear closes it')
     // Company policy can keep the decision for a person.
     assert.equal((await w.adopt({...autonomousPolicy(),rules:[{id:'hold',class:'*',do:'approval',approver:['sponsor'],wait:'PT1H'}]})).status,200)
     const asked=await w.tool('oncall.alerts.quieten',{alert:(await json('/api/state')).alerts.find(row=>row.key==='disk').id,mode:'hold',until:until(60),reason:'Known and planned',idempotency_key:randomUUID()})

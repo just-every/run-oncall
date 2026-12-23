@@ -1,6 +1,7 @@
 import {correlationLabels} from '../orchestration/correlation.ts';
 import {identityLimit} from './identity-bounds.ts';
 import { finishResponseAdmission } from '../response-policy/model.ts';
+import { openAlert } from '../ended-by-person.ts';
 import { admit, fail, type State } from '../family/response-operations/domain.ts';
 import { intakeReceiptCapacity } from '../workspace-profile.ts';
 import { intakeSourceIdentity, type IntakeReceipt, type IntakeSource } from './model.ts';
@@ -25,7 +26,7 @@ export function receiveCompatible(state:State,source:IntakeSource,provider:Compa
     return receipt;
   }
   const service=state.services.find(s=>s.id===selected)!;
-  const identity=intakeSourceIdentity(source.id),open=state.alerts.find(a=>a.source===identity&&a.service===service.id&&a.environment===service.environment&&a.key===input.key&&a.state==='active');
+  const identity=intakeSourceIdentity(source.id),open=openAlert(state,{source:identity,service:service.id,environment:service.environment,key:input.key},input.action==='trigger'||input.action==='recover'?input.action:'other',Date.parse(at));
   let alert=open?.id??null,generation=open?.generation??null,event:string|null=null;
   let outcome:IntakeReceipt['outcome']='no-effect';
   if(input.action==='trigger'||input.action==='recover'&&open) {

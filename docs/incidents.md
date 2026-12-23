@@ -47,7 +47,7 @@ Send `POST /api/ingress/SOURCE` with a JSON object, at most 65,536 bytes (64 KiB
 | `service` | Omit this field for a source linked to one service, as in the sample below. To select a service for a credential scoped to several services, provide its authorized internal ID (up to 100 characters). |
 | `environment` | Exact environment recorded on that service, such as `production`; nonblank string, max 100 characters. |
 | `key` | Deduplication key for the alert, scoped to source/service/environment; nonblank string, max 200 characters. The field is exactly `key`. |
-| `generation` | Lifecycle identity, shared by a trigger and its recovery; nonblank string, max 100 characters. Use a new generation when the alert fires again after recovery; a trigger that repeats a recovered generation is stored, reopens nothing and pages nobody. A recovery with an old generation is refused with `409` while a newer one is open. |
+| `generation` | Lifecycle identity, shared by a trigger and its recovery; nonblank string, max 100 characters. Use a new generation when the alert fires again after recovery; a trigger that repeats a recovered generation is stored, reopens nothing and pages nobody. When a person closed the alert or resolved its incident before any recovery, the next trigger opens a new alert with ` [again 2]` after the generation, and pages. Keep sending your own generation; its recovery closes the newest one. A recovery with an old generation is refused with `409` while a newer one is open. |
 | `intent` | Exactly `trigger` or `recover`. |
 | `severity` | Exactly `critical`, `warning` or `info`, including on recovery events. |
 | `title` | Nonblank string, max 300 characters, including on recovery events. |

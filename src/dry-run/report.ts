@@ -131,7 +131,7 @@ export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt,
         return {...told, outcome: 'joined', better: late ? late.better : 'new', text: `${joined}for which Oncall was still asking, so it would have started no pages of its own.`, ...(late ? {note: late.note} : {})};
       }
       return {...told, outcome: 'nobody', better: neverTold(event),
-        text: `${joined}${row.leftOpen ? 'which had been closed by hand or by a timeout and which the monitor had never cleared' : first ? 'which was still open with every step used up' : 'which was still open and had reached nobody'}, so nobody would have been told of this one.`,
+        text: `${joined}${row.leftOpen ? 'which the old service had closed at its own time limit and which the monitor had never cleared' : first ? 'which was still open with every step used up' : 'which was still open and had reached nobody'}, so nobody would have been told of this one.`,
         ...(row.leftOpen ? {note: 'Had the monitor sent its clear after that, this would have paged as a new problem. The history does not show such a clear.'} : {})};
     }
     if (!first) {

@@ -9,6 +9,7 @@ import { canonical } from '../paging-store'
 import { nativeAccess, nativeCall } from './native'
 import { alertAcknowledged, alertQuiet, projectAlert } from './alert-tools'
 import { isPageAlert } from '../manual-pages/page-alert'
+import { replaced } from '../ended-by-person'
 
 /** Scope the search input before matching, counting or selecting a page. */
 export async function listTriage(env: Bindings, args: Record<string, unknown>, ctx: ToolContext) {
@@ -52,7 +53,7 @@ export async function listTriage(env: Bindings, args: Record<string, unknown>, c
   })
   // The default list holds incidents only, so alerts nobody declared are counted beside it.
   const openAlerts = state.alerts.filter(row => row.service !== null && services.includes(row.service)
-    && (!query.service || row.service === query.service) && row.state === 'active' && row.coordination?.state !== 'closed' && !isPageAlert(row)).length
+    && (!query.service || row.service === query.service) && row.state === 'active' && row.coordination?.state !== 'closed' && !isPageAlert(row) && !replaced(state, row)).length
   return { items, total: rows.length, openAlerts, workspaceRevision: state.revision,
     nextCursor: offset + limit < rows.length ? btoa(JSON.stringify({ binding, offset: offset + limit })) : null }
 }

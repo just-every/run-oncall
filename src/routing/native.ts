@@ -6,6 +6,7 @@ import {beginRate,saveRate} from '../intake-rate/admission';
 import { auditIdentity } from '../audit-store';
 import { parseNativeRequest, retainNativeIncomplete } from '../native-incomplete';
 import { fail, signalInput, admit, type State } from '../family/response-operations/domain.ts';
+import { currentGeneration } from '../ended-by-person.ts';
 import { refuseOldRecovery } from '../native-recovery.ts';
 import { refuseKeyEcho, type NativeSource } from '../native-sources';
 import { intakeHash } from '../intake/credentials';
@@ -32,11 +33,13 @@ export function receiveNativeRouting(state:State,source:IntakeSource,signal:Retu
   const native={eventId:signal.eventId,sourceGeneration:signal.generation,fingerprint};
   const receipt:IntakeReceipt={id:crypto.randomUUID(),source:source.id,provider:'native',service:service?.id??null,generation:null,event:null,alert:null,acceptedAt:at,outcome:service?'no-effect':'unrouted',action:signal.intent==='recover'?'recover':'trigger',key:signal.key,title:signal.title,severity:signal.severity,priority:signal.priority??null,observedAt:signal.observedAt,sender:signal.source,links:signal.evidence?[signal.evidence]:[],details:{},truncated:false,routing,routingInput:structuredClone(routingInput),native};
   if(service) {
-    const generation=state.alerts.find(a=>a.source===intakeSourceIdentity(source.id)&&a.service===service.id&&a.environment===service.environment&&a.key===signal.key&&a.generation===signal.generation);
+    const problem={source:intakeSourceIdentity(source.id),service:service.id,environment:service.environment,key:signal.key};
+    const current=currentGeneration(state,{...problem,generation:signal.generation,intent:signal.intent},Date.parse(at));
+    const generation=state.alerts.find(a=>a.source===problem.source&&a.service===problem.service&&a.environment===problem.environment&&a.key===problem.key&&a.generation===current);
     const open=generation?.state==='active'?generation:undefined;
     if(signal.intent==='trigger'||open) {
       const admitted=admit(state,{...signal,source:intakeSourceIdentity(source.id),service:service.id,environment:service.environment,eventId:routing.readmission?'native-readmit:'+routing.readmission.operationId:signal.eventId},at,false,200,correlationLabels(routingInput));
-      receipt.id=admitted.event.id;receipt.event=admitted.event.id;receipt.alert=admitted.alert;receipt.generation=signal.generation;
+      receipt.id=admitted.event.id;receipt.event=admitted.event.id;receipt.alert=admitted.alert;receipt.generation=admitted.event.generation;
       receipt.outcome=signal.intent==='recover'?'recovered':generation?'deduplicated':'opened';
       routing.serviceDecision={event:admitted.event.id,...structuredClone(admitted.event.decision)};
     } else {

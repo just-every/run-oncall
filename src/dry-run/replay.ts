@@ -21,7 +21,7 @@ export type Replayed = {
   /** What Oncall was doing about the alert when this event joined it: still asking, or left alone because somebody
    * was already on it. `over` means neither: its steps were used up, or the old service had finished with it. */
   joined: 'asking' | 'answered' | 'over' | null;
-  /** The alert was closed by hand or by a timeout before this event, and no clear from the monitor is on record. */
+  /** The old service's time limit had closed the alert before this event, and no clear from the monitor is on record. */
   leftOpen: boolean;
   urgency: 'high' | 'low' | null; incident: boolean;
   held: {reason: string; flapping: boolean; first: number | null} | null;
@@ -148,8 +148,11 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
         coordinateAlert(state, answerer, {id: alert.id, revision: alert.revision ?? 1, action: 'acknowledge', reason: 'Answered in the old service', operationId: 'dry-run:' + index}, iso(at));
       stopOnCall(state, at);
     } else if (alert && kind === 'close') {
-      // Closing by hand stops the pages and leaves the alert waiting for its monitor, as in the live workspace.
-      if (alert.state === 'active' && alert.coordination?.state !== 'closed' && !state.incidents.some(row => row.alerts.includes(alert.id)))
+      // Closing by hand ends the alert, so the next signal with its key opens a new one, as in the live workspace.
+      const incident = state.incidents.find(row => row.alerts.includes(alert.id));
+      if (incident) for (const next of ['acknowledged', 'recovered', 'resolved'].slice(['declared', 'acknowledged', 'recovered', 'resolved'].indexOf(incident.state)))
+        command(state, answerer, {type: 'transition', incident: incident.id, revision: incident.revision, state: next, summary: 'Closed in the old service', evidence: 'https://old-service.invalid/'}, iso(at));
+      else if (alert.state === 'active' && alert.coordination?.state !== 'closed')
         coordinateAlert(state, answerer, {id: alert.id, revision: alert.revision ?? 1, action: 'resolve', reason: 'Closed in the old service', operationId: 'dry-run:close:' + index}, iso(at));
       stopOnCall(state, at);
     } else if (alert) {

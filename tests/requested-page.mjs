@@ -72,9 +72,9 @@ try{
   {at:ago(100),service:'kiosk',title:'Kiosk offline',urgency:'high',acknowledged_at:ago(90)}]}));
  // Oncall stops after eight minutes. Who had asked again since decides a later answer; a history without the times cannot.
  const told=Object.fromEntries(replay.examples.map(row=>[row.title,row]));
- assert.deepEqual(Object.values(told).map(row=>[row.title,row.better]).sort(),[['Answer ran out','old'],['Answered at once','same'],['Answered by the second','same'],['Answered late','same'],['Asked again','old'],['Asked sooner','new'],['Back again','old'],['Bookings failing',null],['Closed by hand','same'],['Kiosk offline','old']]);
- assert.match(replay.headline,/The old service did better on 4, Oncall on 1, and for 1 nobody can tell\.$/);
- assert.match(told['Back again'].new,/closed by hand .* so nobody would have been told of this one\.$/);
+ assert.deepEqual(Object.values(told).map(row=>[row.title,row.better]).sort(),[['Answer ran out','old'],['Answered at once','same'],['Answered by the second','same'],['Answered late','same'],['Asked again','old'],['Asked sooner','new'],['Back again','same'],['Bookings failing',null],['Closed by hand','same'],['Kiosk offline','old']]);
+ assert.match(replay.headline,/The old service did better on 3, Oncall on 1, and for 1 nobody can tell\.$/);
+ assert.match(told['Back again'].new,/^Pages Tom Okafor by email/,'Closed by hand, so the same key is a new problem');
  assert.match(told['Bookings failing'].new,/^Pages Tom Okafor by email after 1 min, then Priya Raman by email after \d min\.$/);
  assert.match(told['Bookings failing'].note,/does not say when the old service sent its messages/);
  await tick(1);await tick(10);

@@ -1,11 +1,12 @@
 import { admit, type State } from '../family/response-operations/domain.ts';
+import { openAlert } from '../ended-by-person.ts';
 import { decideEmail } from './rules.ts';
 import { emailAlertUrgency } from '../urgency/model.ts';
 import type { EmailAddress, EmailReceipt, EmailSample, EmailVersion } from './types.ts';
 export function applyEmail(state:State,address:EmailAddress,version:EmailVersion,sample:EmailSample,receipt:EmailReceipt) {
   const decision=decideEmail(version,sample,receipt.id);receipt.decision=decision;
   if(decision.action==='quarantine'){receipt.outcome='quarantined';receipt.diagnostic=decision.reason;return;}
-  const source='email:'+address.id,open=state.alerts.find(a=>a.source===source&&a.service===address.service&&a.environment===address.environment&&a.key===decision.key&&a.state==='active');
+  const source='email:'+address.id,open=decision.key?openAlert(state,{source,service:address.service,environment:address.environment,key:decision.key},decision.action==='resolve'?'recover':'trigger',Date.parse(receipt.at)):undefined;
   if(decision.action==='resolve'&&(!decision.key||!open)) {receipt.outcome='no-effect';receipt.diagnostic=decision.key?'resolve_matched_no_open_generation':'resolve_extracted_nothing';return;}
   const generation=open?.generation??crypto.randomUUID();
   const result=admit(state,{source,eventId:receipt.id,service:address.service,environment:address.environment,key:decision.key!,generation,intent:decision.action==='resolve'?'recover':'trigger',title:sample.subject.trim().slice(0,300)||'Email alert',severity:decision.severity,observedAt:receipt.at,evidence:''},receipt.at,true);
