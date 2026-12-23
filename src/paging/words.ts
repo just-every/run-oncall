@@ -28,6 +28,23 @@ export function pagingChannels(state: PagingChannels) {
   return `${email} ${textPagingLine(state.text)}`;
 }
 
-export function coverageReason(state: PagingChannels) {
-  return `${pagingChannels(state)} Web and storage health cannot prove delivery. There is no independent standby. Keep your existing pager until live drills pass.`;
+/** For each service: how Oncall reaches the people on call now, and when somebody it paged last answered under the present escalation. */
+export type PagingStanding = {services: {name: string; by: ('email' | 'text')[]; answered: string | null}[]};
+export const standingUnknown = 'Oncall could not read whom it can page. Keep your other pager.';
+
+const few = (rows: {name: string}[]) => rows.slice(0, 3).map(row => row.name).join(', ') + (rows.length > 3 ? ` and ${rows.length - 3} more` : '');
+/** Who wakes people here: what this installation can send now and what has been tried, never what is merely switched on. */
+export function pagingLine({services}: PagingStanding, date = (at: string) => at.slice(0, 10)) {
+  const reached = services.filter(row => row.by.length);
+  if (!reached.length) return 'Oncall cannot page anybody yet. Keep your other pager: it wakes people, and Oncall records who is on call.';
+  const by = ['email', 'text'].filter(channel => reached.some(row => row.by.some(used => used === channel))).join(' and ');
+  const missing = services.filter(row => !row.by.length), untried = reached.filter(row => !row.answered), open = missing.length + untried.length;
+  const start = `Oncall pages people by ${by}. It does not phone.`;
+  if (!open) return `${start} Somebody answered a page for every service, the longest ago on ${date(reached.map(row => row.answered!).sort()[0])}.`;
+  return [start, open === services.length ? 'Keep your other pager.' : `Keep your other pager for ${open} of ${services.length} services.`,
+    ...missing.length ? [`Nobody is paged for: ${few(missing)}.`] : [], ...untried.length ? [`No page answered yet for: ${few(untried)}.`] : []].join(' ');
+}
+
+export function coverageReason(state: PagingChannels, line: string) {
+  return `${pagingChannels(state)} ${line} Web and storage health cannot prove delivery. There is no independent standby.`;
 }

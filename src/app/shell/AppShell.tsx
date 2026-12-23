@@ -4,6 +4,7 @@ import {useEffect, useRef, useState} from 'react';
 import {useLocation} from '@tanstack/react-router';
 import {StatusPanel} from '../../business-status/StatusPanel';
 import {FailureLine} from '../FailureLine';
+import {PagingLine} from '../../paging/PagingLine';
 import {WorkspaceNotFound} from '../NotFound';
 import {request} from '../../useWorkspace';
 import {Mark} from '../../landing/Mark';
@@ -99,7 +100,7 @@ export function AppShell() {
     </dialog>
     <main className="workspace" id="main" tabIndex={-1}>
       <header className="header"><h1>{title}</h1></header>
-      {!w.demo && <div className="authority">Your pager wakes people. Oncall records who is on call.</div>}
+      {!w.demo && !stakeholder && <PagingLine page={pathname} />}
       <div role="status" className="notice" aria-live="polite">{w.busy ? 'Saving…' : w.notice}</div>
       <FailureLine failure={w.failure} />
       {stakeholder ? <StatusPanel actor={actor} /> : <>

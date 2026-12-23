@@ -10,7 +10,7 @@ Oncall is not a 911 dispatch service. For a US emergency, **call 911** directly 
 
 ## Paging alongside your existing pager
 
-Paging is OFF by default. Your existing pager stays authoritative. With configured channels, saved notification rules can page the selected responder by email or the installation owner by text through the Business relay. Escalation uses the saved rule delays and policy. Voice calls, push notifications and independent standby are outside the available paging channels. See [Paging](paging.md).
+Paging is OFF by default. Your existing pager wakes people until you decide otherwise; every page of Oncall says for which services it is [still needed](paging.md#what-the-settings-report). With configured channels, saved notification rules can page the selected responder by email or the installation owner by text through the Business relay. Escalation uses the saved rule delays and policy. Voice calls, push notifications and independent standby are outside the available paging channels. See [Paging](paging.md).
 
 ## It does not decide for you
 

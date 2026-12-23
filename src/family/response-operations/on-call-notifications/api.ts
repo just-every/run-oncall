@@ -8,6 +8,7 @@ import {onCallNotifications} from './read.ts';
 import {signInGaps} from './sign-in-gaps';
 import {needsPageLink} from './ways-in';
 import {pagingInputs, readPagingChannels} from '../../../paging/channels';
+import {pagingStanding} from '../../../paging/standing';
 import {withPages} from '../../../paging/run-pages.ts';
 
 type Dependencies = {
@@ -56,6 +57,10 @@ export function installOnCallNotifications(api: any, deps: Dependencies) {
   api.get('/api/paging/channels', async (c: any) => {
     if (c.get('actor').role === 'stakeholder') fail('Current workspace member required', 403);
     return c.json(await readPagingChannels(c.env.DB, c.env));
+  });
+  api.get('/api/paging/standing', async (c: any) => {
+    if (c.get('actor').role === 'stakeholder') fail('Current workspace member required', 403);
+    return c.json(await pagingStanding(c.env.DB, c.env, await deps.state(c)));
   });
   api.get('/api/on-call/notifications', async (c: any) => {
     const state = await deps.state(c);

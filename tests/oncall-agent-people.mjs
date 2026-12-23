@@ -225,7 +225,11 @@ async function scenario(mode) {
     const evidence='https://tracker.example.invalid/issues/42?from=a&to=b'
     assert.equal((await send({eventId:'checkout-failing-link',intent:'trigger',evidence},201)).evidenceOmitted,undefined)
     const cron=async at=>{await w.time(at);const r=await w.request(w.origin+'/cdn-cgi/local/scheduled');assert.equal(r.status,200);await r.text()}
+    // Who wakes people here follows what can be paged and what has been answered, not what is switched on.
+    const standing=async()=>(await json('/api/paging/standing')).services.find(row=>row.name===service.name)
     await cron(stamp+1000);await cron(stamp+70_000);await cron(stamp+75_000)
+    assert.deepEqual(await standing(),{name:service.name,by:['email'],answered:null},'A page nobody answered proves nothing')
+    assert.match((await json('/api/readiness')).pagerCoverage.reason,/Keep your other pager/)
     const run=(await json('/api/on-call/notifications')).runs[0]
     assert.ok(run.records.some(r=>r.step===1&&r.person.id===owner.id),'Level one is the owner')
     const second=run.records.filter(r=>r.step===2&&r.person.id===person.id)
@@ -263,6 +267,8 @@ async function scenario(mode) {
       const acknowledged=await post('/api/command',{type:'transition',incident:incident.id,revision:incident.revision,state:'acknowledged',summary:'I have it'},cookie)
       assert.equal(acknowledged.status,200,await acknowledged.clone().text())
       assert.equal((await json('/api/state')).incidents.find(row=>row.id===incident.id).commander,person.id)
+      assert.ok((await standing()).answered,'The person Oncall paged answered')
+      const refusedStanding=await w.request(w.origin+'/api/paging/standing');assert.equal(refusedStanding.status,401);await refusedStanding.body?.cancel()
     }
     // Only the agent that opened a source can change it. What the source opened stays open.
     assert.equal((await w.adopt()).status,200)

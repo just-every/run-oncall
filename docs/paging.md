@@ -32,7 +32,18 @@ Pages keep going out while a request is open. Changing the person, their contact
 
 ### What the settings report
 
-`GET /health` and `GET /api/paging/channels` report `email: "team"` for the configured Business sender. This describes capability only. Keep your existing pager primary.
+`GET /health` and `GET /api/paging/channels` report `email: "team"` for the configured Business sender. This describes capability only.
+
+The line at the top of every page says who wakes people here, and [Readiness](readiness.md) and `GET /api/paging/standing` report the same. Oncall works it out from what it can do now, service by service:
+
+| What Oncall finds | What the line says |
+| --- | --- |
+| Nobody on call can be paged for any service | Oncall cannot page anybody yet. Keep your other pager. |
+| Some services reach nobody now | Keep your other pager for those services, by name. |
+| A service reaches somebody, and nobody has answered a page yet | Keep your other pager for that service, by name. |
+| Somebody Oncall paged has answered for every service | Oncall pages people, by which channel, and how long ago the oldest answer was. |
+
+A page counts as answered when its sender accepted it and the person it went to acknowledged the alert or its incident themselves. An agent's acknowledgment does not count. Changing the escalation of a service asks for a new test. An answered page shows that the way worked that day. It does not measure delivery, and Oncall sends mail and texts only: it never phones. When to give up the other pager stays your decision.
 
 The scheduled job processes due email rules once. When an alert's email and text rules have the same due time, email goes first. A saved escalation policy controls when the next step begins and whether it pages the primary again or the backup. Rules whose delay falls outside their step are skipped. When there is no saved policy, the assigned person's matching rules run as one step. When a later trigger raises an open alert from low to high urgency, the high-urgency rules start from that trigger, at the first step of the same escalation policy. Low-urgency pages already sent stay in the log and pending ones stop. An acknowledged, resolved or recovered alert gets no new pages. Acknowledgment, resolution or source recovery stops later pages. The email contains the alert title, service, urgency, a link to the alert and the evidence link its source sent, if any. Someone without a sign-in can still open that evidence where the other tool allows it. The alert's delivery log shows the provider outcome, including refusal or failure.
 
@@ -92,4 +103,4 @@ Open **Who this alert goes to** on the alert. Texts include the alert title, ser
 | `429` | The relay limited the send. Oncall follows a valid `Retry-After` once on a subsequent scheduled pass if the alert is still open and the escalation step and owner are still current. |
 | `503` | Texts are not set up on the platform yet. |
 
-Acknowledgment, resolution or source recovery stops further pages and cancels any scheduled retry. Keep your existing pager authoritative. A queued text still requires delivery and the responder's acknowledgment.
+Acknowledgment, resolution or source recovery stops further pages and cancels any scheduled retry. A queued text still requires delivery and the responder's acknowledgment.
