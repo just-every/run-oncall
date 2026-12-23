@@ -104,6 +104,7 @@ export async function oncallEffectJourney() {
     const legacyListing=await w.mcp('tools/list',{},undefined,previousToken)
     assert.equal(legacyListing.status,200)
     await setImports(true)
+    await refused('imports.pagerduty',{action:'plan',input:{uploadId:'never-uploaded'}},'upload_not_found')
     const plan=await previewSavedFile(imported,source,'synthetic-pagerduty.json')
     await completeSavedImport(imported,plan)
     assert.equal((await imported('reconcile',{planId:plan.planId})).ok,true)

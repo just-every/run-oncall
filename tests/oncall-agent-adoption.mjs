@@ -39,6 +39,10 @@ export async function adoptionConsent() {
     const file=await readFile('tests/fixtures/pagerduty-aster-quay.json')
     const sourceId=JSON.parse(file).users[0].users[0].id
     const owner=(await json('/api/workspace')).member
+    // A company agent learns from each refusal what to send instead.
+    const reason=async(action,input)=>(await call(action,input)).result?._meta?.['com.runeditrun/error']?.reason
+    assert.match(await reason('uploads',{name:'account.json'}),/^uploads is missing bundleSha256, totalBytes, totalChunks, index, chunkSha256, base64\./)
+    assert.match(await reason('plan',{uploadId:'never-uploaded'}),/^There is no upload with this uploadId\./)
     const plan=await previewSavedFile(success,file,'synthetic-pagerduty.json')
     const base={planId:plan.planId,reviewedFingerprint:plan.fingerprint,peopleLinks:{[sourceId]:owner.id}}
     await completeSavedImport(success,plan)

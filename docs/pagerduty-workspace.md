@@ -6,7 +6,53 @@ An installation administrator can adopt a saved PagerDuty account from **Setting
 
 On a Business-paired installation, use `oncall.imports.pagerduty` with `imports:write` and an active administrator as sponsor. The final `account-adopt` action also requires `access:write` and current company policy authorization for the `access` class in the `widens` direction. Its measure counts every user in the reviewed source, including linked or inactive profiles. Review the proposed membership, team access and active status subscriptions against that bound. The agent door uses the installation’s Business policy and signed agent identity. The separate grant endpoint at `/api/rer/import/*` uses owner-claim trust and its own import settings.
 
-Call the tool with `action`, `input` and a unique `idempotency_key` for each step. Stop and reconcile an uncertain result before taking another step. Send checksummed file chunks as `uploads`, then ask for `plan` with the returned `uploadId`. For `account-preview`, use the plan’s `planId` and `fingerprint` (as `reviewedFingerprint`). Pass any PagerDuty-to-Oncall `peopleLinks` supplied in the Business hand-off in that input. Pass the reviewed plan ID and fingerprint to `apply` until the paused import completes, then call `reconcile` with its plan ID. When reconciliation passes, call `account-adopt` with the same plan ID, reviewed fingerprint, workspace fingerprint and person links from the workspace preview.
+Call the tool with `action`, `input` and a unique `idempotency_key` for each call. Stop and reconcile an uncertain result before taking another step.
+
+| `action` | `input` | Read from the answer |
+| --- | --- | --- |
+| `uploads` | One chunk of the file, with the fields below | `uploadId`, then `complete` |
+| `plan` | `uploadId` | `planId`, `fingerprint`, `counts`, `items` |
+| `apply` | `planId`, and the plan’s `fingerprint` as `reviewedFingerprint` | `job.state`. Repeat the same input with a new key until it is `completed`. |
+| `reconcile` | `planId` | `ok` |
+| `account-preview` | `planId`, `reviewedFingerprint`, `peopleLinks` | `workspaceFingerprint`, `peopleLinks`, `people`, `differences` |
+| `account-adopt` | `planId`, `reviewedFingerprint`, and the preview’s `workspaceFingerprint` and `peopleLinks` | `applied` counts. `alreadyAdopted` is `false` the first time and `true` for a repeat. |
+
+`peopleLinks` maps a PagerDuty user ID to an existing Oncall member ID. Pass the links supplied in the Business hand-off, or `{}` to link nobody. A preview can also run before `apply`. Take a fresh one before `account-adopt` when the workspace has changed.
+
+### Upload the file
+
+Send the saved JSON file as it is, up to 512 KiB. Cut its bytes into chunks of 65,536. The last chunk can be shorter, and a file of that size or less is one chunk. Every `uploads` call needs all of these fields.
+
+| Field | Value |
+| --- | --- |
+| `name` | File name, such as `account.json` |
+| `bundleSha256` | SHA-256 of the whole file in lower-case hex |
+| `totalBytes` | Size of the whole file in bytes |
+| `totalChunks` | `totalBytes` divided by 65,536, rounded up |
+| `index` | Which chunk this is, counting from 0 |
+| `chunkSha256` | SHA-256 of this chunk’s bytes before base64, in lower-case hex |
+| `base64` | This chunk’s bytes in standard base64, with padding and no line breaks |
+| `uploadId` | Leave it out of the first call. Every later call sends the ID that call returned. |
+
+The first four values stay the same in every call. For a 13-byte file that holds `{"users":[]}` and a line break, the only call is:
+
+```json
+{
+  "action": "uploads",
+  "input": {
+    "name": "account.json",
+    "bundleSha256": "91e8a8d5a0c478de27b68edfe999a1126b3b5680158fdbd1999b9dab39d646b0",
+    "totalBytes": 13,
+    "totalChunks": 1,
+    "index": 0,
+    "chunkSha256": "91e8a8d5a0c478de27b68edfe999a1126b3b5680158fdbd1999b9dab39d646b0",
+    "base64": "eyJ1c2VycyI6W119Cg=="
+  },
+  "idempotency_key": "account-upload-0"
+}
+```
+
+To see which chunks have arrived, call `uploads` with only `uploadId`. When `complete` is true, call `plan`. A refused call says in `reason` which field is wrong and what it should hold.
 
 ## Review a retained account
 

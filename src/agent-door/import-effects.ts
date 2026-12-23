@@ -10,6 +10,8 @@ import { importReader } from '../move-in/owner-door'
 import { savedExportRecords } from '../move-in/source'
 import { IMPORT_DOOR_KEY } from '../move-in/door-key'
 import { changedSinceImport, supersededBy } from '../move-in/refusals'
+import { DoorError } from '../modules/import-kit/src/door/protocol'
+import { doorReason, doorRefusal } from './import-input'
 import { requireFence, sponsorFence, type EffectFence } from './effect-authority'
 
 const prefix='oncall.imports.pagerduty.'
@@ -51,7 +53,8 @@ export function importEffects(env:Bindings, run:(args:Args,ctx:ToolContext,fence
     const [original]=snapshot.plan.source.artifacts
     if (snapshot.previous!==null || snapshot.plan.source.artifacts.length!==1 || original?.original?.status!=='available'
       || sha256(Buffer.from(original.original.base64,'base64'))!==snapshot.bundleSha256) return held()
-    if (['apply','account-preview','undo'].includes(action) && input.reviewedFingerprint!==row.fingerprint) return held()
+    if (['apply','account-preview','undo'].includes(action) && input.reviewedFingerprint!==row.fingerprint)
+      throw new ToolRefusal('effect_evidence_unavailable',undefined,{reason:doorReason(action,'review_fingerprint_mismatch')})
     const mapped=snapshot.plan.entries.flatMap(entry=>entry.effects)
     if (mapped.some(effect=>effect.expectedRevision!==undefined || effect.attachment)) return held()
     Object.assign(evidence,{plan:row.id,fingerprint:row.fingerprint,snapshot:row.snapshot_hash,bundle:row.bundle_sha256})
@@ -79,8 +82,9 @@ export function importEffects(env:Bindings, run:(args:Args,ctx:ToolContext,fence
     return {...common,operation:'import-undo' as const,effects,evidence,import:{...imported,job,actor:ctx.agent.id,
       business:ctx.grant.business,installation:ctx.grant.installation,head:'current',writes:'unchanged',dependencies:'clear'}}
   }
-  return {surfaces:modes.map(action=>prefix+action+'.paused'), prepare, async execute(args,ctx,fence) {
-    const current=await prepare(args,ctx)
+  const named=(args:Args,ctx:ToolContext)=>prepare(args,ctx).catch(error=>{throw error instanceof DoorError ? doorRefusal(String(args.action),error.code,error.details) : error})
+  return {surfaces:modes.map(action=>prefix+action+'.paused'), prepare:named, async execute(args,ctx,fence) {
+    const current=await named(args,ctx)
     if (canonicalJson(current.evidence)!==canonicalJson(fence.plan.evidence) || canonicalJson(current.effects)!==canonicalJson(fence.plan.effects)) return held()
     const guarded=sponsorFence(ctx,fence), e=current.evidence
     guarded.sql+=' AND '+importEnabled

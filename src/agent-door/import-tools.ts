@@ -5,9 +5,9 @@ import { nativeAccess, nativeAudit, nativeCall } from './native'
 
 import { receiverSponsor } from './receiver-sponsor'
 import { importEffects, importPrincipal, importEnabled } from './import-effects'
+import { doorReason, importInputSchema, inputReason } from './import-input'
 import type { EffectFence } from './effect-authority'
 
-const actions = ['uploads', 'plan', 'account-preview', 'apply', 'reconcile', 'account-adopt', 'undo']
 const scope = 'imports:write'
 
 /** Reuse the bounded PagerDuty import workflow under the agent's live native authority. */
@@ -21,12 +21,16 @@ export function importTools(env: Bindings): ToolDefinition[] {
       access.guard.sql+=' AND '+importEnabled
     }
     if(args.action==='account-adopt' && !ctx.scopes.includes('access:write')) throw new ToolRefusal('insufficient_scope')
+    const reason=inputReason(String(args.action),args.input as Record<string,unknown>)
+    if(reason){
+      if(!await env.DB.prepare('SELECT 1 WHERE '+importEnabled).first()) throw new ToolRefusal('import_disabled')
+      throw new ToolRefusal('invalid_arguments',reason,{reason})
+    }
     return access
   }
   async function affected(args:Record<string,unknown>,ctx:ToolContext) {
     const {member}=await current(args,ctx)
-    const {planId,reviewedFingerprint}=args.input as Record<string,unknown>
-    if(typeof planId!=='string' || typeof reviewedFingerprint!=='string') throw new ToolRefusal('invalid_arguments')
+    const {planId,reviewedFingerprint}=args.input as {planId:string;reviewedFingerprint:string}
     return nativeCall(()=>adoptionPeople(env.DB,member.id,planId,reviewedFingerprint))
   }
   async function run(args:Record<string,unknown>,ctx:ToolContext,fence?:EffectFence) {
@@ -65,20 +69,20 @@ export function importTools(env: Bindings): ToolDefinition[] {
       })
       const sponsor=async()=>JSON.stringify([await receiverSponsor(env,access),ctx.agent.id,ctx.clientId,ctx.consent])
       const response=await nativeCall(()=>runImport(request,env,member,authority,true,fence?importPrincipal(ctx):undefined,sponsor))
-      const result=await response.json() as {code?:string;error?:string}
+      const result=await response.json() as {code?:string;error?:string;details?:{reason?:unknown}}
       // A switch closed inside the write aborts the batch as the kit's generic conflict; say why.
       if(fence && !response.ok && result.error==='import_door_conflict'
         && !await env.DB.prepare("SELECT 1 FROM ik_door_settings WHERE installation_id='oncall' AND enabled=1").first())throw new ToolRefusal('import_disabled')
-      if(!response.ok)throw new ToolRefusal(result.code ?? result.error ?? 'import_refused',result.error,{reason:result.error})
+      // Oncall's own refusals carry a sentence beside their code. The import door's carry a code alone.
+      if(!response.ok)throw new ToolRefusal(result.code ?? result.error ?? 'import_refused',result.error,
+        {reason:result.code || !result.error ? result.error : doorReason(String(args.action),result.error,result.details)})
       return {result}
   }
   return [{
     name:'oncall.imports.pagerduty', title:'Move a saved PagerDuty account',
-    description:'Upload checksummed chunks, plan the file, preview workspace adoption with reviewed peopleLinks, apply the paused import, reconcile it, and adopt using both preview fingerprints. Adoption requires access:write and a company policy permitting wider access for the reviewed people.',
+    description:'Upload checksummed chunks, plan the file, apply the paused import, reconcile it, preview workspace adoption with reviewed peopleLinks, and adopt using both preview fingerprints. Adoption requires access:write and a company policy permitting wider access for the reviewed people. The guide “Move a PagerDuty account into Oncall” shows each call.',
     scope, readOnly:false, classes:['standard','access'], clauses:['OC-038','OC-040'], untrusted:true,
-    inputSchema:{type:'object', properties:{
-      action:{type:'string',enum:actions}, input:{type:'object'},
-    }, required:['action','input'], additionalProperties:false},
+    inputSchema:importInputSchema,
     outputSchema:{type:'object'},
     async classify(args,ctx) {
       if(args.action==='account-adopt') {
