@@ -239,8 +239,7 @@ async function save(env: Bindings, ctx: ToolContext, proposal: ScheduleChange, o
   const actor = nativeActor(access, ctx), at = new Date(ctx.now()).toISOString()
   const append = (kind: string, text: string) => access.state.audit.push({ id: crypto.randomUUID(), at, actor: actor.id, kind, text, metadata: { agent: actor.agent } } satisfies Entry)
   append('schedule-change', `Saved ${next.name} revision ${next.revision} (${operation}). ${review ? `Native review SHA-256 ${review.digest}, ${new Date(review.from).toISOString()} to ${new Date(review.to).toISOString()}. ` : ''}No page was sent.`)
-  // Schedule notices are undelivered native obligations. Their associated audit entries retain the machine, sponsor and actual policy approvers.
-  for (const notice of notices) append('schedule-change-notice', `Recorded schedule-change notice ${notice.id}, ${next.name} revision ${next.revision}; no notice was sent.`)
+  // Each person's notice is its own schedule record, with this schedule and revision. This one entry retains the machine, sponsor and actual policy approvers.
   access.guard = { sql: `${access.guard.sql} AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)`, values: [...access.guard.values, snapshot.revision] }
   nativeAudit(env, ctx, 'agent-schedule-' + operation, next.id)
   await persistNative(env, access, token => [
