@@ -34,6 +34,9 @@ export function incidentReader(w, inspect, secrets) {
     assert.equal(evidence.distinctAcceptedMembers, distinct)
     assert.deepEqual(evidence.delivery, {tracking:'unavailable', confirmed:0, unknownAfterAcceptance:expected.accepted ?? 0})
     assert.equal(evidence.pages.length, evidence.recordedPages)
+    const answer = incident.timeline.find(row => row.lifecycle?.to === 'acknowledged')
+    const listed = (await invoke('oncall.alerts.list', {service:incident.service, limit:100})).data.alerts.find(row => row.id === alert.id)
+    assert.deepEqual(listed.acknowledged, answer ? {by:answer.actor, at:answer.at} : null, 'The alert list names who answered')
     assert.deepEqual((await inspect(name)).runs, runs, 'Read changed the run or page log')
     for (const page of evidence.pages) {
       assert.equal(page.alert, alert.id)

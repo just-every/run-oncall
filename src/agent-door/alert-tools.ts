@@ -1,4 +1,6 @@
-import type { Alert, Event, State } from '../family/response-operations/domain'
+import type { Alert, Event, Incident, State } from '../family/response-operations/domain'
+import { firstAnswer } from '../family/response-operations/on-call-notifications/answer'
+import { visibleIncidents } from './incident-list'
 import type { IntakeReceipt } from '../intake/model'
 import { ToolRefusal, type ToolContext } from '../modules/agent-door/index.ts'
 import type { Bindings } from '../auth.server'
@@ -76,6 +78,12 @@ export function projectMovedAlerts(state: State, moved: Set<string>) {
   }, alert))
 }
 
+/** Who answered first and when, as the alert page shows it. Null means these incidents and the alert record no answer. */
+export function alertAcknowledged(alert: Alert, incidents: Incident[]) {
+  const answer = firstAnswer(alert, incidents.filter(incident => incident.alerts.includes(alert.id)))
+  return answer ? { by: answer.actor, at: answer.at } : null
+}
+
 /** Set while pages for this alert are held or lowered. Null means it pages as its service says. */
 export function alertQuiet(state: State, alert: Alert, now: number) {
   const quiet = liveQuiet(state, alert, now)
@@ -102,6 +110,7 @@ export async function listAlerts(env: Bindings, args: Record<string, unknown>, c
     } catch { throw new ToolRefusal('invalid_cursor') }
   }
   const limit = Number(args.limit ?? 50), page = rows.slice(after + 1, after + 1 + limit)
-  return { alerts: page.map(alert => ({ ...projectAlert(access.state, alert), quiet: alertQuiet(access.state, alert, ctx.now()) })), pageEvidence: await alertPages(env, page),
+  const incidents = visibleIncidents(access)
+  return { alerts: page.map(alert => ({ ...projectAlert(access.state, alert), acknowledged: alertAcknowledged(alert, incidents), quiet: alertQuiet(access.state, alert, ctx.now()) })), pageEvidence: await alertPages(env, page),
     ...(after + 1 + limit < rows.length ? { nextCursor: btoa(JSON.stringify({ query, id: page.at(-1)!.id })) } : {}) }
 }

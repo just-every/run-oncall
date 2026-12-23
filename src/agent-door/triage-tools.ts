@@ -7,7 +7,7 @@ import { resolveIncidentAlias } from '../incident-workflows/relations'
 import { changeHash } from '../changes/credentials'
 import { canonical } from '../paging-store'
 import { nativeAccess, nativeCall } from './native'
-import { alertQuiet, projectAlert } from './alert-tools'
+import { alertAcknowledged, alertQuiet, projectAlert } from './alert-tools'
 import { isPageAlert } from '../manual-pages/page-alert'
 
 /** Scope the search input before matching, counting or selecting a page. */
@@ -45,7 +45,7 @@ export async function listTriage(env: Bindings, args: Record<string, unknown>, c
   }
   const limit = Number(args.limit ?? 25)
   const items = rows.slice(offset, offset + limit).map(row => {
-    if (row.kind === 'alert') return { ...projectAlert(scoped, alerts.find(alert => alert.id === row.id)!), quiet: alertQuiet(scoped, alerts.find(alert => alert.id === row.id)!, ctx.now()),
+    if (row.kind === 'alert') return { ...projectAlert(scoped, alerts.find(alert => alert.id === row.id)!), acknowledged: alertAcknowledged(alerts.find(alert => alert.id === row.id)!, incidents), quiet: alertQuiet(scoped, alerts.find(alert => alert.id === row.id)!, ctx.now()),
       kind: row.kind, triageStatus: row.triageStatus }
     const incident = incidents.find(incident => incident.id === row.id)!
     return { ...incident, erasureConfirmation: `erase ${incident.id}`, kind: row.kind, triageStatus: row.triageStatus }
