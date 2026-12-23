@@ -12,6 +12,7 @@ import {heldByWindow, openingEvent} from '../imported-window';
 import {handoff} from './handoff';
 import {pageSignInLink} from './page-sign-in';
 import {eligibility} from './eligibility';
+import {liveQuiet} from '../../../quiet/model';
 
 type Mail = NonNullable<ReturnType<typeof pagingMail>>;
 type Attempt = {attempt: 1; id: string; statement: D1PreparedStatement; message: MailMessage | null; page: DuePage};
@@ -176,16 +177,20 @@ export async function recheckEmailPages(db: D1Database, env: Bindings, mail: Mai
     const alert = state.alerts.find(alert => alert.id === alertId), run = alert?.onCall;
     const record = run?.records.find(record => 'email:' + record.id === id);
     const page = alert && run && record ? {alert, run, record} : null;
-    const {refusal, message} = page ? await compose(page) : {refusal: null, message: null};
+    // A hold ends the wait: its own end pages again when nobody has answered by then.
+    const quiet = alert && liveQuiet(state, alert, at);
+    const {refusal, message} = quiet?.mode === 'hold' ? {refusal: `Stopped before sending: pages held until ${quiet.until}`, message: null}
+      : page ? await compose(page) : {refusal: null, message: null};
     const now = Date.now();
     if (page && message) {
       const guard = eligibility(env, 'email', {id, page, attempt: 1});
       const statement = db.prepare(`UPDATE oc_page_deliveries AS d SET status='sending',attempts=1,detail=NULL,updated_at=?
-        WHERE id=? AND status='retry' AND attempts=0 AND EXISTS (${guard.sql})`).bind(now, id, ...guard.values);
+        WHERE id=? AND status='retry' AND attempts=0 AND next_attempt<=? AND EXISTS (${guard.sql})`).bind(now, id, at, ...guard.values);
       if ((await statement.run()).meta.changes === 1) return sendClaimedEmailPage(db, env, mail, {attempt: 1, id, statement, message, page});
     }
-    await db.prepare("UPDATE oc_page_deliveries SET status='skipped',detail=?,updated_at=? WHERE id=? AND status='retry' AND attempts=0")
-      .bind(refusal ?? 'Stopped before sending: alert, escalation, recipient or rule no longer eligible', now, id).run();
+    // Another pass may have asked meanwhile and put the page back to wait: its next time has moved, and it stays owed.
+    await db.prepare("UPDATE oc_page_deliveries SET status='skipped',detail=?,updated_at=? WHERE id=? AND status='retry' AND attempts=0 AND next_attempt<=?")
+      .bind(refusal ?? 'Stopped before sending: alert, escalation, recipient or rule no longer eligible', now, id, at).run();
   })));
 }
 
