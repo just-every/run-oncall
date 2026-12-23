@@ -8156,7 +8156,7 @@
       "executable": false
     },
     "tests/runtime.mjs": {
-      "sha256": "bc7475f8b3604e215454bd846ff9e281337fb814638c4be1f793b7214a674e4c",
+      "sha256": "d2c3137ff3ef688bb7f1d0c0442a7c4099a1f0b374e14f7865b2b33351e2f831",
       "executable": false
     },
     "tests/sns-signer.mjs": {
@@ -8172,7 +8172,7 @@
       "executable": false
     },
     "tests/transfer.mjs": {
-      "sha256": "df97b3147737fd22bd33e432b379675fffd938543126540188768e263093d066",
+      "sha256": "13815a7a475cf85f78e9031085b08f9f6f00e949153f83a450a61d12d294a0a4",
       "executable": false
     },
     "tests/triage-time-fixture.mjs": {
@@ -8196,7 +8196,7 @@
       "executable": false
     },
     "tests/worker.mjs": {
-      "sha256": "f8990f3439c17e4c3838b948edc3b1c6e493233ab35d3d6eaa1e8fae9455f9de",
+      "sha256": "d440ca8237b8a0c1caec68d374e0397dce160536ee8ef23f0f800d33ebbc9a32",
       "executable": false
     },
     "tests/working-week.mjs": {

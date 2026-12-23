@@ -6,7 +6,7 @@ import {fixtureDatabase} from './fixture-database.mjs'
 import {spawn,execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
 import {createServer} from 'node:net'
-import {randomBytes,createHash} from 'node:crypto'
+import {randomBytes,randomInt,createHash} from 'node:crypto'
 import http from 'node:http'
 import {workerDiagnostics} from './diagnostics.mjs'
 // automation-runtime: part of this public journey.
@@ -15,6 +15,18 @@ const {Miniflare,convertV4MiniflareOptions}=await import(pathToFileURL(createReq
 const {unstable_splitSqlQuery:split}=require('wrangler');
 const walk=async dir=>(await Promise.all((await readdir(dir,{withFileTypes:true})).map(e=>e.isDirectory()?walk(join(dir,e.name)):[join(dir,e.name)]))).flat();
 const types={'.js':'ESModule','.mjs':'ESModule','.cjs':'CommonJS','.wasm':'CompiledWasm','.bin':'Data','.txt':'Text','.html':'Text','.sql':'Text'};
+
+// A Worker keeps one port across its stops and restarts. A port the system picks
+// (listen on 0) can go to any outgoing connection while the Worker is down, so
+// take one below the range systems pick from (32768 on Linux, 49152 on macOS).
+export async function workerPort() {
+ for(;;){
+  const port=20000+randomInt(12000),socket=createServer();
+  const free=await new Promise((r,fail)=>{socket.once('error',error=>error.code==='EADDRINUSE'?r(false):fail(error));socket.listen(port,'127.0.0.1',()=>r(true));});
+  if(!free)continue;
+  await new Promise(r=>socket.close(r));return port;
+ }
+}
 
 export function fixtureDurableObjects(config) {
  const sqlite=new Set((config.migrations??[]).flatMap(migration=>migration.new_sqlite_classes??[]));
@@ -133,8 +145,7 @@ export async function automationRuntime(edge=()=>new Response('refused',{status:
   if(native.clock!==undefined)modules.unshift({type:'ESModule',path:join(build,'.automation-clock.mjs'),contents:workspaceFixture(config.main,{clock:true,initialTime:native.clock,requestOrigin:native.requestOrigin,d1Clock:native.d1Clock})});
  }
  await loadBuild();
- const freePort=async()=>{const socket=createServer();await new Promise(r=>socket.listen(0,'127.0.0.1',r));const selected=socket.address().port;await new Promise(r=>socket.close(r));return selected;};
- let port=await freePort();
+ let port=await workerPort();
  const secret=randomBytes(32).toString('hex');let mf,db,origin='http://127.0.0.1:'+port;
  const options=()=>convertV4MiniflareOptions({host:'127.0.0.1',port,cf:false,unsafeTriggerHandlers:true,resourcePersistencePath:join(directory,'data'),workers:[{name:'app',modules,modulesRoot:build,compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,bindings:{SESSION_SECRET:secret,AUTH_LOCAL:'true',AUTH_ORIGIN:origin,OWNER_EMAIL:'synthetic-oncall-owner@example.test',...(native.bindings?.(origin)??{})},d1Databases:{DB:'automation-db'},durableObjects:fixtureDurableObjects(config),outboundService:edge,...(config.assets?{assets:{directory:join(buildRoot,'client'),binding:'ASSETS',routerConfig:{has_user_worker:true,invoke_user_worker_ahead_of_assets:true}}}:{})}]});
  async function start(){
@@ -143,7 +154,7 @@ export async function automationRuntime(edge=()=>new Response('refused',{status:
   for(let attempt=0;attempt<3;attempt++){
    mf=new Miniflare(options());
    try{origin=(await mf.ready).origin;db=await mf.getD1Database('DB','app');recordOwnedProcesses();return;}
-   catch(error){await mf.dispose().catch(()=>{});if(error.code!=='ERR_ADDRESS_IN_USE'||attempt===2)throw error;port=await freePort();origin='http://127.0.0.1:'+port;}
+   catch(error){await mf.dispose().catch(()=>{});if(error.code!=='ERR_ADDRESS_IN_USE'||attempt===2)throw error;port=await workerPort();origin='http://127.0.0.1:'+port;}
   }
  }
  await start();
@@ -218,8 +229,7 @@ export function durableSnapshot(w) {
 }
 
 export async function localWorker(bindings = {}, {persistTo,clock=false,fetchSource='',workspaceSource='',outboundLedger=false,requestOrigin,d1PlacementMeta} = {}) {
- const dir=await mkdtemp(join(tmpdir(),'oncall-flow-')),socket=createServer()
- await new Promise(r=>socket.listen(0,'127.0.0.1',r));const port=socket.address().port;await new Promise(r=>socket.close(r))
+ const dir=await mkdtemp(join(tmpdir(),'oncall-flow-')),port=await workerPort()
  const persist=persistTo??dir;
  const ledger=outboundLedger?join(dir,'outbound.jsonl'):'';
  if(ledger)await writeFile(ledger,'',{mode:0o600});

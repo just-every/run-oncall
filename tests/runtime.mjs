@@ -5,13 +5,12 @@ import {fileURLToPath} from 'node:url'
 import http from 'node:http'
 import {fixtureDatabase} from './fixture-database.mjs'
 import assert from 'node:assert/strict'
-import {heldWorkspace,ruleDeclarationAuditFault} from './worker.mjs'
+import {heldWorkspace,ruleDeclarationAuditFault,workerPort} from './worker.mjs'
 import {spawn,spawnSync,execFileSync} from 'node:child_process'
 import {mkdtemp,rm,mkdir,readdir,copyFile,writeFile,readFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import {createHmac,pbkdf2Sync,createHash,randomBytes} from 'node:crypto'
-import {createServer} from 'node:net'
 
 const runtimePart=process.env.ONCALL_RUNTIME_PART??'all'
 if(!['all','core','machines','agents','delivery'].includes(runtimePart))throw Error(`Unknown runtime journey: ${runtimePart}`)
@@ -301,7 +300,7 @@ async function awaitingCoordinationAuthority({ origin, request, cookie, incident
 // Each request closes its connection: a pooled one the local Worker closed while the test read D1 through wrangler would fail the next request before it is sent.
 const fetch = (url, init = {}) => globalThis.fetch(url, { ...init, headers: { ...init.headers, connection: "close" } });
 let persist = await mkdtemp(join(tmpdir(), "oncall-test-"));
-const port = await new Promise((resolve) => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); }); });
+const port = await workerPort();
 const origin = `http://127.0.0.1:${port}`;
 const buildConfig=JSON.parse(await readFile('dist/server/wrangler.json','utf8'));
 const deployment={sourceSha:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),fingerprint:createHash('sha256').update(await readFile(resolve('dist/server',buildConfig.main))).digest('hex'),versionId:null};

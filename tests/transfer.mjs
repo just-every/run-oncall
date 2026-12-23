@@ -8,12 +8,11 @@ import {tmpdir} from 'node:os'
 import {dirname,join,relative} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {spawn,execFileSync} from 'node:child_process'
-import {createServer} from 'node:net'
 import {readDevKey,signInAs} from '../src/modules/operator-auth/dev/sign-in-as.mjs'
 import {hashToken} from '../src/modules/operator-auth/crypto.mjs'
 import {fixtureDatabase} from './fixture-database.mjs'
 import assert from 'node:assert/strict'
-import {ownerDoor,localWorker} from './worker.mjs'
+import {ownerDoor,localWorker,workerPort} from './worker.mjs'
 import {approvalsKept} from './agent-door-runtime.mjs'
 import {localPart,mail,recoveryRules} from './email-fixtures.mjs'
 import {checkpointRoundTrip,checkpointErasureCli} from './checkpoint-cli.mjs'
@@ -204,7 +203,7 @@ export async function isolatedEntrypoint(url){
 
 // managed: part of this public journey.
 export async function managedSeed(bindings={}){
- const socket=createServer();await new Promise(r=>socket.listen(0,'127.0.0.1',r));const port=socket.address().port;await new Promise(r=>socket.close(r))
+ const port=await workerPort()
  const origin=`http://127.0.0.1:${port}`,children=[],env={...process.env,CI:'true',RER_SERVER_JOURNEY:'1',WRANGLER_SEND_METRICS:'false',...bindings}
  const safe=s=>s.replace(/#rer-dev=[^\s"']+/g,'#rer-dev=[redacted]').replace(/\?token=[^\s"']+/g,'?token=[redacted]')
  const commandOutcomes=[]
