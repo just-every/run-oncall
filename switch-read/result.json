@@ -1,0 +1,263 @@
+{
+ "about": "What the dry run said about incidents whose right answer is known. An event the dry run left out, because the file gives it no start or service, counts as \"unknown\".",
+ "first": {
+  "dryRunOnTheAgentsEvents": {
+   "right": 31,
+   "of": 62,
+   "byVerdict": {
+    "old": {"right": 11, "wrong": 2},
+    "new": {"right": 0, "wrong": 2},
+    "same": {"right": 16, "wrong": 23},
+    "unknown": {"right": 4, "wrong": 4}
+   },
+   "wrong": [
+    {"id": "Q121367323150E", "at": "2026-10-13T14:20:10.000Z", "title": "Checkout error rate above 5%", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q5F008C7EBE520", "at": "2026-10-14T09:41:32.000Z", "title": "Label queue older than 10 minutes", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QB29758D139D70", "at": "2026-10-16T11:55:20.000Z", "title": "Card payments timing out", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q4AAA6696BA2C0", "at": "2026-10-17T16:08:51.000Z", "title": "Fax gateway not answering", "truth": "unknown", "confidence": "clear", "said": "old"},
+    {"id": "Q35E68E0589E9A", "at": "2026-10-17T20:31:26.000Z", "title": "Checkout queue growing", "truth": "new", "confidence": "arguable", "said": "unknown"},
+    {"id": "Q61C0E50349D5E", "at": "2026-10-19T12:55:00.000Z", "title": "Checkout health check failing", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QE5944188B199A", "at": "2026-10-20T15:27:09.000Z", "title": "Invoice export failed once", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q24EDCB770DF41", "at": "2026-10-23T17:44:02.000Z", "title": "Scanner battery fleet low", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QCE92B2606AC9F", "at": "2026-10-25T02:41:15.000Z", "title": "Checkout latency above 4 s", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q689E4D8FC2DF2", "at": "2026-10-25T21:16:00.000Z", "title": "Checkout pods restarting", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q7124E02080A0B", "at": "2026-10-26T18:33:08.000Z", "title": "Tracking map tiles missing", "truth": "same", "confidence": "clear", "said": "old"},
+    {"id": "QF34D48A968620", "at": "2026-10-27T06:31:58.000Z", "title": "Stock sync behind by 120 rows", "truth": "same", "confidence": "arguable", "said": "unknown"},
+    {"id": "Q1DB62CD1DFB37", "at": "2026-10-28T02:07:36.000Z", "title": "Label printers rejecting jobs", "truth": "same", "confidence": "clear", "said": "old"},
+    {"id": "Q8434BB26FE75D", "at": "2026-10-30T03:25:17.000Z", "title": "Checkout certificate rejected by partners", "truth": "unknown", "confidence": "clear", "said": "same"},
+    {"id": "Q9422937022555", "at": "2026-10-30T19:50:28.000Z", "title": "Tracking import lagging", "truth": "same", "confidence": "clear", "said": "old"},
+    {"id": "Q5AF14AEA8D422", "at": "2026-11-03T04:18:06.000Z", "title": "Scanners offline in Trenton depot", "truth": "new", "confidence": "arguable", "said": "unknown"},
+    {"id": "Q7E35A9A2D0CEB", "at": "2026-11-03T21:25:44.000Z", "title": "Fax gateway not answering", "truth": "unknown", "confidence": "clear", "said": "old"},
+    {"id": "QAE8D493D77B64", "at": "2026-11-04T13:41:19.000Z", "title": "Label printer 7 offline", "truth": "old", "confidence": "clear", "said": "same"},
+    {"id": "Q26019413E143A", "at": "2026-11-05T05:09:27.000Z", "title": "Gift card balance check failing", "truth": "same", "confidence": "arguable", "said": "unknown"},
+    {"id": "Q0A40178B17200", "at": "2026-11-05T10:31:42.000Z", "title": "Gift card balance check failing", "truth": "old", "confidence": "clear", "said": "same"},
+    {"id": "Q9307678CEFD5B", "at": "2026-11-05T20:14:58.000Z", "title": "Label template missing", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QCE1138E23118A", "at": "2026-11-06T06:02:34.000Z", "title": "Tracking events not arriving", "truth": "same", "confidence": "clear", "said": "old"},
+    {"id": "Q013608E99AA38", "at": "2026-11-09T07:03:14.000Z", "title": "Gate sensors reporting stale data", "truth": "same", "confidence": "arguable", "said": "unknown"},
+    {"id": "Q6EB2082EE2A7F", "at": "2026-11-09T16:47:20.000Z", "title": "Checkout error rate above 5%", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QBD33CD2307811", "at": "2026-11-10T05:36:49.000Z", "title": "Checkout search returning nothing", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QE9A87202CE6C9", "at": "2026-11-11T12:29:53.000Z", "title": "Tracking page slow for customers", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q3CLEAN", "at": "2026-10-14T15:01:20.000Z", "title": "Checkout error rate above 5%", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q3NOSERVICE", "at": "2026-10-16T12:10:00.000Z", "title": "Label queue older than 10 minutes", "truth": "unknown", "confidence": "clear", "said": "same"},
+    {"id": "Q3STRANGE", "at": "2026-10-27T10:44:12.000Z", "title": "Label printer 7 offline", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q3OPEN", "at": "2026-11-03T06:18:40.000Z", "title": "Tracking events not arriving", "truth": "same", "confidence": "arguable", "said": "unknown"},
+    {"id": "Q3GHOST", "at": "2026-11-07T13:00:25.000Z", "title": "Tracking import lagging", "truth": "same", "confidence": "clear", "said": "unknown"}
+   ]
+  },
+  "dryRunOnTheImportHistory1": {
+   "right": 1,
+   "of": 46,
+   "byVerdict": {
+    "old": {"right": 0, "wrong": 12},
+    "new": {"right": 0, "wrong": 2},
+    "same": {"right": 0, "wrong": 29},
+    "unknown": {"right": 1, "wrong": 2}
+   },
+   "wrong": [
+    {"id": "Q121367323150E", "at": "2026-10-13T14:20:10.000Z", "title": "Checkout error rate above 5%", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q5F008C7EBE520", "at": "2026-10-14T09:41:32.000Z", "title": "Label queue older than 10 minutes", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QB7DEBB6980610", "at": "2026-10-15T06:12:05.000Z", "title": "Stock sync behind by 400 rows", "truth": "old", "confidence": "clear", "said": "unknown"},
+    {"id": "Q833DFE1BB1E2C", "at": "2026-10-15T18:03:44.000Z", "title": "Tracking page slow for customers", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QB29758D139D70", "at": "2026-10-16T11:55:20.000Z", "title": "Card payments timing out", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q4AAA6696BA2C0", "at": "2026-10-17T16:08:51.000Z", "title": "Fax gateway not answering", "truth": "unknown", "confidence": "clear", "said": "old"},
+    {"id": "Q35E68E0589E9A", "at": "2026-10-17T20:31:26.000Z", "title": "Checkout queue growing", "truth": "new", "confidence": "arguable", "said": "unknown"},
+    {"id": "QDD46D75A9E29C", "at": "2026-10-18T03:30:12.000Z", "title": "Scanners offline in Newark depot", "truth": "old", "confidence": "clear", "said": "unknown"},
+    {"id": "Q61C0E50349D5E", "at": "2026-10-19T12:55:00.000Z", "title": "Checkout health check failing", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q73B24D28153E2", "at": "2026-10-20T06:14:25.000Z", "title": "Checkout database connections exhausted", "truth": "old", "confidence": "clear", "said": "unknown"},
+    {"id": "QE5944188B199A", "at": "2026-10-20T15:27:09.000Z", "title": "Invoice export failed once", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q8BBF57B28F86F", "at": "2026-10-21T08:05:40.000Z", "title": "Stock sync stopped", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q33451AC5EECAF", "at": "2026-10-22T20:10:18.000Z", "title": "Coupon service errors at checkout", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q24EDCB770DF41", "at": "2026-10-23T17:44:02.000Z", "title": "Scanner battery fleet low", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q6CE7AD7494B47", "at": "2026-10-24T05:20:33.000Z", "title": "Invoice run stuck at customer 218", "truth": "old", "confidence": "clear", "said": "unknown"},
+    {"id": "QD3B6392474B60", "at": "2026-10-24T13:02:47.000Z", "title": "Checkout error rate above 5%", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QCE92B2606AC9F", "at": "2026-10-25T02:41:15.000Z", "title": "Checkout latency above 4 s", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q689E4D8FC2DF2", "at": "2026-10-25T21:16:00.000Z", "title": "Checkout pods restarting", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q7124E02080A0B", "at": "2026-10-26T18:33:08.000Z", "title": "Tracking map tiles missing", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QF34D48A968620", "at": "2026-10-27T06:31:58.000Z", "title": "Stock sync behind by 120 rows", "truth": "same", "confidence": "arguable", "said": "unknown"},
+    {"id": "QD450A4F3CEA92", "at": "2026-10-27T09:12:21.000Z", "title": "Gate 3 will not open", "truth": "old", "confidence": "clear", "said": "unknown"},
+    {"id": "Q1DB62CD1DFB37", "at": "2026-10-28T02:07:36.000Z", "title": "Label printers rejecting jobs", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QFBD7B34E4AFDB", "at": "2026-10-29T04:48:55.000Z", "title": "Checkout down in two regions", "truth": "old", "confidence": "clear", "said": "unknown"},
+    {"id": "Q9422937022555", "at": "2026-10-30T19:50:28.000Z", "title": "Tracking import lagging", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q334BAAFC44D4A", "at": "2026-11-01T05:40:13.000Z", "title": "Checkout orders delayed", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q517565171828A", "at": "2026-11-02T13:30:39.000Z", "title": "Checkout error rate above 5%", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q5AF14AEA8D422", "at": "2026-11-03T04:18:06.000Z", "title": "Scanners offline in Trenton depot", "truth": "new", "confidence": "arguable", "said": "unknown"},
+    {"id": "Q7E35A9A2D0CEB", "at": "2026-11-03T21:25:44.000Z", "title": "Fax gateway not answering", "truth": "unknown", "confidence": "clear", "said": "old"},
+    {"id": "Q50D0C44E32578", "at": "2026-11-04T10:22:50.000Z", "title": "Label printer 7 offline", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QAE8D493D77B64", "at": "2026-11-04T13:41:19.000Z", "title": "Label printer 7 offline", "truth": "old", "confidence": "clear", "said": "unknown"},
+    {"id": "Q26019413E143A", "at": "2026-11-05T05:09:27.000Z", "title": "Gift card balance check failing", "truth": "same", "confidence": "arguable", "said": "unknown"},
+    {"id": "Q0A40178B17200", "at": "2026-11-05T10:31:42.000Z", "title": "Gift card balance check failing", "truth": "old", "confidence": "clear", "said": "unknown"},
+    {"id": "Q9307678CEFD5B", "at": "2026-11-05T20:14:58.000Z", "title": "Label template missing", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QB76B82F6DD585", "at": "2026-11-06T03:37:11.000Z", "title": "Invoice emails bouncing", "truth": "old", "confidence": "arguable", "said": "unknown"},
+    {"id": "QCE1138E23118A", "at": "2026-11-06T06:02:34.000Z", "title": "Tracking events not arriving", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QA6F82A2E4E219", "at": "2026-11-07T01:19:45.000Z", "title": "Checkout payment provider errors", "truth": "old", "confidence": "clear", "said": "unknown"},
+    {"id": "QF01AE58F5696C", "at": "2026-11-07T15:33:22.000Z", "title": "Gate 1 camera feed lost", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q73F9B1609FED9", "at": "2026-11-08T04:26:03.000Z", "title": "Gate 2 stuck open", "truth": "old", "confidence": "clear", "said": "unknown"},
+    {"id": "QCFFF9E1C2C4A2", "at": "2026-11-08T07:55:31.000Z", "title": "Scanner login service down", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QAB393ACB1EE0A", "at": "2026-11-08T22:11:56.000Z", "title": "Label service out of memory", "truth": "old", "confidence": "arguable", "said": "unknown"},
+    {"id": "Q013608E99AA38", "at": "2026-11-09T07:03:14.000Z", "title": "Gate sensors reporting stale data", "truth": "same", "confidence": "arguable", "said": "unknown"},
+    {"id": "Q6EB2082EE2A7F", "at": "2026-11-09T16:47:20.000Z", "title": "Checkout error rate above 5%", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QBD33CD2307811", "at": "2026-11-10T05:36:49.000Z", "title": "Checkout search returning nothing", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q8C9F90578896A", "at": "2026-11-10T14:05:07.000Z", "title": "Scanners offline in Newark depot", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QE9A87202CE6C9", "at": "2026-11-11T12:29:53.000Z", "title": "Tracking page slow for customers", "truth": "same", "confidence": "clear", "said": "unknown"}
+   ]
+  },
+  "theCompanyAgent": {
+   "right": 28,
+   "of": 62,
+   "byVerdict": {
+    "old": {"right": 10, "wrong": 3},
+    "new": {"right": 0, "wrong": 2},
+    "same": {"right": 14, "wrong": 25},
+    "unknown": {"right": 4, "wrong": 4}
+   },
+   "wrong": [
+    {"id": "Q121367323150E", "at": "2026-10-13T14:20:10.000Z", "title": "Checkout error rate above 5%", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q5F008C7EBE520", "at": "2026-10-14T09:41:32.000Z", "title": "Label queue older than 10 minutes", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QB29758D139D70", "at": "2026-10-16T11:55:20.000Z", "title": "Card payments timing out", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q4AAA6696BA2C0", "at": "2026-10-17T16:08:51.000Z", "title": "Fax gateway not answering", "truth": "unknown", "confidence": "clear", "said": "old"},
+    {"id": "Q35E68E0589E9A", "at": "2026-10-17T20:31:26.000Z", "title": "Checkout queue growing", "truth": "new", "confidence": "arguable", "said": "unknown"},
+    {"id": "Q61C0E50349D5E", "at": "2026-10-19T12:55:00.000Z", "title": "Checkout health check failing", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QE5944188B199A", "at": "2026-10-20T15:27:09.000Z", "title": "Invoice export failed once", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q24EDCB770DF41", "at": "2026-10-23T17:44:02.000Z", "title": "Scanner battery fleet low", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QCE92B2606AC9F", "at": "2026-10-25T02:41:15.000Z", "title": "Checkout latency above 4 s", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q689E4D8FC2DF2", "at": "2026-10-25T21:16:00.000Z", "title": "Checkout pods restarting", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q7124E02080A0B", "at": "2026-10-26T18:33:08.000Z", "title": "Tracking map tiles missing", "truth": "same", "confidence": "clear", "said": "old"},
+    {"id": "QF34D48A968620", "at": "2026-10-27T06:31:58.000Z", "title": "Stock sync behind by 120 rows", "truth": "same", "confidence": "arguable", "said": "unknown"},
+    {"id": "Q1DB62CD1DFB37", "at": "2026-10-28T02:07:36.000Z", "title": "Label printers rejecting jobs", "truth": "same", "confidence": "clear", "said": "old"},
+    {"id": "Q8434BB26FE75D", "at": "2026-10-30T03:25:17.000Z", "title": "Checkout certificate rejected by partners", "truth": "unknown", "confidence": "clear", "said": "new"},
+    {"id": "Q9422937022555", "at": "2026-10-30T19:50:28.000Z", "title": "Tracking import lagging", "truth": "same", "confidence": "clear", "said": "old"},
+    {"id": "Q5AF14AEA8D422", "at": "2026-11-03T04:18:06.000Z", "title": "Scanners offline in Trenton depot", "truth": "new", "confidence": "arguable", "said": "unknown"},
+    {"id": "Q7E35A9A2D0CEB", "at": "2026-11-03T21:25:44.000Z", "title": "Fax gateway not answering", "truth": "unknown", "confidence": "clear", "said": "old"},
+    {"id": "QAE8D493D77B64", "at": "2026-11-04T13:41:19.000Z", "title": "Label printer 7 offline", "truth": "old", "confidence": "clear", "said": "same"},
+    {"id": "Q26019413E143A", "at": "2026-11-05T05:09:27.000Z", "title": "Gift card balance check failing", "truth": "same", "confidence": "arguable", "said": "unknown"},
+    {"id": "Q0A40178B17200", "at": "2026-11-05T10:31:42.000Z", "title": "Gift card balance check failing", "truth": "old", "confidence": "clear", "said": "same"},
+    {"id": "Q9307678CEFD5B", "at": "2026-11-05T20:14:58.000Z", "title": "Label template missing", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QB76B82F6DD585", "at": "2026-11-06T03:37:11.000Z", "title": "Invoice emails bouncing", "truth": "old", "confidence": "arguable", "said": "new"},
+    {"id": "QCE1138E23118A", "at": "2026-11-06T06:02:34.000Z", "title": "Tracking events not arriving", "truth": "same", "confidence": "clear", "said": "old"},
+    {"id": "QF01AE58F5696C", "at": "2026-11-07T15:33:22.000Z", "title": "Gate 1 camera feed lost", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QCFFF9E1C2C4A2", "at": "2026-11-08T07:55:31.000Z", "title": "Scanner login service down", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q013608E99AA38", "at": "2026-11-09T07:03:14.000Z", "title": "Gate sensors reporting stale data", "truth": "same", "confidence": "arguable", "said": "unknown"},
+    {"id": "Q6EB2082EE2A7F", "at": "2026-11-09T16:47:20.000Z", "title": "Checkout error rate above 5%", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QBD33CD2307811", "at": "2026-11-10T05:36:49.000Z", "title": "Checkout search returning nothing", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "QE9A87202CE6C9", "at": "2026-11-11T12:29:53.000Z", "title": "Tracking page slow for customers", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q3CLEAN", "at": "2026-10-14T15:01:20.000Z", "title": "Checkout error rate above 5%", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q3NOSERVICE", "at": "2026-10-16T12:10:00.000Z", "title": "Label queue older than 10 minutes", "truth": "unknown", "confidence": "clear", "said": "same"},
+    {"id": "Q3STRANGE", "at": "2026-10-27T10:44:12.000Z", "title": "Label printer 7 offline", "truth": "same", "confidence": "clear", "said": "unknown"},
+    {"id": "Q3OPEN", "at": "2026-11-03T06:18:40.000Z", "title": "Tracking events not arriving", "truth": "same", "confidence": "arguable", "said": "unknown"},
+    {"id": "Q3GHOST", "at": "2026-11-07T13:00:25.000Z", "title": "Tracking import lagging", "truth": "same", "confidence": "clear", "said": "unknown"}
+   ]
+  }
+ },
+ "after": {
+  "supplied": {
+   "right": 58,
+   "of": 62,
+   "byVerdict": {
+    "old": {"right": 13, "wrong": 0},
+    "new": {"right": 0, "wrong": 2},
+    "same": {"right": 39, "wrong": 0},
+    "unknown": {"right": 6, "wrong": 2}
+   },
+   "wrong": [
+    {"id": "Q4AAA6696BA2C0", "at": "2026-10-17T16:08:51.000Z", "title": "Fax gateway not answering", "truth": "unknown", "confidence": "clear", "said": "old"},
+    {"id": "Q35E68E0589E9A", "at": "2026-10-17T20:31:26.000Z", "title": "Checkout queue growing", "truth": "new", "confidence": "arguable", "said": "same"},
+    {"id": "Q5AF14AEA8D422", "at": "2026-11-03T04:18:06.000Z", "title": "Scanners offline in Trenton depot", "truth": "new", "confidence": "arguable", "said": "same"},
+    {"id": "Q7E35A9A2D0CEB", "at": "2026-11-03T21:25:44.000Z", "title": "Fax gateway not answering", "truth": "unknown", "confidence": "clear", "said": "old"}
+   ]
+  },
+  "import": {
+   "right": 58,
+   "of": 62,
+   "byVerdict": {
+    "old": {"right": 13, "wrong": 0},
+    "new": {"right": 0, "wrong": 2},
+    "same": {"right": 39, "wrong": 0},
+    "unknown": {"right": 6, "wrong": 2}
+   },
+   "wrong": [
+    {"id": "Q4AAA6696BA2C0", "at": "2026-10-17T16:08:51.000Z", "title": "Fax gateway not answering", "truth": "unknown", "confidence": "clear", "said": "old"},
+    {"id": "Q35E68E0589E9A", "at": "2026-10-17T20:31:26.000Z", "title": "Checkout queue growing", "truth": "new", "confidence": "arguable", "said": "same"},
+    {"id": "Q5AF14AEA8D422", "at": "2026-11-03T04:18:06.000Z", "title": "Scanners offline in Trenton depot", "truth": "new", "confidence": "arguable", "said": "same"},
+    {"id": "Q7E35A9A2D0CEB", "at": "2026-11-03T21:25:44.000Z", "title": "Fax gateway not answering", "truth": "unknown", "confidence": "clear", "said": "old"}
+   ]
+  }
+ },
+ "eightNewCases": {
+  "givenOnce": {
+   "import": {
+    "right": 6,
+    "of": 8,
+    "byVerdict": {
+     "old": {"right": 3, "wrong": 1},
+     "new": {"right": 0, "wrong": 1},
+     "same": {"right": 3, "wrong": 0},
+     "unknown": {"right": 0, "wrong": 0}
+    },
+    "wrong": [
+     {"id": "QOWNEXPIRED1", "at": "2026-10-13T01:10:00.000Z", "title": "Billing queue stuck", "truth": "old", "confidence": "arguable", "said": "unknown"},
+     {"id": "QOWNSHORTER3", "at": "2026-10-17T22:35:00.000Z", "title": "Pump 2 pressure low", "truth": "new", "confidence": "clear", "said": "old"}
+    ]
+   },
+   "supplied": {
+    "right": 6,
+    "of": 8,
+    "byVerdict": {
+     "old": {"right": 3, "wrong": 1},
+     "new": {"right": 0, "wrong": 1},
+     "same": {"right": 3, "wrong": 0},
+     "unknown": {"right": 0, "wrong": 0}
+    },
+    "wrong": [
+     {"id": "QOWNEXPIRED1", "at": "2026-10-13T01:10:00.000Z", "title": "Billing queue stuck", "truth": "old", "confidence": "arguable", "said": "unknown"},
+     {"id": "QOWNSHORTER3", "at": "2026-10-17T22:35:00.000Z", "title": "Pump 2 pressure low", "truth": "new", "confidence": "clear", "said": "old"}
+    ]
+   }
+  },
+  "afterTheTwoCuresTheyLedTo": {
+   "import": {
+    "right": 7,
+    "of": 8,
+    "byVerdict": {
+     "old": {"right": 3, "wrong": 1},
+     "new": {"right": 1, "wrong": 0},
+     "same": {"right": 3, "wrong": 0},
+     "unknown": {"right": 0, "wrong": 0}
+    },
+    "wrong": [
+     {"id": "QOWNEXPIRED1", "at": "2026-10-13T01:10:00.000Z", "title": "Billing queue stuck", "truth": "old", "confidence": "arguable", "said": "unknown"}
+    ]
+   },
+   "supplied": {
+    "right": 7,
+    "of": 8,
+    "byVerdict": {
+     "old": {"right": 3, "wrong": 1},
+     "new": {"right": 1, "wrong": 0},
+     "same": {"right": 3, "wrong": 0},
+     "unknown": {"right": 0, "wrong": 0}
+    },
+    "wrong": [
+     {"id": "QOWNEXPIRED1", "at": "2026-10-13T01:10:00.000Z", "title": "Billing queue stuck", "truth": "old", "confidence": "arguable", "said": "unknown"}
+    ]
+   }
+  }
+ },
+ "differencesOfTheFirstRun": {
+  "dryRunWrong": 25,
+  "itsWordsMisledTheAgent": 2,
+  "nobodyCanKnowFromAnExport": 2,
+  "examinationTooCareful": 2
+ },
+ "storeBeforeAndAfter": {
+  "tables": 201,
+  "messagesSent": 0,
+  "otherRequests": 0,
+  "changedByTheCall": [
+   "oc_dry_runs: its answer",
+   "agent_door_calls, _audit, _usage, _relay, _agents and oc_admin_audit, oc_audit_identities, oc_audit_clock: the record every agent call leaves"
+  ],
+  "changedWithoutAnyDryRun": [
+   "oa_limits"
+  ]
+ }
+}
