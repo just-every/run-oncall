@@ -34,7 +34,7 @@ import type { EmailAddress, EmailVersion, EmailSample, EmailReceipt, EmailQuaran
 import { validateIntakeArchive, type IntakeSource, type IntakeReceipt } from '../../intake/model.ts';
 import { reviewCommand, validateReviewFields, validateLifecycleEntry } from '../../reviews/review-controls.ts';
 import { dependencies, validateChangeArchive, type ChangeRecord, type ChangeSource } from "../../changes/model.ts";
-import { incidentControl, isResponseChange, validateIncidentControls } from "./incident-controls.ts";
+import { incidentControl, isResponseChange, recoveryEvidence, validateIncidentControls } from "./incident-controls.ts";
 import { validateTriageRecords, type TriageRecord } from "./triage.ts";
 import type { AlertUrgencyEntry, Urgency, UrgencyDecision, UrgencyRule } from '../../urgency/types.ts';
 import { admitAlertUrgency, declarationUrgency, serviceUrgency } from '../../urgency/model.ts';
@@ -448,7 +448,8 @@ export function admit(state: State, input: any, at = new Date().toISOString(), e
   admissionAudits.set(event, audit);
   return { event, alert: alert?.id ?? null, duplicate: false };
 }
-export function command(state:State,actor:Member,input:any,at=new Date().toISOString(),context:PolicyContext={policies:[],eligible:{}}) {
+/** `origin` is this installation's address, so that a recovery its sources reported can be linked as the evidence. */
+export function command(state:State,actor:Member,input:any,at=new Date().toISOString(),context:PolicyContext={policies:[],eligible:{}},origin?:string) {
   if(actor.agent&&!actor.machine)fail('Invalid agent actor',403);
   const grouping = input.type === 'merge-incidents' || input.type === 'split-incident';
   const priorEntries=actor.agent?new Set(state.incidents.flatMap(i=>i.timeline.map(e=>e.id))):null,priorAudit=state.audit.length;
@@ -473,7 +474,7 @@ export function command(state:State,actor:Member,input:any,at=new Date().toISOSt
   }
   const responseRevision = isResponseChange(input.type) ? state.incidents.find(i=>i.id===input.incident)?.revision : undefined;
   const beforeLinks = grouping ? state.incidents.map(i=>({id:i.id,alerts:[...i.alerts],marker:i.sourceRecovery?structuredClone(i.sourceRecovery):undefined})) : [];
-  const result=input.type==='page'?pageCommand(state,actor,input,at):['snooze','cancel-deadline','acknowledgment-timeout'].includes(input.type)?deadlineCommand(state,actor,input,at,context):['manual-page','user-assignment','request-responders','respond-request','cancel-request'].includes(input.type)?manualCommand(state,actor,input,at,context,data=>applyCommand(state,actor,data,at) as Incident):applyCommand(state,actor,input,at);
+  const result=input.type==='page'?pageCommand(state,actor,input,at):['snooze','cancel-deadline','acknowledgment-timeout'].includes(input.type)?deadlineCommand(state,actor,input,at,context):['manual-page','user-assignment','request-responders','respond-request','cancel-request'].includes(input.type)?manualCommand(state,actor,input,at,context,data=>applyCommand(state,actor,data,at) as Incident):applyCommand(state,actor,input,at,origin);
   for (const prior of beforeLinks) {
     const changed=state.incidents.find(i=>i.id===prior.id)!;
     if(JSON.stringify(prior.alerts)===JSON.stringify(changed.alerts))continue;
@@ -516,6 +517,7 @@ function applyCommand(
   actor: Member,
   input: any,
   at = new Date().toISOString(),
+  origin?: string,
 ) {
   authority(state, actor, ["service", "service-dependencies", "service-template", "template-delegate", "grouping-delegate", "policy", "member"].includes(input.type));
   if (input.type === 'checklist-standing') return standingChecklistCommand(state,actor,input,at);
@@ -734,7 +736,7 @@ function applyCommand(
   if (incident.mergedInto && !["complete","accept-action"].includes(input.type)) fail("This incident is a retained alias; open the merged incident",409);
   if (input.revision !== incident.revision)
     fail("Incident changed. Reload before applying your edit.", 409);
-  const controlled = incidentControl(state, actor, incident, input, at);
+  const controlled = incidentControl(state, actor, incident, input, at, origin);
   if (controlled) return incident;
   const reviewResult = reviewCommand(state, actor, incident, input, at);
   if (reviewResult !== null) {
@@ -771,8 +773,9 @@ function applyCommand(
       incident.assignee = responder;
     }
     if (input.state === "recovered") {
-      incident.recovery = link(input.evidence);
-      if (!incident.recovery) fail("Recovery evidence URL is required");
+      const evidence = recoveryEvidence(state, incident, input.evidence, origin);
+      incident.recovery = evidence.url;
+      if (evidence.reported) description += `. ${evidence.reported}`;
     }
     if (input.state === "resolved" && !incident.recovery)
       fail("Recovery must be evidenced before resolution");

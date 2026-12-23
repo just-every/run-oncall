@@ -1,4 +1,14 @@
 import { fail, link, text, type Incident, type Member, type State } from './domain.ts';
+import { alertAddress, reportedRecovery } from '../../response-policy/reported-recovery.ts';
+
+/** What a person links always wins. Without a link the sources' own report is the evidence, and nothing else is. */
+export function recoveryEvidence(state: State, incident: Incident, supplied: unknown, origin?: string): {url: string; reported?: string} {
+  const url = link(supplied);
+  if (url) return {url};
+  const report = origin ? reportedRecovery(state, incident) : undefined;
+  if (!report) fail('Recovery evidence URL is required. No monitoring source reports this incident as recovered');
+  return {url: alertAddress(origin!, report.alert), reported: `The monitoring source reported recovery at ${report.event.acceptedAt}`};
+}
 
 export function incidentAssignee(i: Incident): string | null {
   return i.assignee === undefined ? i.commander : i.assignee;
@@ -7,7 +17,7 @@ export const incidentUrgency = (i: Incident) => i.urgency ?? (i.severity === 'cr
 export const incidentUpdated = (i: Incident) => new Date(i.timeline.at(-1)?.at ?? i.createdAt).toISOString();
 export const isResponseChange = (type: string) => ['assign-role', 'reassign', 'set-priority', 'set-urgency', 'set-severity'].includes(type);
 
-export function incidentControl(state: State, actor: Member, i: Incident, input: any, at: string): boolean {
+export function incidentControl(state: State, actor: Member, i: Incident, input: any, at: string, origin?: string): boolean {
   if (!isResponseChange(input.type) && !['bulk-acknowledge', 'bulk-resolve'].includes(input.type)) return false;
   const previousState=i.state;
   let description: string;
@@ -49,11 +59,10 @@ export function incidentControl(state: State, actor: Member, i: Incident, input:
     description = `declared → acknowledged${suffix}`;
   } else {
     if (i.state === 'resolved') fail('Incident is already resolved', 409);
-    const evidence = link(input.evidence);
-    if (!evidence) fail('Recovery evidence URL is required');
-    i.recovery = evidence;
+    const evidence = recoveryEvidence(state, i, input.evidence, origin);
+    i.recovery = evidence.url;
     i.state = 'resolved';
-    description = `Resolved with human recovery attestation ${evidence}${suffix}`;
+    description = evidence.reported ? `Resolved. ${evidence.reported}${suffix}` : `Resolved with human recovery attestation ${evidence.url}${suffix}`;
   }
   i.revision++;
   i.timeline.push({id: crypto.randomUUID(), at, actor: actor.id, kind: input.type, text: description,

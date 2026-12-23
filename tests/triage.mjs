@@ -929,8 +929,18 @@ try {
   ok(await req('/api/command', {type: 'member', id: backup.id, role: 'responder', active: true}));
   awaiting = ok(await req('/api/command', {type: 'assign-role', incident: awaiting.id, revision: awaiting.revision, role: 'commander', member: backup.id, reason: 'Transfer the pending resolution review'}));
   assert.equal(awaiting.sourceRecovery.reminder.commander, backup.id); assert.equal(awaiting.sourceRecovery.reminder.id, marker.reminder.id);
-  for (const fields of [{reason: '', evidence: 'https://example.test/recovery'}, {reason: 'Source green; customer recovery needs verification', evidence: ''}]) ok(await req('/api/command', {type: 'bulk-resolve', incident: awaiting.id, revision: awaiting.revision, ...fields}), 400);
-  assert.deepEqual(incidentAt(await snapshot(), awaiting.id), awaiting, 'a recovered declared incident still requires both human summary and evidence');
+  ok(await req('/api/command', {type: 'bulk-resolve', incident: awaiting.id, revision: awaiting.revision, reason: '', evidence: 'https://example.test/recovery'}), 400);
+  assert.deepEqual(incidentAt(await snapshot(), awaiting.id), awaiting, 'a recovered declared incident still requires a human summary');
+  // Nothing reports on this incident, so a person has to supply the evidence.
+  const unreported = ok(await req('/api/command', {type: 'declare', service: recoveryService.id, severity: 'critical', title: synthetic(), summary: 'No monitoring source reports on this', alerts: []}));
+  ok(await req('/api/command', {type: 'bulk-resolve', incident: unreported.id, revision: unreported.revision, reason: 'Looks over', evidence: ''}), 400);
+  assert.deepEqual(incidentAt(await snapshot(), unreported.id), unreported, 'without a reported recovery the evidence is still required');
+  awaiting = ok(await req('/api/command', {type: 'transition', incident: awaiting.id, revision: awaiting.revision, state: 'recovered', summary: 'Customers can pay again'}));
+  assert.equal(awaiting.recovery, w.origin + '/alerts/' + linkedNative.id, 'the last recovery the sources reported is the evidence');
+  assert.match(awaiting.timeline.at(-1).text, /The monitoring source reported recovery at /);
+  // A person who finds that it was not over takes the report away.
+  awaiting = ok(await req('/api/command', {type: 'transition', incident: awaiting.id, revision: awaiting.revision, state: 'mitigating', summary: 'Payments fail again'}));
+  ok(await req('/api/command', {type: 'transition', incident: awaiting.id, revision: awaiting.revision, state: 'recovered', summary: 'Over'}), 400);
 
   const responderCookie = (await w.request('/api/login', {name: backup.name, password: passwords.scribe})).cookie;
   const beforePolicyRefusals = (await snapshot()).services.find(s => s.id === recoveryService.id).responsePolicies;
