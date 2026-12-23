@@ -68,7 +68,8 @@ async function writers(db: D1Database, env: Bindings, {mail, relay}: Senders, st
 /** A text costs money and wakes people, and the relay cannot tell a copy from a new one. One that may have arrived is
  * sent again only while no other message about its alert is known to have reached the same person. */
 const reachedAnyway = async (db: D1Database, {id, alert, member, detail}: Row) => channelOf(id) === 'sms' && isUnknown(detail)
-  && !!await db.prepare("SELECT 1 FROM oc_page_deliveries WHERE alert=? AND member=? AND status='sent' LIMIT 1").bind(alert, member).first();
+  && !!await db.prepare("SELECT 1 FROM oc_page_deliveries WHERE alert=? AND member=? AND (status='sent' OR detail IN (SELECT value FROM json_each(?))) LIMIT 1")
+    .bind(alert, member, JSON.stringify(told)).first();
 
 /** Waiting pages as attempts of this sweep. */
 export async function resumePages(db: D1Database, env: Bindings, senders: Senders, state: State, rows: Row[], at: number): Promise<Attempt[]> {
