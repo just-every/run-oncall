@@ -8,7 +8,7 @@ import {servicePolicy,type EscalationPolicy} from '../escalation.ts';
 import {fail,updateAdmissionDecision,type Alert,type Event,type State} from '../domain.ts';
 import {isPageAlert} from '../../../manual-pages/page-alert.ts';
 import {heldByWindow,openingEvent} from '../imported-window.ts';
-import {unsentOutcome} from './unsent.ts';
+import {isUnsent,unsentOutcome} from './unsent.ts';
 import {memberNotificationRules,type Contact,type NotificationRule} from './rules.ts';
 
 /** The alert retains the recipients, rules and times held for each step of its notification run. */
@@ -186,7 +186,8 @@ function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,now:num
       startedAt:iso(t0),secondStepAt:deadline,endsAt:deadline,step:1,endedAt:null,outcome:'',records:[],...origin};
     enterLevel(state,alert,run,direct,t0,now,stepRecords);
     recordDue(alert,run,now,Date.parse(deadline)-1,{defer:channels});
-    return alert.onCall=run;
+    alert.onCall=run;endEmptyStep(state,alert,now);
+    return run;
   }
   const {policy,target} = escalation;
   const {revision,scheduleId,secondStep,primaryWaitSeconds,backupWaitSeconds,retrySeconds,maxAttempts,thirdStep} = policy;
@@ -198,7 +199,7 @@ function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,now:num
     step:1,endedAt:null,outcome:'Step 1 recorded',records:[],...origin};
   run.records = stepRecords(state,run,1,target,t0,now);
   recordDue(alert,run,now,Date.parse(run.secondStepAt)-1,{defer:channels});
-  alert.onCall = run;
+  alert.onCall = run;endEmptyStep(state,alert,now);
   if(target){alert.owner??=target;if(alert.obligation)alert.obligation.target={kind:'user',id:target};}
   const assigned = 'on-call-assigned:'+run.id;
   if(incident&&incident.state==='declared'&&!incident.assignee&&!incident.commander&&!incident.timeline.some(e=>e.id===assigned)) {
@@ -314,9 +315,9 @@ export function stopOnCall(state:State,now:number) {
     end(run,'stopped',now,reason);
   }
 }
-/** The mail service refused a page for good and nobody else was told in its step. Waiting any longer reaches nobody,
+/** A page ended without being sent and nobody else was told in its step. Waiting any longer reaches nobody,
  * so the step's wait ends now and the next person is due. A rule still to come in the step keeps its time. */
-export function endStepWait(state:State,{alert:id,record:recordId}:{alert:string;record:string},now:number) {
+export function endStepWait(state:State,{alert:id,record:recordId}:{alert:string;record:string},now:number,ahead:0|1=0) {
   const run = state.alerts.find(alert=>alert.id===id)?.onCall;
   if(run?.state!=='running')return;
   const policy = run.policy, refused = run.records.find(r=>r.id===recordId);
@@ -326,12 +327,12 @@ export function endStepWait(state:State,{alert:id,record:recordId}:{alert:string
   const last = Math.max(...step.map(r=>Date.parse(r.dueAt)))-from;
   if(policy.secondStep==='direct') {
     // Later passes reuse the level's wait, so only the first pass may shorten it.
-    const wait = Math.max(1,Math.floor((now-from)/60000),last/60000+1);
+    const wait = Math.max(1,Math.floor((now-from)/60000)+ahead,last/60000+1);
     if(run.step>policy.waits.length||run.step===totalSteps(policy)||wait>=policy.waits[run.step-1])return;
     policy.waits[run.step-1] = wait;
     run.secondStepAt = iso(boundary(run.startedAt,policy,1));run.endsAt = iso(boundary(run.startedAt,policy,run.step));
   } else {
-    const wait = Math.max(1,Math.floor((now-from)/1000),last/1000+1);
+    const wait = Math.max(1,Math.floor((now-from)/1000)+ahead,last/1000+1);
     const waits = run.step===1 ? 'primaryWaitSeconds' : 'backupWaitSeconds';
     // Asking the first person once more helps only when somebody else follows them.
     if(run.step===totalSteps(policy)||policy.secondStep==='primary'&&!policy.thirdStep||wait>=policy[waits])return;
@@ -339,7 +340,13 @@ export function endStepWait(state:State,{alert:id,record:recordId}:{alert:string
     policy[waits] = wait;
     run.secondStepAt = iso(boundary(run.startedAt,policy,1));run.endsAt = iso(boundary(run.startedAt,policy,2));
   }
-  refused.outcome = 'Refused by the mail service; the next step began without waiting';
+  if(refused.rule&&!isUnsent(refused))refused.outcome = 'Nobody could be told; the next step began without waiting';
+}
+/** A step with nobody on call, no rule or no sender leaves no page to refuse, so its wait ends as it begins.
+ * The end stays ahead of this sweep: one that has passed already would leave the due index. */
+function endEmptyStep(state:State,alert:Alert,now:number) {
+  const run = alert.onCall!, step = run.records.filter(r=>r.step===run.step&&currentRecord(run,r));
+  if(step.length&&step.every(r=>r.state==='recorded'&&(!r.rule||isUnsent(r))))endStepWait(state,{alert:alert.id,record:step[0].id},now,1);
 }
 /** Record due rules and hand page attempts to the scheduled sender. A rule for a channel that is off says so in its record. */
 export function advanceOnCall(state:State,schedules:Schedule[],now:number,channels:EnabledChannels) {
@@ -358,7 +365,7 @@ export function advanceOnCall(state:State,schedules:Schedule[],now:number,channe
         run.endsAt=iso(boundary(run.startedAt,run.policy,run.step));
         enterLevel(state,alert,run,row,next,now,stepRecords);
       }
-      if(run.state==='running')recordDue(alert,run,now,Date.parse(run.endsAt)-1,{due,channels});
+      if(run.state==='running'){recordDue(alert,run,now,Date.parse(run.endsAt)-1,{due,channels});endEmptyStep(state,alert,now);}
       continue;
     }
     const second = Date.parse(run.secondStepAt), ends = Date.parse(run.endsAt);
@@ -371,7 +378,7 @@ export function advanceOnCall(state:State,schedules:Schedule[],now:number,channe
       run.step = 2;run.outcome = `Step 2 (${run.policy.secondStep} on call) recorded`;
     }
     recordDue(alert,run,now,ends-1,{due,channels});
-    if(now<ends)continue;
+    if(now<ends){endEmptyStep(state,alert,now);continue;}
     const named = run.policy.thirdStep;
     if(named&&run.step===2) {
       for(const r of run.records)if(r.state==='pending'){r.state='stopped';r.outcome='Step 2 wait ended';}
