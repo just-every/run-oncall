@@ -468,6 +468,18 @@ async function exercise(w) {
   await advance(60)
   await check('Long outage',[primary,[2,1,'sent']])
   console.log('PASS a relay outage longer than the whole rota escalation loses no page')
+  // People's own records may fill up. An alarm still arrives, still reaches the backup and can still be answered.
+  await worker.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<1999) INSERT INTO oc_audit(id,ordinal,data)
+    SELECT 'old-notice-'||i,1000000+i,json_object('id','old-notice-'||i,'at','2026-01-01T00:00:00.000Z','actor',?,'kind','schedule-change-notice','text',hex(zeroblob(300))) FROM n`).bind(owner).run()
+  const full=await w.request('/api/command',{type:'declare',title:'A note by hand',service,severity:'info',summary:'Written by hand',alerts:[]},w.cookie)
+  assert.match(full.value.error,/Workspace storage profile exceeded/,'Only new records of people are refused')
+  await trigger('Full history')
+  await tick()
+  await advance(300)
+  await check('Full history',[primary,[2,1,'sent']])
+  await ack('Full history')
+  await worker.db.prepare("DELETE FROM oc_audit WHERE id LIKE 'old-notice-%'").run()
+  console.log('PASS a full history refuses no alarm, no page and no acknowledgement')
   sender = senders.text
   await w.restart()
   await w.time(now)

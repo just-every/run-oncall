@@ -36,6 +36,6 @@ export async function sweepDeadlines(db: D1Database, invoke?: InvokeAgentDeadlin
   let fired = 0
   for (const incident of state.incidents) for (const deadline of incident.deadlines ?? []) if (human.has(deadline.id) && fireDeadline(state, incident, deadline, at, context)) fired++
   if (before === JSON.stringify(state.incidents)) return { fired: agentFired }
-  const results = await db.batch(workspaceWrite(db, state, revision, { sql: 'EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)', values: [snapshot.revision] }))
+  const results = await db.batch(workspaceWrite(db, state, revision, { sql: 'EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)', values: [snapshot.revision] }, undefined, true))
   return { fired: agentFired + (results[0].meta.changes === 1 ? fired : 0) }
 }

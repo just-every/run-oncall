@@ -93,12 +93,13 @@ function holdDueRows(db:D1Database,state:State,token:string) {
     WHERE EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?) ON CONFLICT(alert) DO UPDATE SET due_at=CASE
     WHEN EXISTS(SELECT 1 FROM oc_alerts a WHERE a.id=oc_on_call_due.alert AND json_extract(a.data,'$.onCall.state')='running') THEN min(due_at,excluded.due_at) ELSE excluded.due_at END`).bind(JSON.stringify(due),token)]:[]
 }
-export function workspaceWrite(db:D1Database,state:State,revision:number,authority:{sql:string;values:(string|number|null)[]},token=crypto.randomUUID()) {
+export function workspaceWrite(db:D1Database,state:State,revision:number,authority:{sql:string;values:(string|number|null)[]},token=crypto.randomUUID(),alarm=false) {
   stopOnCall(state,Date.now())
   stopRecoveredDeadlines(state,new Date(Date.now()).toISOString())
   refreshBusinessStatus(state)
   state.revision = revision + 1
-  checkWorkspaceSize(state)
+  // Full authored history must never keep an alarm out, stop its pages or refuse the person who answers it.
+  if(!alarm)checkWorkspaceSize(state)
   return [db.prepare(`UPDATE workspace_control SET revision=?,write_token=? WHERE id=1 AND revision=? AND ${authority.sql}`).bind(state.revision,token,revision,...authority.values),...workspaceRows(db,state,token)]
 }
 
