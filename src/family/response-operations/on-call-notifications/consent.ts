@@ -75,7 +75,7 @@ export async function sendEmailChoice(env: Bindings, state: State, choice: {memb
     body:'High-urgency alerts from '+link.host+' are mailed to you here '+times+'. Confirm within 24 hours that you read this mailbox. Each of those mails then carries a private link that signs you in once, so you can answer. '+sound+' Keep this link to stop pages later. It cannot sign you in.',
   } : {
     subject:'Choose whether to receive high-urgency Oncall pages', action:'Choose email paging',
-    body:'Review high-urgency email paging for '+link.host+'. You would be mailed '+times+'. You have 24 hours to opt in. '+sound+' Keep this private link to stop pages later. It cannot sign you in.',
+    body:'Review high-urgency email paging for '+link.host+'. You would be mailed '+times+'. Until you turn that on, no page is mailed to you, also if you turned it on before. You have 24 hours to opt in. '+sound+' Keep this private link to stop pages later. It cannot sign you in.',
   }
   const result = await mail.sender.send({
     from:env.MAIL_FROM!, to:[address], deliveryId:crypto.randomUUID(), headers:{},
