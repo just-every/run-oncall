@@ -102,8 +102,8 @@ export async function effectCatalogueJourney() {
   const w=await agentRuntime({deployment:fixtureDeployment,ownerId,clock:Date.now()})
   try {
     const json=async(path,input,status=200)=>{const r=await w.http(path,input);assert.equal(r.status,status,path);return r.json()}
-    const alerts='incidents:read incidents:write',sources='endpoints:write integrations:read'
-    const names={[alerts]:['alerts.list','alerts.quieten','alerts.end_quiet','triage.list'],[sources]:['integrations.read','integrations.rotate_source','integrations.revoke_source']}
+    const alerts='incidents:read incidents:write',sources='endpoints:write integrations:read',history='analytics:read'
+    const names={[history]:['history.dry_run'],[alerts]:['alerts.list','alerts.quieten','alerts.end_quiet','triage.list'],[sources]:['integrations.read','integrations.rotate_source','integrations.revoke_source']}
     const release=await localRelease(w,true,Object.entries(names)),{signer,business}=w.context
     assert.equal((await w.adopt()).status,200)
     let key=randomBytes(32).toString('hex'),sent=0
@@ -117,12 +117,12 @@ export async function effectCatalogueJourney() {
     const adopt=options=>w.adopt(document,{receiver_authority:release.authority,catalogue:document.catalogue,revision_signature,revision:revision.revision,...options})
     assert.equal((await adopt()).status,200)
     const grant=scope=>({seed:'oncall',scope,policy:{...revision,installation_id:signer.installationId,seq:w.context.seq,receiver:release.claim(names[scope][0]).receiver}})
-    const call=async(name,args={},scope=name.startsWith('alerts')||name.startsWith('triage')?alerts:sources)=>{
+    const call=async(name,args={},scope=name.startsWith('history')?history:name.startsWith('alerts')||name.startsWith('triage')?alerts:sources)=>{
       const r=await w.tool('oncall.'+name,/(read|list)$/.test(name)?args:{...args,idempotency_key:randomUUID()},grant(scope)),error=r.result?._meta?.['com.runeditrun/error']??r.body.error?.data
       if(!error)assert.deepEqual(r.decision.classes.map(row=>row.class),['own-tool-work'],name)
       return error?{refused:error.code}:r.result.structuredContent
     }
-    for(const scope of [alerts,sources])assert.deepEqual((await w.mcp('tools/list',{},grant(scope))).result.tools.map(row=>row.name),names[scope].map(name=>'oncall.'+name).sort())
+    for(const scope of [history,alerts,sources])assert.deepEqual((await w.mcp('tools/list',{},grant(scope))).result.tools.map(row=>row.name),names[scope].map(name=>'oncall.'+name).sort())
     const alert=(await call('alerts.list',{service:'agent-service'})).data.alerts.find(row=>row.key==='index-lag')
     assert.equal(alert.quiet,null)
     const quiet={alert:alert.id,mode:'hold',until:new Date(w.context.now()+3_600_000).toISOString(),reason:'Flaps and clears itself'}
@@ -138,17 +138,25 @@ export async function effectCatalogueJourney() {
     await json('/api/sources',{id:'typed-in-settings',key:randomBytes(32).toString('hex'),scopes:['agent-service']})
     assert.equal((await call('integrations.revoke_source',{id:'typed-in-settings'})).refused,'native_authority_required')
     assert.equal((await call('integrations.revoke_source',{id:'probe'},alerts)).refused,'insufficient_scope')
+    // A replay saves one answer for administrators, and only while its company allows it.
+    const ago=hours=>new Date(w.context.now()-hours*3_600_000).toISOString()
+    const past={from:ago(48),to:ago(24),events:[{at:ago(30),service:'agent-service',title:'Index lag',urgency:'high'}]}
+    const answers=()=>w.db.prepare('SELECT count(*) AS n FROM oc_dry_runs').first('n')
+    assert.equal((await call('history.dry_run',past)).cases,1)
+    assert.equal(await answers(),1)
     // Withdrawing the enrollment ends its tools at once and leaves the others. Pause ends everything.
     await release.withdraw(alerts)
     assert.ok((await call('alerts.quieten',quiet)).refused)
     await json('/agents/api/pause',{paused:true})
+    assert.ok((await call('history.dry_run',past)).refused)
+    assert.equal(await answers(),1,'A refused replay saves nothing')
     assert.ok((await call('integrations.revoke_source',{id:'probe'})).refused)
     assert.equal(await send(),201,'A refused revocation leaves the source open')
     await json('/agents/api/pause',{paused:false})
     assert.deepEqual((await call('integrations.revoke_source',{id:'probe'})).openAlerts,[alert.id])
     assert.equal(await send(),401)
     assert.deepEqual((await json('/api/state')).alerts.flatMap(row=>row.quiet??[]).length,1)
-    console.log('PASS effect catalogue: an enrolled agent quietens, ends, rotates and revokes; ownership, scope, withdrawal and Pause still refuse')
+    console.log('PASS effect catalogue: an enrolled agent quietens, ends, replays, rotates and revokes; ownership, scope, withdrawal and Pause still refuse')
   } finally {await w.close()}
 }
 if(import.meta.url===pathToFileURL(process.argv[1]).href)await Promise.all([quietJourney(),effectCatalogueJourney()])
