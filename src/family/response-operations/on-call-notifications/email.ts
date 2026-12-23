@@ -42,7 +42,8 @@ async function emailComposer(db: D1Database, env: Bindings, mail: Mail, state: S
   const services = new Map(state.services.map(service => [service.id, service.name]));
   const events = new Map(state.events.map(event => [event.id, event]));
   // A page sent again says what it said when it was `made`, so a provider can tell a true double.
-  return async (page: DuePage, made: number) => {
+  // Only its private sign-in link is new with each `attempt`.
+  return async (page: DuePage, made: number, attempt: number) => {
     const {alert, run, record} = page;
     const id = 'email:' + record.id;
     const member = members.get(record.member!);
@@ -58,7 +59,7 @@ async function emailComposer(db: D1Database, env: Bindings, mail: Mail, state: S
           notificationRulesRecord(state, member.id)!.revision, Date.parse(run.startedAt)) : null;
     const opens = pageLink(alert, run);
     const signIn = refusal || mail.mode !== 'team' ? null
-      : await pageSignInLink(db, env, {delivery: id, member: member!.id, role: member!.role, rule: record.rule!.id, address: address!, open: opens.path}, at);
+      : await pageSignInLink(db, env, {delivery: id, attempt, member: member!.id, role: member!.role, rule: record.rule!.id, address: address!, open: opens.path}, at);
     const message = refusal ? null : pageMessage(env, id, address!, events.get(alert.events[0])!.title, services.get(run.policy.service) ?? run.policy.service, run.urgency, opens, signIn,
       heldByWindow(openingEvent(state, alert)) ? 'It began during maintenance, which is over now. No all-clear has arrived since.' : null,
       alert.events.map(event => events.get(event)).find(event => event?.evidence && Date.parse(event.acceptedAt) <= made)?.evidence);
@@ -70,7 +71,7 @@ export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail,
   if (!due.length) return [];
   const compose = await emailComposer(db, env, mail, state, at);
   return Promise.all(due.map(async (page): Promise<Attempt> => {
-    const {alert, run, record} = page, {id, refusal, message} = await compose(page, at);
+    const {alert, run, record} = page, {id, refusal, message} = await compose(page, at, 1);
     // A run advance and its mail claim share the workspace revision fence.
     // Overlapping jobs and acknowledgment therefore cannot claim the same rule twice.
     const statement = db.prepare(`INSERT OR IGNORE INTO oc_page_deliveries
@@ -230,7 +231,7 @@ export async function recheckEmailPages(db: D1Database, env: Bindings, mail: Mai
     const alert = state.alerts.find(alert => alert.id === alertId), run = alert?.onCall;
     const record = run?.records.find(record => 'email:' + record.id === id);
     const page = alert && run && record ? {alert, run, record} : null;
-    const {refusal, message} = page ? await compose(page, made) : {refusal: null, message: null};
+    const {refusal, message} = page ? await compose(page, made, attempts + 1) : {refusal: null, message: null};
     const now = Date.now();
     const ended = refusal ?? (made <= at - owedFor ? 'Stopped before sending: nobody answered for a day'
       : page && await replaced(db, page) ? 'Replaced by a later page to the same address' : null);

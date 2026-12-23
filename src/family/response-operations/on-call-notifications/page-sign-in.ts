@@ -14,7 +14,8 @@ import {notificationRulesRecord} from './rules'
 const path = '/api/paging/sign-in', lifetime = 43200000
 // A password or company sign-in stays that person's only way in.
 const linkOnly = 'NOT EXISTS(SELECT 1 FROM credentials WHERE member=?) AND NOT EXISTS(SELECT 1 FROM operator_members WHERE member_id=?)'
-type Pass = {delivery: string; member: string; rule: string; scope: string; until: number; open: string}
+// `attempt` says which mail of the page holds the link. Links from before pages were sent again have none.
+type Pass = {delivery: string; attempt?: number; member: string; rule: string; scope: string; until: number; open: string}
 const invalid = () => fail('This sign-in link was used, has expired or no longer applies. Use the link in your newest page', 401)
 
 const encode = (value: string) => btoa(String.fromCharCode(...new TextEncoder().encode(value))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -23,9 +24,9 @@ const sign = (env: Bindings, payload: string) => changeHmac(env.SESSION_SECRET, 
 
 /** The page mail's private link for a responder who has no other way to sign in. It names the mailbox they confirmed.
  * Null keeps the ordinary link: administrators, viewers and anyone with a password or a company sign-in. */
-export async function pageSignInLink(db: D1Database, env: Bindings, page: {delivery: string; member: string; role: string; rule: string; address: string; open: string}, at: number) {
+export async function pageSignInLink(db: D1Database, env: Bindings, page: {delivery: string; attempt: number; member: string; role: string; rule: string; address: string; open: string}, at: number) {
   if (page.role !== 'responder' || !await db.prepare('SELECT 1 WHERE ' + linkOnly).bind(page.member, page.member).first()) return null
-  const pass: Pass = {delivery: page.delivery, member: page.member, rule: page.rule, scope: await consentScope(env, page.address), until: at + lifetime, open: page.open}
+  const pass: Pass = {delivery: page.delivery, attempt: page.attempt, member: page.member, rule: page.rule, scope: await consentScope(env, page.address), until: at + lifetime, open: page.open}
   const payload = encode(JSON.stringify(pass)), link = new URL(path, env.AUTH_ORIGIN)
   link.hash = payload + '.' + await sign(env, payload)
   return link.href
@@ -55,8 +56,10 @@ export function installPageSignIn(api: ReturnType<typeof createApi>) {
     const held = [state.revision, person.id, pass.rule, revision, pass.scope, person.id, person.id]
     auditIdentity(db, {actor: {kind: 'member', id: person.id}, subject: {kind: 'member', id: person.id}})
     // One link opens one session. The row leaves with the other sign-in counters once the link has expired anyway.
-    const used = await db.prepare(`INSERT INTO oc_login_budget(key,attempts,reset) SELECT ?,1,? WHERE ${authority} ON CONFLICT(key) DO NOTHING`)
-      .bind('page-link:' + await changeHash(pass.delivery), pass.until, ...held).run()
+    // A page sent again brings a new link. It works although an earlier one was used, and ends the earlier ones.
+    const used = await db.prepare(`INSERT INTO oc_login_budget(key,attempts,reset) SELECT ?,?,? WHERE ${authority}
+      ON CONFLICT(key) DO UPDATE SET attempts=excluded.attempts,reset=excluded.reset WHERE attempts<excluded.attempts`)
+      .bind('page-link:' + await changeHash(pass.delivery), pass.attempt ?? 1, pass.until, ...held).run()
     if (used.meta.changes !== 1) return invalid()
     const session = crypto.randomUUID() + crypto.randomUUID()
     const inserted = await db.prepare(`INSERT INTO sessions(token,member,expires) SELECT ?,?,? WHERE ${authority}`)
