@@ -192,10 +192,10 @@ export async function sendClaimedEmailPage(db: D1Database, env: Bindings, mail: 
     .prepare("UPDATE oc_page_deliveries SET status=?,provider_ref=?,detail=?,updated_at=? WHERE id=? AND status='sending' AND attempts=?")
     .bind(status, ref, detail, Date.now(), id, attempt.attempt).run();
   if ('detail' in outcome && outcome.detail !== unknown) {
-    // Not handed over. A page that only ran out of local time, or of the share of
-    // the hour that waiting pages may use, is still owed. Any other stop is final.
+    // Not handed over. A page that only ran out of local time, or of the mails this
+    // hour allows, is still owed and goes out in a later hour. Any other stop is final.
     const spent = outcome.detail === budgetRefusal('email');
-    if (asked && (spent ? attempt.waiting : await eligible(db, env, 'email', {...attempt, waiting: true}) && await stillEligible(db, env, mail, attempt)))
+    if (asked && (spent || await eligible(db, env, 'email', {...attempt, waiting: true}) && await stillEligible(db, env, mail, attempt)))
       return notHanded(env, attempt, spent ? outcome.detail : 'Oncall could not start this mail in time. Tried again while this alert waits for someone');
     await settle(outcome.status, outcome.detail);
     return {came: 'stopped'};
