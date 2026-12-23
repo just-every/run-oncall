@@ -165,9 +165,12 @@ const missed = (rows: Judged[]) => rows.filter(row => row.better === 'old');
 
 function headline(rows: Judged[], sending: boolean) {
   if (!rows.length) return 'There is nothing to compare: the old service recorded no events in this period.';
-  const quiet = count(rows, 'joined', 'held'), late = count(rows, 'late'), paged = count(rows, 'paged'), nobody = count(rows, 'nobody', 'no-service'), worse = missed(rows).length;
+  const quiet = count(rows, 'joined', 'held'), late = count(rows, 'late'), paged = count(rows, 'paged'), nobody = count(rows, 'nobody', 'no-service');
+  const verdicts = {old: missed(rows).length, new: rows.filter(row => row.better === 'new').length, unknown: rows.filter(row => row.better === null).length};
+  // The examples cannot show every event, so the headline must count what they leave out.
+  const judged = [`The old service did better on ${verdicts.old || 'none'}`, `Oncall on ${verdicts.new || 'none'}`, ...(verdicts.unknown ? [`and for ${verdicts.unknown} nobody can tell`] : [])];
   const parts = [...(paged ? [`paged somebody for ${paged}`] : []), ...(quiet ? [`kept ${quiet} quiet as repeats or by rule`] : []), ...(late ? [`been too late to page for ${late}`] : []), ...(nobody ? [`reached nobody for ${nobody}`] : [])];
-  return `${sending ? '' : 'Oncall has no sender set up yet, so this is its plan: '}${sending ? 'Of' : 'of'} ${plural(rows.length, 'event')}, Oncall would have ${listed(parts)}${worse ? `; the old service did better on ${worse}` : ''}.`;
+  return `${sending ? '' : 'Oncall has no sender set up yet, so this is its plan: '}${sending ? 'Of' : 'of'} ${plural(rows.length, 'event')}, Oncall would have ${listed(parts)}. ${verdicts.unknown ? judged.join(', ') : listed(judged)}.`;
 }
 
 function measures(rows: Judged[]): DryRunAnswer['measures'] {
@@ -183,11 +186,12 @@ function measures(rows: Judged[]): DryRunAnswer['measures'] {
   const pages = known('pages'), steps = known('escalations');
   const time = (value: number | null) => value === null ? null : duration(value);
   const newPages = pages.rows.filter(row => row.outcome === 'paged').reduce((total, row) => total + row.pages.length, 0), sentBefore = pages.rows.reduce((total, row) => total + (row.row.event.pages ?? 0), 0);
-  const nothingLost = !missed(rows).length;
+  // Fewer messages are a gain only when every event is known to have gone at least as well.
+  const nothingLost = rows.every(row => row.better === 'new' || row.better === 'same'), worse = missed(rows).length, gained = rows.filter(row => row.better === 'new').length;
   return [
+    {label: 'Events it did better on than the other', old: String(worse), new: String(gained), better: worse > gained ? 'old' : gained > worse ? 'new' : 'same'},
     {label: 'Events somebody answered that Oncall would not have paged for in time', old: '0', new: String(lost), better: lost ? 'old' : 'same'},
     {label: 'Separate problems', old: String(rows.length), new: String(separate), better: nothingLost && !unmatched ? separate < rows.length ? 'new' : 'same' : null},
-    {label: 'Kept quiet as repeats or by rule', old: null, new: String(count(rows, 'joined', 'held')), better: null},
     {label: 'Median time to the first page', old: null, new: time(median(paged.map(row => since(row, row.first!.at)))), better: null},
     {label: 'Median time to an answer', old: time(median(answers.map(row => since(row, Date.parse(row.row.event.acknowledged_at!))))), new: null, better: null},
     {label: 'Events passed to the next step' + steps.of, old: steps.some ? String(steps.rows.filter(row => row.row.event.escalations).length) : null, new: String(steps.rows.filter(row => row.outcome === 'paged' && row.row.escalatedAt !== null).length), better: null},
@@ -196,14 +200,13 @@ function measures(rows: Judged[]): DryRunAnswer['measures'] {
   ];
 }
 
-/** The worst first: what the old service handled and Oncall would have missed. Two gains and two ordinary cases keep the picture whole. */
+/** The worst first: what the old service handled and Oncall would have missed. None of those gives way to a gain or an ordinary case. */
 function examples(rows: Judged[], all: DryRunCase[]): Example[] {
   const weight = ({row: {event}}: Judged) => (event.acknowledged_at ? 0 : 1) + (event.urgency === 'high' ? 0 : 2);
   const order = rows.map((row, index) => ({row, index})).sort((a, b) => weight(a.row) - weight(b.row) || a.index - b.index);
   const of = (better: Better) => order.filter(item => item.row.better === better);
-  const old = of('old'), rest = [...of('new').slice(0, 2), ...of('same').slice(0, 1), ...of(null).slice(0, 1)];
-  const chosen = [...old.slice(0, 12 - rest.length), ...rest];
-  const more = [...of('new'), ...of(null), ...of('same')].filter(item => !chosen.includes(item)).slice(0, 12 - chosen.length);
+  const chosen = [...of('old'), ...of('new').slice(0, 2), ...of(null).slice(0, 2), ...of('same').slice(0, 1)].slice(0, 12);
+  const more = [...of(null), ...of('new'), ...of('same')].filter(item => !chosen.includes(item)).slice(0, 12 - chosen.length);
   return [...chosen, ...more].map(({index}) => {const {at, title, old, new: now, better, note, url} = all[index]; return {at, title, old, new: now, better, ...(note ? {note} : {}), url};});
 }
 
@@ -213,7 +216,7 @@ function limits(rows: Replayed[], sending: boolean, unreadable: number) {
   const events = rows.map(row => row.event), loose = events.filter(event => event.key === undefined).length, plain = events.filter(event => event.severity === undefined).length;
   return [
     sending ? 'Delivery is not proved: each person’s saved rules and consent were checked, but no mail or text provider was asked.' : 'Oncall has no mail or text sender set up, so who could really receive a page was not checked.',
-    'People are assumed to answer and fix things exactly when they did in the old service, so this cannot show whether they would have been faster or slower.',
+    'People are assumed to answer and fix things exactly when they did in the old service, even where Oncall would send mail and the old service rang their phone. So this cannot show whether they would have been faster or slower, or slept through it.',
     'Today’s rota, rules and escalation were used for the whole period, so it does not show who was really on call on those days.',
     'Quiet times set on single alerts, sending limits, retries and outages of either service are left out.',
     ...left,

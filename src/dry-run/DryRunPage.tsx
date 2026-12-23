@@ -4,7 +4,7 @@ import {dryRunPath} from './address';
 import './dry-run.css';
 
 type Request = (path: string, data?: unknown) => Promise<any>;
-const verdict = {old: 'Old service did better', new: 'Oncall did better', same: 'The same', none: 'No clear winner'};
+const verdict = {old: 'Old service did better', new: 'Oncall did better', same: 'The same', none: 'Nobody can tell'};
 const label = (better: DryRunCase['better']) => verdict[better ?? 'none'];
 // The reader's own clock, with its zone named: a period can hold a clock change.
 const format = new Intl.DateTimeFormat('en-GB', {weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZoneName: 'short'});

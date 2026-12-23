@@ -56,7 +56,7 @@ export function dryRunTool(env: Bindings): ToolDefinition {
   return defineTool({
     name: 'oncall.history.dry_run', title: 'Replay another pager’s history through Oncall',
     description: `See what Oncall would have done with your old pager’s past incidents, before you switch. Give the period, and the old service’s events; leave events out to use the PagerDuty import Oncall already holds (needs imports:read).
-It runs today’s services, rules, rota and escalation over each event with the same code that pages live, and says case by case who would have been paged, by email or text, how soon, when it would have moved on, and what it would have grouped, left silent or missed. It says where the old service did better.
+It runs today’s services, rules, rota and escalation over each event with the same code that pages live, and says case by case who would have been paged, by email or text, how soon, when it would have moved on, and what it would have grouped, left silent or missed. It says where the old service did better, and where the history is too thin to tell. The headline counts every event; at most 12 come back as examples, those the old service did better on first. Ask again for a shorter period to read more of them.
 It sends no page, mail, text or webhook, opens no incident or alert, and changes no report. It saves only its answer, which an administrator reads in full at url. Give repeats of one problem the same key, or each counts as its own problem.`,
     scope: 'analytics:read', readOnly: false, classes: ['standard', 'sensitive'], clauses: ['OC-038', 'OC-054'], untrusted: true,
     inputSchema: input({
