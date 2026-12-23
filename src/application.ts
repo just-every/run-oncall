@@ -33,7 +33,7 @@ export default withDemo({
     return rejection;
   },
   async scheduled(_event: unknown, env: Env) {
-    await (await import('./scheduled')).scheduled(env);
+    await (await import('./scheduled')).scheduled(runtimeBindings(env));
   },
   async fetch(request: Request, original: Env, execution: Pick<DurableObjectState, 'waitUntil'>) {
    const path = new URL(request.url).pathname;
@@ -97,7 +97,7 @@ export default withDemo({
         lobbyIdentity.deployment = resolvedInstallationName(read);
         return !!read.claimed;
       });
-      return response ? lobbyPaths(response, documentStatus) : response;
+      return response ? lobbyPaths(response, documentStatus, address.pathname + address.search) : response;
     };
     const state=await setupStateResponse(request,bindings);if(state)return state;
     if(appDocument) {

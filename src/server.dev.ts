@@ -8,6 +8,7 @@ import { withDevIdentity } from './modules/operator-auth/dev/index.mjs'
 import { authConfig, clearWorkspaceSession, runtimeBindings, type Bindings } from './auth.server'
 import { devPersonas } from './dev-personas'
 import { admitted } from './base/setup-state'
+import { returnPath, withReturn } from './app/return-path'
 import { managedInstallation } from './modules/operator-auth/dev/index.mjs'
 import { localhost, passkeyDoor, passkeyResponse } from './local-passkey/door'
 import { passkeySettings, passkeySignIn } from './local-passkey/pages'
@@ -40,6 +41,11 @@ export default {
    }
   }
   let response = await dev.fetch(request,env,execution)
+  // The way in for a teammate is a link on the key page: keep the page they asked for.
+  if (path === '/signin' && response.status === 303 && response.headers.get('location') === '/__dev/key') {
+   response = new Response(null, response)
+   response.headers.set('location', withReturn('/__dev/key', returnPath(url.searchParams.get('returnTo'))))
+  }
   if (supported && document && admitted(request, bindings.AUTH_ORIGIN)) {
    if (path === '/signin' && localhost(bindings.AUTH_ORIGIN)) {
     const signIn = await passkeySignIn(request, bindings)
@@ -58,7 +64,7 @@ export default {
    headers.set('content-security-policy', (headers.get('content-security-policy') ?? '').replace(/style-src ([^;]*)/, (_, sources) => `style-src ${sources} 'sha256-${hash}'`))
    response = new HTMLRewriter().on('head', { element(head) { head.append(`<style>${linkStyle}</style>`, { html: true }) } })
     .on('main', { element(main) {
-    main.append('<p>Joining this workspace as a teammate? <a href="/signin/local">Sign in with a workspace password</a> supplied by your administrator.</p>', { html: true })
+    main.append(`<p>Joining this workspace as a teammate? <a href="${withReturn('/signin/local', returnPath(url.searchParams.get('returnTo')))}">Sign in with a workspace password</a> supplied by your administrator.</p>`, { html: true })
    } }).transform(new Response(response.body, { status: response.status, statusText: response.statusText, headers }))
   }
   // Only a successful explicit identity switch retires a workspace cookie.

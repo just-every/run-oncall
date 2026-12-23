@@ -3,6 +3,7 @@ import {useLocation} from "@tanstack/react-router";
 import {useWorkspace} from "../../useWorkspace";
 import {useWorkspacePath} from "../useWorkspacePath";
 import {workspaceAddress} from "../paths";
+import {returnPath, withReturn} from "../return-path";
 import {resolveIncidentAlias} from "../../incident-workflows/relations";
 
 /** One workspace lifetime: navigation and live reads never remount the shell or its drafts. */
@@ -30,7 +31,7 @@ export function useWorkspaceValue() {
   const activeIncidents = s?.incidents.filter((i) => i.state !== "resolved" && !i.mergedInto).length ?? 0;
   const strandedSession = w.ready && !actor;
   useEffect(() => {
-    if (strandedSession && !signingOut) location.replace("/signin/local");
+    if (strandedSession && !signingOut) location.replace(withReturn("/signin/local", returnPath(location.pathname + location.search)));
   }, [strandedSession, signingOut]);
   const admin = actor?.role === "admin";
   const canEdit = actor?.role === "admin" || actor?.role === "responder";

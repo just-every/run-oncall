@@ -1,6 +1,7 @@
 import script from './client.js?raw'
 import { operatorAuth, type Bindings } from '../auth.server'
 import { brandDocumentResponse } from '../brand/document-response'
+import { returnPath, withReturn } from '../app/return-path'
 import { escapeHtml, securityHeaders } from '../modules/operator-auth/http.mjs'
 import { pageResponse } from '../modules/operator-auth/page.mjs'
 import { safeReturnTo } from '../modules/operator-auth/policy.mjs'
@@ -37,7 +38,7 @@ export async function passkeySignIn(request: Request, env: Bindings) {
   branding: auth.presentation, heading: 'Sign in', method: request.method, referrer: 'strict-origin',
   content: '<p>Use the passkey you enrolled for this local Oncall installation.</p>'
    + control('signin', returnTo)
-   + (teammates ? '<p class="secondary-link"><a href="/signin/local">Sign in with a workspace password</a></p>' : '')
+   + (teammates ? `<p class="secondary-link"><a href="${escapeHtml(withReturn('/signin/local', returnPath(returnTo)))}">Sign in with a workspace password</a></p>` : '')
    + '<p class="secondary-link"><a href="/__dev/key">Use a private link from rer dev</a></p>',
  })
  return brandDocumentResponse(request.method === 'HEAD' ? document : await scripted(document))

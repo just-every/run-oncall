@@ -2,6 +2,7 @@ import { HydrationUnit } from "../base/hydration/unit";
 import { useEffect, useState } from "react";
 import { Field, Form } from "../forms";
 import { useWorkspace } from "../useWorkspace";
+import { returnPath } from "../app/return-path";
 import { installationName } from "../identity";
 import { Site } from "./Site";
 import { RestoredOwner } from "./RestoredOwner";
@@ -14,7 +15,7 @@ export function LocalDoor() {
   const [restoring, setRestoring] = useState(false);
   useEffect(() => { setRestoring(new URLSearchParams(location.search).get('restore') === '1'); }, []);
   useEffect(() => {
-    if (w.member) location.assign("/");
+    if (w.member) location.assign(returnPath(new URLSearchParams(location.search).get('returnTo')) ?? "/");
   }, [w.member]);
   return (
     <Site signIn={false} className="oc-door-page">

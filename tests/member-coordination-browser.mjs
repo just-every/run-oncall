@@ -29,12 +29,16 @@ let browser
 const call=(page,path,body)=>page.evaluate(async([p,b])=>{const r=await fetch(p,b===undefined?{}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});let value;try{value=await r.json()}catch{value=null}return {status:r.status,value}},[path,body])
 const ok=(r,status=200)=>{assert.equal(r.status,status,JSON.stringify(r.value));return r.value}
 async function open(width){const context=await browser.newContext({viewport:{width,height:1000}}),page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));return {context,page}}
-async function passwordSignIn(page,who){
- await page.goto(worker.origin+'/signin/local')
+// `opened` is an address the person follows while signed out, such as the link in a page email.
+async function passwordSignIn(page,who,opened){
+ if(opened){
+  await page.goto(worker.origin+opened);await page.getByRole('link',{name:'Sign in',exact:true}).click()
+  await page.getByRole('link',{name:'Sign in with a workspace password',exact:true}).click()
+ }else await page.goto(worker.origin+'/signin/local')
  await page.getByLabel('Name',{exact:true}).fill(who.name)
  await page.getByLabel('Password',{exact:true}).fill(who.password)
  await page.getByRole('button',{name:'Sign in',exact:true}).click()
- await page.waitForURL(url=>url.pathname==='/on-call'||url.pathname==='/status')
+ await page.waitForURL(url=>opened?url.pathname===opened:url.pathname==='/on-call'||url.pathname==='/status')
  return (await call(page,'/api/session')).value.member
 }
 async function openIncident(page,id){await page.goto(`${worker.origin}/incidents/${encodeURIComponent(id)}`);await page.reload();await page.locator('.detail h1').waitFor()}
@@ -1443,7 +1447,7 @@ try {
  await rosa.page.locator('.shell-rail .owner-button').click();await rosa.page.getByRole('menuitem',{name:'Sign out',exact:true}).click();await rosa.page.waitForURL(u=>u.pathname.startsWith('/signin'))
  await denied(rosa.page,'signed-out member',declared.id)
  const anonymous=await open(1440);await denied(anonymous.page,'anonymous visitor',declared.id)
- const again=await open(1440);await passwordSignIn(again.page,responder);await openIncident(again.page,declared.id)
+ const again=await open(1440);await passwordSignIn(again.page,responder,'/incidents/'+encodeURIComponent(declared.id));await openIncident(again.page,declared.id)
  await owner.page.goto(worker.origin+'/settings/team');await owner.page.reload()
  const card=owner.page.getByRole('article',{name:responder.name,exact:true});
  await card.getByRole('button',{name:'Member actions',exact:true}).click();await card.getByRole('button',{name:'Revoke access',exact:true}).click();

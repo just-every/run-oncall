@@ -7,6 +7,7 @@ import { finishClaimedWorkspace } from './first-run/claim'
 import { firstRunResponse } from './base/setup'
 import { admitted } from './base/setup-state'
 import { brandDocumentResponse } from './brand/document-response'
+import { returnPath, withReturn } from './app/return-path'
 import { createOperatorAuth, createAuthHandler, createSignInHandler, devGate, devNotFound, isLoopbackHost, normalizeEmail, safeReturnTo, type AuthConfig } from './modules/operator-auth/index.mjs'
 import { mailRecipients, operatorMail, ownerAddress } from './mail.server.mjs'
 import branding from './branding.json'
@@ -139,7 +140,7 @@ export async function authResponse(request: Request, original: Bindings, documen
     return [
      ...(isLoopbackHost(url.hostname) ? [{ href: '/docs/install#sign-in-emails-on-your-computer', label: 'Local owner entry and sign-in email settings' }] : []),
      // Workspace members use installation-local credentials on local and hosted apps.
-     ...(read.hasPassword ? [{ href: '/signin/local', label: 'Sign in with a workspace password' }] : []),
+     ...(read.hasPassword ? [{ href: withReturn('/signin/local', returnPath(url.searchParams.get('returnTo'))), label: 'Sign in with a workspace password' }] : []),
     ];
    },
   })(request)
