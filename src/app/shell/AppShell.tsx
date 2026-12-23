@@ -99,7 +99,7 @@ export function AppShell() {
     </dialog>
     <main className="workspace" id="main" tabIndex={-1}>
       <header className="header"><h1>{title}</h1></header>
-      {!w.demo && <div className="authority">Your pager wakes people. Oncall records who is on call.</div>}
+      {!w.demo && <div className="authority">Oncall records who is on call. Keep your existing pager until you have seen Oncall’s pages arrive.</div>}
       <div role="status" className="notice" aria-live="polite">{w.busy ? 'Saving…' : w.notice}</div>
       <FailureLine failure={w.failure} />
       {stakeholder ? <StatusPanel actor={actor} /> : <>

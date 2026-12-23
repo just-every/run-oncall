@@ -22,6 +22,8 @@ The following examples use `"$HOME/.local/bin/rer"`. If you started with Node, u
 
 If you used the installer, restart with `cd run-oncall && "$HOME/.local/bin/rer" dev --host localhost`. If you used the Node alternative, restart with `cd run-oncall && npx -y @runeditrun/rer dev --host localhost`. `rer dev` installs the locked dependencies, prepares the local database and creates a local development owner (`owner@<checkout-name>.test`). It starts Oncall and prints a private `RER_OPEN` link. Open that link on this computer and you are signed in as the owner. Use the printed address: the default port starts at 8787 and another free port is selected if needed; `"$HOME/.local/bin/rer" dev --port N` requests a specific free port.
 
+This copy cannot page anyone: no mail or text leaves it, a phone cannot open its links, and it stops after 12 hours without activity or when the computer restarts. To wake people, host it with a mail sender as described below, then [set up paging](paging.md#before-your-first-night).
+
 Setup claims the owner and opens the workspace directly. To choose a real owner mailbox before first launch, use the explicit setup steps below.
 
 After the first start, check the install with one schedule that has the owner on it: add a service under **Settings → Services**, choose **On call → New rota**, keep the owner as the primary person, set **Starts** to a time that has already passed and choose **Create rota**. **On call** then shows the owner as on call now. Known accessibility gap: below 900 px wide, including 390 px, the side rail is hidden and the installation name shows in the top bar, which is a plain `div` with no landmark role, so a screen reader cannot jump to it by landmark.
@@ -47,7 +49,7 @@ If your running address uses `127.0.0.1`, run `"$HOME/.local/bin/rer" dev --stop
 
 ## Sign-in emails on your computer
 
-`"$HOME/.local/bin/rer" dev --as signed-out` selects the signed-out persona. The compatibility flag `"$HOME/.local/bin/rer" dev --login` still opens automatic owner entry. Ordinary `/signin` email sign-in sends only through a configured remote mail provider with real credentials; no sender is configured by default. The app does not capture mail or print sign-in tokens. Use a real owner mailbox for that flow. After delivery is configured, request an email link on the sign-in page, open the email on the same device and press **Confirm**. The default `rer dev` owner entry above needs no email delivery.
+`"$HOME/.local/bin/rer" dev --as signed-out` selects the signed-out persona. The compatibility flag `"$HOME/.local/bin/rer" dev --login` still opens automatic owner entry. A copy on your computer sends no sign-in emails and has no setting that turns them on; `rer dev` accepts only `MAIL_PROVIDER=development`. Email links work on a [hosted installation](getting-started.md#host-for-your-team) with a mail sender. Teammates sign in here with [a workspace password](team.md#signing-in), on this computer. The default `rer dev` owner entry above needs no email delivery.
 
 ## Stop and start again
 
@@ -190,6 +192,7 @@ Mail is optional. Choose one option in your deploy file:
 
 1. **With email off**, keep `MAIL_PROVIDER=none` and leave the sender and all mail credentials unset. After deploying, use [owner access without email](#owner-access-without-email).
 2. **With email links**, set `MAIL_PROVIDER=sendgrid` and add `SENDGRID_API_KEY` and a verified `MAIL_FROM`. Use a real owner mailbox you can open. See [SendGrid setup](#get-a-sendgrid-key-and-verified-sender-for-email-links).
+   With Resend instead, set `MAIL_PROVIDER=resend` and add `RESEND_API_KEY` and a `MAIL_FROM` address that Resend has verified. The same settings let Oncall [page people by email](paging.md#before-your-first-night).
 
 ### 3. Deploy and test sign-in
 

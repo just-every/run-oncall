@@ -148,7 +148,8 @@ a deploy template such as `deploy/wrangler.template.toml`). Each run prints one
 schedules the server refuses to start and names both files; make them the same.
 
 A server stops after 12 hours (43200 seconds) without activity, so one left
-running overnight is still there in the morning. Start it with
+running overnight is still there in the morning. It is no night watch: the
+minute job does not count as activity, and a local copy sends no mail. Start it with
 `--idle-timeout SECONDS` (or set `RER_SERVER_IDLE_SECONDS`) to change that.
 
 Up to 10 dev or preview servers run on one computer, so several seeds can run
@@ -197,8 +198,9 @@ private settings and transient runtime state are excluded. Remote
 transfer is unsupported by the maintained references and fails visibly.
 
 Release 1 supports hosted incident coordination alongside the existing pager,
-with paging OFF and no independent standby prerequisite. Release 2 paging and
-independent standby are not built. `rer deploy` deploys coordination to the
+with paging off by default and no independent standby prerequisite. A local copy
+pages nobody; a hosted one can [page by email](docs/paging.md). Independent
+standby is not built. `rer deploy` deploys coordination to the
 operator's Cloudflare account; see [hosting instructions](docs/getting-started.md#host-for-your-team).
 `"$HOME/.local/bin/rer" deploy --environment production --dry-run` builds and validates the local deployment plan. It needs no credentials, makes no Cloudflare requests and changes nothing remotely. It does not check target secrets, deployment permissions or remote readiness, even with `--env-file`. The default environment is `production`; select another with
 `--environment NAME`. Local validation does not establish provider acceptance,

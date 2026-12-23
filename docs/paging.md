@@ -1,5 +1,24 @@
 # Paging
 
+Oncall pages from a [hosted installation](getting-started.md#host-for-your-team) with a mail sender. A copy on your own computer pages nobody, whatever mail settings you give it.
+
+## Before your first night
+
+Oncall does not watch your site itself. You need a monitor that notices a fault and [sends Oncall an alert](incidents.md#send-an-alert-event).
+
+1. Host Oncall with a mail sender. SendGrid, Resend and Cloudflare can page everyone on the rota. With `MAIL_RECIPIENTS=owner` only the owner is paged.
+2. In **Settings → Team**, give each person an email contact and a high-urgency rule with zero delay.
+3. On the rota page, open **Paging policy**. Set in seconds how long Oncall waits for the first person, then choose **Page the backup after these waits**. Until you save them, the backup is never paged.
+4. Rehearse with a **critical** event: a warning has low urgency and does not use a high-urgency rule. Watch the mail arrive on each phone, open its link there and sign in. Let the first person stay silent once, so you see the backup's page too.
+
+A due page leaves on the next full minute. Each person gets one mail per rule. If the backup stays silent too, the run ends and nobody else is paged. Let the sender's mail ring at night in your phone's own settings.
+
+## Answer a page
+
+Open the link in the mail and sign in if asked. A sign-in with a workspace password lasts 12 hours, so keep the password on your phone. You arrive at the alert. Press **Acknowledge**: your name and the time appear there, and nobody else is paged for it. You do not need an incident for that. Declare one when the work needs notes, a lead or a review.
+
+In the morning, the alert under **Alerts** shows who was paged and when, who acknowledged and when it recovered.
+
 ## Email paging
 
 Oncall uses the installation's configured mail sender. In **Settings → Team**, add the on-call person's email contact, then save a notification rule for that contact with the alert urgency and delay you want. A critical alert is high urgency by default. Assign the responder through the service's rota or routing. No text-message sender or switch is needed for email.
@@ -15,7 +34,7 @@ With `MAIL_PROVIDER=rer`, leave the stock `MAIL_RECIPIENTS=owner` setting in pla
 3. In **Settings → Team**, open **Contact methods and notification rules** for that person. The member or an administrator can select **Request email opt-in** on the saved rule. This sends one request to that mailbox. The equivalent authenticated request is `POST /api/members/:id/request-email-choice` with the current rule ID and revision, for example `{"rule":"page-1","revision":1}`. An agent can send the same request with `oncall.policies.request_email_choice`, at most once every 24 hours and never after the person stops pages. A 202 confirms relay acceptance only.
 4. The recipient opens the private link and selects **Turn on email pages** within 24 hours. Opening the link alone changes nothing. The choice enables only immediate high-urgency email for that rule. The link itself grants no sign-in or workspace access. Keep the link to **Stop email pages**, including after the opt-in window. Stopping retires the link. A new request cannot turn the rule on.
 5. When a page arrives, a Responder with no password and no company sign-in follows **Sign in and open** in the mail and presses **Sign in and open the alert**. That signs them in on that device for 12 hours with a Responder's rights. Each link works once, within 12 hours, and only while that address is still opted in. The next page brings a new link. **Open alert** below it is the ordinary link, for a device that is already signed in. Everyone else gets only that link and signs in as before.
-5. Check `oncall.policies.read_rota`. Its `now` says who a new alert of each severity would page, how and when, also for a rota with no saved escalation. `save_rota` checks both levels and refuses unreachable people unless you explicitly name them in `acceptUnreachable`. That exception saves coverage only. A direct group uses its own levels as described below.
+6. Check `oncall.policies.read_rota`. Its `now` says who a new alert of each severity would page, how and when, also for a rota with no saved escalation. `save_rota` checks both levels and refuses unreachable people unless you explicitly name them in `acceptUnreachable`. That exception saves coverage only. A direct group uses its own levels as described below.
 
 Oncall checks the exact address with the Business relay when requesting consent, activating, checking rota reach and before each page. A missing or uncertain answer, Stop, revocation or a changed destination prevents handoff. The relay makes the final decision. Editing the member or their notification set retires mailbox choices for that person. Changing the installation, owner address or sender credential requires fresh choices too. A restored archive cannot grant consent. A page already handed to the relay cannot be recalled.
 

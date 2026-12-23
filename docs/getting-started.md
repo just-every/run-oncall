@@ -18,6 +18,8 @@ macOS, Linux or Windows with WSL2. git is required; rer brings Node and pnpm.
 
 The line clones the latest published Oncall release into a `run-oncall` folder, installs `rer` and the app's dependencies, prepares the local database and a local owner, and starts Oncall. On a busy Mac, the first local start can take several minutes. `rer dev` prints progress every 20 seconds and tells you how long to allow. Wait for the private `RER_OPEN` link in the terminal, then open it on the same computer. Treat it like a password. The link opens the configured owner's workspace. This free copy runs only on your computer and sends no email.
 
+**It cannot page anyone.** Use it to look around, build a rota and rehearse an alert. It keeps no night watch: no mail or text leaves it, a phone cannot open its links, and it stops after 12 hours without activity or when the computer restarts. To wake people, [host Oncall for your team](#host-for-your-team) with a mail sender, then [set up paging](paging.md#before-your-first-night).
+
 After the first start, check the install with one schedule that has the owner on it: add a service under **Settings → Services**, choose **On call → New rota**, keep the owner as the primary person, set **Starts** to a time that has already passed and choose **Create rota**. **On call** then shows the owner as on call now. Known accessibility gap: below 900 px wide, including 390 px, the side rail is hidden and the installation name shows in the top bar, which is a plain `div` with no landmark role, so a screen reader cannot jump to it by landmark.
 
 The following examples use `"$HOME/.local/bin/rer"`. If you started with Node, use `npx -y @runeditrun/rer` in its place.
@@ -36,7 +38,7 @@ If your running address uses `127.0.0.1`, run `"$HOME/.local/bin/rer" dev --stop
 
 ## Sign-in emails on your computer
 
-`"$HOME/.local/bin/rer" dev --as signed-out` selects the signed-out persona. The compatibility flag `"$HOME/.local/bin/rer" dev --login` still opens automatic owner entry. Ordinary `/signin` email sign-in sends only through a configured remote mail provider with real credentials; no sender is configured by default. The app does not capture mail or print sign-in tokens. Use a real owner mailbox for that flow. After delivery is configured, request an email link on the sign-in page, open the email on the same device and press **Confirm**. The default `rer dev` owner entry above needs no email delivery.
+`"$HOME/.local/bin/rer" dev --as signed-out` selects the signed-out persona. The compatibility flag `"$HOME/.local/bin/rer" dev --login` still opens automatic owner entry. A copy on your computer sends no sign-in emails and has no setting that turns them on; `rer dev` accepts only `MAIL_PROVIDER=development`. Email links work on a [hosted installation](#host-for-your-team) with a mail sender. Teammates sign in here with [a workspace password](team.md#signing-in), on this computer. The default `rer dev` owner entry above needs no email delivery.
 
 ## Stop and start again
 
@@ -231,6 +233,7 @@ Mail is optional. Choose one option in your deploy file:
 
 1. **With email off**, keep `MAIL_PROVIDER=none` and leave the sender and all mail credentials unset. After deploying, use [owner access without email](#owner-access-without-email).
 2. **With email links**, set `MAIL_PROVIDER=sendgrid` and add `SENDGRID_API_KEY` and a verified `MAIL_FROM`. Use a real owner mailbox you can open. See [SendGrid setup](#get-a-sendgrid-key-and-verified-sender-for-email-links).
+   With Resend instead, set `MAIL_PROVIDER=resend` and add `RESEND_API_KEY` and a `MAIL_FROM` address that Resend has verified. The same settings let Oncall [page people by email](paging.md#before-your-first-night).
 3. **With sign-in links and pages for the owner only**, set the email-link inputs above and add `MAIL_RECIPIENTS=owner`. See [Mail the owner only](#mail-the-owner-only).
 
 ### 3. Deploy and test sign-in
@@ -388,4 +391,4 @@ The name saved by setup in `src/branding.json` appears in signed-in tab titles a
 
 Choose the name your team sees when setup asks **What should we call this?** You can change it later in **Settings → General**. The saved name appears in the header, browser tab and both sign-in pages; without a saved name, they show Oncall. (sd, 17 November 2026.)
 
-When a service has an acknowledgment timeout and its response policy declares an incident, the clock starts when the incident is declared. If nobody acknowledges in time, the incident, its linked alert, On call and Reviews retain the missed time and who was on call at that deadline. A later acknowledgment keeps the missed response visible for review. Expiry records a response obligation only; paging stays off, so continue using your existing pager. — Run Edit Run fleet, 17 November 2026.
+When a service has an acknowledgment timeout and its response policy declares an incident, the clock starts when the incident is declared. If nobody acknowledges in time, the incident, its linked alert, On call and Reviews retain the missed time and who was on call at that deadline. A later acknowledgment keeps the missed response visible for review. Expiry records a response obligation only and pages nobody; [notification rules](paging.md) do that. — Run Edit Run fleet, 17 November 2026.

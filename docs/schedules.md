@@ -39,7 +39,7 @@ For ICS PTO, first apply other draft changes, choose the member, then upload a f
 
 For a worked handoff, add London, New York and Los Angeles business-hour layers, in that order, with their respective named zones, local hours 09:00 through 17:00 and Monday through Friday selected. Give each layer a different synthetic responder. In November, London wins at 10:00 UTC, New York at 18:00 UTC and Los Angeles at 23:00 UTC. At 02:00 UTC the next day all three are off duty and the preview shows a gap. During overlaps the earlier layer wins. Select US federal holidays explicitly on the desired layers to change Thanksgiving coverage; leave the calendar unselected to retain the ordinary handoff.
 
-Layers, company dates and PTO live in the existing schedule document and travel through schedule archives, checkpoints and portable transfer. Recovery grants no sending authority. Google and Outlook consent evidence, verified route counts, degraded-route flags and the real-phone London handoff remain unobserved. Paging stays OFF. US fall back in 2026 occurs on 1 November; London changes on 25 October.
+Layers, company dates and PTO live in the existing schedule document and travel through schedule archives, checkpoints and portable transfer. Recovery grants no sending authority. Google and Outlook consent evidence, verified route counts, degraded-route flags and the real-phone London handoff remain unobserved. US fall back in 2026 occurs on 1 November; London changes on 25 October.
 
 ## Swaps and cover
 

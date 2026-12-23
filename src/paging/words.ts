@@ -17,7 +17,7 @@ export function textPagingLine(text: PagingChannels['text']) {
     case 'owner-phone-required': return 'The owner has not confirmed a mobile.';
     case 'unavailable': return 'Texts are not set up on the platform yet.';
     case 'unverified': return 'Text relay is configured. Waiting for the first page result.';
-    case 'not-configured': return 'Text paging is off. Set the platform relay URL to use it.';
+    case 'not-configured': return 'Text paging is off.';
   }
 }
 
