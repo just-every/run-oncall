@@ -19,7 +19,8 @@ export function PageOnCall({incident, state, canEdit, busy, command}: Pick<Incid
     }}>Page who is on call</button>}
     {answer ? <p role="status">{answer}</p> : run && <p role="status">{run.state === 'running'
       ? `Paging ${paged || 'the person on call'}. Acknowledge to stop it.`
-      : `Page ended · ${run.outcome}.`}</p>}
+      : waiting ? `Nobody has acknowledged yet, and Oncall sends no more messages for this page. ${run.outcome}.`
+        : `Page ended · ${run.outcome}.`}</p>}
     {page && <PageLog alert={page.id} revision={page.revision} names={names} />}
   </section>;
 }
