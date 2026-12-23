@@ -49,7 +49,7 @@ export function installPageSignIn(api: ReturnType<typeof createApi>) {
     const pass = await opened(env, token), state = await loadWorkspace(db), now = Date.now()
     const revision = notificationRulesRecord(state, pass.member)?.revision
     if (!revision) return invalid()
-    const {person, address} = choiceTarget(state, pass.member, pass.rule, revision)
+    const {person, address} = choiceTarget(state, pass.member, pass.rule, revision, true)
     // The same consent, Stop and mailbox checks that let the page be sent, made again now.
     // The company's own mail service has no relay to ask: the confirmed mailbox below is the whole check.
     if (person.role !== 'responder' || pass.scope !== await consentScope(env, address)
