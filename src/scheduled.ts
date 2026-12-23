@@ -6,6 +6,7 @@ import { storeReadSnapshot } from './read-snapshot'
 import { auditedDatabase } from './audit-database'
 import { expireReplayCalls } from './modules/agent-door/index.ts'
 import { expireReceiverResults } from './agent-door/receiver-result'
+import { expireSignInRows } from './modules/operator-auth/index.mjs';
 import { operatorAuth, runtimeBindings, type Bindings } from './auth.server';
 
 export async function scheduled(env: Bindings) {
@@ -29,4 +30,6 @@ export async function scheduled(env: Bindings) {
   await storeReadSnapshot(env.DB);
   // Last, so paging never waits on it: sign-in rate counters from a finished window hold storage only.
   if (env.SESSION_SECRET && env.OWNER_EMAIL) await operatorAuth(runtimeBindings(env)).expireLimits();
+  // Links and sessions that ended 30 days ago go once a day: finding them reads the list of all tables, too much for every minute.
+  if (new Date(Date.now()).toISOString().slice(11, 16) === '03:17') await expireSignInRows(env.DB);
 }

@@ -65,13 +65,14 @@ export const runtimeBindings = (env: Bindings): Bindings => env.RER_DEV_ORIGIN &
 export const authConfig = (env: Bindings): AuthConfig => ({ origin: env.AUTH_ORIGIN, local: env.AUTH_LOCAL === 'true', OWNER_EMAIL: env.OWNER_EMAIL, SESSION_SECRET: env.SESSION_SECRET, SETUP_TOKEN: env.SETUP_TOKEN, MAIL_FROM: env.MAIL_PROVIDER === 'none' ? undefined : env.MAIL_FROM ?? (env.RER_DEMO === '1' ? 'oncall@northline.example' : undefined), branding: { productName: branding.name, accentColor: branding.primaryColor, signInPath: '/signin', theme: theme.href } })
 // With MAIL_RECIPIENTS=owner a sign-in link is minted only for the active owner
 // account at OWNER_EMAIL. Any other address gets no token and no mail, and the
-// same public answer as an unknown address.
-const ownerSignInOnly = (env: Bindings) => mailRecipients(env) === 'owner'
- ? { beforeMagicLink: ({ email, operator }: { email: string; operator: { role: string; status: string; email: string } }) =>
+// same public answer as an unknown address. Nobody else is asked for a proof by mail.
+const signInMail = (env: Bindings) => mailRecipients(env) === 'owner'
+ ? { mailReaches: ({ email }: { email: string }) => email === ownerAddress(env),
+  beforeMagicLink: ({ email, operator }: { email: string; operator: { role: string; status: string; email: string } }) =>
   Boolean(ownerAddress(env)) && email === ownerAddress(env) && operator.email === email && operator.role === 'owner' && operator.status === 'active' }
  : {}
 export function operatorAuth(env: Bindings, waitUntil?: (promise: Promise<unknown>) => void) {
- return createOperatorAuth({ db: env.DB, config: authConfig(env), mailProofDeployment: env, waitUntil, mailSender: operatorMail(env), hooks: ownerSignInOnly(env), clientIp: request => request.headers.get('CF-Connecting-IP') ?? '' })
+ return createOperatorAuth({ db: env.DB, config: authConfig(env), mailProofDeployment: env, waitUntil, mailSender: operatorMail(env), hooks: signInMail(env), clientIp: request => request.headers.get('CF-Connecting-IP') ?? '' })
 }
 
 export function ownerClaimConfig(env:Bindings):OwnerClaimConfig|null {
