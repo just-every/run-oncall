@@ -7,7 +7,7 @@ import { canonicalJson, sha256 } from '../modules/import-kit/src/provenance/iden
 import { importReader } from '../move-in/owner-door'
 import { nativeId } from '../move-in/pagerduty-coverage'
 import { pagerdutyCatchupContent } from '../move-in/pagerduty-source'
-import { importEnabled } from './import-effects'
+import { importsAllowed } from '../move-in/import-switch'
 import type { NativeAccess } from './native'
 import type { Receiver } from './receiver-source'
 
@@ -59,6 +59,7 @@ export async function receiverHistory(env:Bindings,access:NativeAccess,request:R
   const {member,state,guard}=access
   const reader=importReader(env.DB,'pagerduty',member.id)
   const installation=reader.access.installationId
+  const importEnabled=await importsAllowed(env)
   const head=await env.DB.prepare(`SELECT head_id,${journalSize} AS size FROM ik_door_namespaces
     WHERE installation_id=? AND namespace='pagerduty' AND pending_id IS NULL AND ${importEnabled}`)
     .bind(installation,installation).first<{head_id:string|null;size:number}>()

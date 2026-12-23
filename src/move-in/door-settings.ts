@@ -3,6 +3,7 @@ import { operatorAuth, ownerClaimConfig, type Bindings } from '../auth.server'
 import { AuthError } from '../modules/operator-auth/index.mjs'
 import { readInput } from '../modules/operator-auth/input.mjs'
 import { IMPORT_DOOR_KEY } from './door-key'
+import { currentImportState } from './import-switch'
 
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
 const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
@@ -10,9 +11,12 @@ const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;'
 export async function readImportSettings(env:Bindings) {
  const claim=ownerClaimConfig(env)
  if(!claim)return {configured:false,enabled:false,keys:[] as {kid:string;revoked:boolean}[]}
+ const linked=await currentImportState(env)
  const setting=await env.DB.prepare('SELECT enabled FROM ik_door_settings WHERE installation_id=?').bind(IMPORT_DOOR_KEY).first()
  const {results}=await env.DB.prepare('SELECT kid FROM ik_door_revoked_keys WHERE installation_id=?').bind(IMPORT_DOOR_KEY).all<{kid:string}>()
- return {configured:!!claim.installationId&&!!claim.issuer&&Object.keys(claim.publicKeys).length>0,enabled:setting?.enabled===1,
+ return {configured:!!claim.installationId&&!!claim.issuer&&Object.keys(claim.publicKeys).length>0,
+  // A pause closes imports for a while and is not the owner's choice here.
+  enabled:linked?['open','paused'].includes(linked):setting?.enabled===1,
   keys:Object.keys(claim.publicKeys).map(kid=>({kid,revoked:results.some(row=>row.kid===kid)}))}
 }
 

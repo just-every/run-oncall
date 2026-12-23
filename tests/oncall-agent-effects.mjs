@@ -88,17 +88,19 @@ export async function oncallEffectJourney() {
     await setImports(false)
     const unadopted=await countUploads()
     const early=await w.tool('oncall.imports.pagerduty',{action:'uploads',input:upload,idempotency_key:randomUUID()},{},previousImport)
-    assert.equal(early.result?._meta?.['com.runeditrun/error']?.code,'import_disabled')
+    assert.equal(early.result?._meta?.['com.runeditrun/error']?.code,'imports_closed')
     assert.equal(await countUploads(),unadopted)
     await setImports(true)
     const receipt=await adopt()
     assert.ok(receipt.surfaces.includes('oncall.incidents.resolve.internal'))
     assert.ok(!receipt.surfaces.includes('oncall.imports.pagerduty.account-adopt'))
-    await setImports(false)
-    await refused('imports.pagerduty',{action:'uploads',input:{}},'import_disabled')
+    // The owner's switch on Agents is the same switch.
+    const turnImports=choice=>http('/agents/api/imports/'+choice,{})
+    await turnImports('off')
+    await refused('imports.pagerduty',{action:'uploads',input:{}},'imports_closed')
     const beforeUploads=await countUploads()
     const retained=await w.tool('oncall.imports.pagerduty',{action:'uploads',input:upload,idempotency_key:randomUUID()},{},previousImport)
-    assert.equal(retained.result?._meta?.['com.runeditrun/error']?.code,'import_disabled')
+    assert.equal(retained.result?._meta?.['com.runeditrun/error']?.code,'imports_closed')
     assert.equal(await countUploads(),beforeUploads)
     assert.ok((await success('incidents.list',{})).data.some(row=>row.id===guard.id))
     const legacyListing=await w.mcp('tools/list',{},undefined,previousToken)
@@ -120,6 +122,8 @@ export async function oncallEffectJourney() {
     const undo={planId:plan.planId,reviewedFingerprint:plan.fingerprint}
     const foreign=await call('imports.pagerduty',{action:'undo',input:undo},{act:{sub:'another-responder',name:'Different responder',specialist:'oncall-responder'}})
     assert.equal(foreign.result?.isError,true)
+    // Taking records back needs no open door.
+    await turnImports('off')
     let reversal
     for (let i=0;i<50 && reversal?.job.state!=='undone';i++) reversal=await imported('undo',undo)
     assert.equal(reversal.job.state,'undone')

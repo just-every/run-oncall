@@ -15,6 +15,8 @@ import { journalCheckState, journalLiveSchedules, snapshotHeld, type ImportCheck
 import { readMoveInJournal } from './journal'
 import { readImportDoorHistory } from '../modules/import-kit/src/door/index'
 import { IMPORT_DOOR_KEY } from './door-key'
+import { importsRefused } from './import-switch'
+import { runtimeBindings } from '../auth.server'
 import { adminSession, ownerImport } from './owner-door'
 import { expireInterruptedImports, importAttempt } from './import-lifecycle'
 
@@ -35,6 +37,8 @@ export function installMoveIn(api:any,body:(c:any,max?:number)=>Promise<any>) {
    WHERE j.id=? AND j.principal_id=? AND p.namespace=? AND p.installation_id=?`).bind(c.req.param('id'),ctx.authorization.principalId,input.vendor,IMPORT_DOOR_KEY).first()
   if(door&&action!=='status')throw new Refusal(409,'This import runs through the import door. Choose it in Saved import journal to undo it; a failed import needs a new preview and confirmation.','IMPORT_DOOR_JOB')
   if(door){ctx.namespace=door.namespace;ctx.mappingVersion=door.mapping_version}
+  const closed=action==='resume'?await importsRefused(runtimeBindings(c.env)):null
+  if(closed)throw new Refusal(403,closed.message+' '+closed.next,'IMPORTS_CLOSED')
   if(action==='undo'&&input.confirm!==true)fail('Confirm import undo',409)
   const attempt=action==='resume'?importAttempt(c.env.DB,{jobId:c.req.param('id')}):undefined
   if(attempt)ctx.storage={...ctx.storage,database:attempt.database}

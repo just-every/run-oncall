@@ -9,6 +9,7 @@ import { DOOR_LIMITS } from '../move-in/door'
 import { importReader } from '../move-in/owner-door'
 import { savedExportRecords } from '../move-in/source'
 import { IMPORT_DOOR_KEY } from '../move-in/door-key'
+import { importsAllowed, importsOpen } from '../move-in/import-switch'
 import { changedSinceImport, supersededBy } from '../move-in/refusals'
 import { DoorError } from '../modules/import-kit/src/door/protocol'
 import { doorReason, doorRefusal } from './import-input'
@@ -19,7 +20,6 @@ const modes=['uploads','plan','account-preview','apply','reconcile','undo']
 type Args=Record<string,unknown>
 type Policy=NonNullable<ToolDefinition['effectPolicy']>
 const held=():never=>{throw new ToolRefusal('effect_evidence_unavailable')}
-export const importEnabled="EXISTS(SELECT 1 FROM ik_door_settings WHERE installation_id='oncall' AND enabled=1)"
 export function importPrincipal(ctx:ToolContext) {
   return sha256(canonicalJson([ctx.grant!.business,ctx.grant!.installation,ctx.agent.id,ctx.person.id]))
 }
@@ -31,7 +31,7 @@ export function importEffects(env:Bindings, run:(args:Args,ctx:ToolContext,fence
     const action=String(args.action), input=args.input as Args
     if (!modes.includes(action)) throw new ToolRefusal('effect_surface_unsupported')
     if (!ctx.grant || !ctx.consent || args.native_operation!==undefined) return held()
-    if (!await env.DB.prepare('SELECT 1 WHERE '+importEnabled).first()) throw new ToolRefusal('import_disabled')
+    if (!await importsOpen(env,action)) throw new ToolRefusal('import_disabled')
     const reader=importReader(env.DB,'pagerduty',ctx.person.id)
     const common={surfaceId:prefix+action+'.paused',surface:'business-tool' as const,complete:true as const}
     const effects: Array<{kind:string;[key:string]:unknown}>=[{kind:'internal'},{kind:'delivery',customerRecipients:0}]
@@ -87,7 +87,7 @@ export function importEffects(env:Bindings, run:(args:Args,ctx:ToolContext,fence
     const current=await named(args,ctx)
     if (canonicalJson(current.evidence)!==canonicalJson(fence.plan.evidence) || canonicalJson(current.effects)!==canonicalJson(fence.plan.effects)) return held()
     const guarded=sponsorFence(ctx,fence), e=current.evidence
-    guarded.sql+=' AND '+importEnabled
+    guarded.sql+=' AND '+await importsAllowed(env,args.action)
     if (e.plan) {
       guarded.sql+=" AND EXISTS(SELECT 1 FROM ik_door_plans p WHERE p.id=? AND p.fingerprint=? AND p.snapshot_hash=? AND p.previous_id IS NULL AND EXISTS(SELECT 1 FROM ik_door_plan_chunks WHERE plan_id=p.id))"
       guarded.values.push(String(e.plan),String(e.fingerprint),String(e.snapshot))

@@ -12,6 +12,7 @@ import { savedExportRecords, type Vendor } from './source'
 import { pagerdutyCatchupContent } from './pagerduty-source'
 import { targets } from './target'
 import { IMPORT_DOOR_KEY } from './door-key'
+import { importsAllowed, importsOpen } from './import-switch'
 import { auditIdentity } from '../audit-store'
 import { expireInterruptedImports, importAttempt } from './import-lifecycle'
 import { allowAccountUndo, clearCheckedLineage } from './check-state'
@@ -65,8 +66,8 @@ export async function importDoorResponse(request: Request, env: Bindings): Promi
  if (!claim) return Response.json({ error: 'not_found' }, { status: 404, headers })
  const owner = await ownerMember(env, claim.expectedEmail)
  if (!owner) {
-  const setting = await env.DB.prepare('SELECT enabled FROM ik_door_settings WHERE installation_id=?').bind(IMPORT_DOOR_KEY).first<{ enabled: number }>()
-  return Response.json({ error: setting?.enabled === 1 ? 'owner_workspace_required' : 'not_found' }, { status: setting?.enabled === 1 ? 409 : 404, headers })
+  const open = await importsOpen(env)
+  return Response.json({ error: open ? 'owner_workspace_required' : 'not_found' }, { status: open ? 409 : 404, headers })
  }
  let planId: unknown,uploadId: unknown
  const action=new URL(request.url).pathname.slice('/api/rer/import/'.length)
@@ -75,7 +76,7 @@ export async function importDoorResponse(request: Request, env: Bindings): Promi
  }
  const attempt = typeof planId === 'string' ? importAttempt(env.DB, { planId }) : undefined
  let undoPlanId: string | undefined
- const door = createImportDoorHandler({ database: attempt?.database ?? env.DB, targets, claim, installationId: IMPORT_DOOR_KEY, ownerPrincipalId: owner.id,
+ const door = createImportDoorHandler({ database: attempt?.database ?? env.DB, targets, claim, setting: env.RER_IMPORT_DOOR, installationId: IMPORT_DOOR_KEY, ownerPrincipalId: owner.id,
   destination: 'oncall', format: 'json', limits: DOOR_LIMITS, onReconciled:clearCheckedLineage,
   allowUndo(plan) {
    if (plan.namespace === 'pagerduty') undoPlanId = plan.id
@@ -113,10 +114,10 @@ export async function importDoorResponse(request: Request, env: Bindings): Promi
     const {grant,kid}=verified
     const listed=grant.action==='plan'?importSource(grant.namespace):null
     if(listed) {
-     const authority={sql:`EXISTS(SELECT 1 FROM ik_door_settings WHERE installation_id=? AND enabled=1)
+     const authority={sql:`${await importsAllowed(env,'plan')}
       AND NOT EXISTS(SELECT 1 FROM ik_door_revoked_keys WHERE installation_id=? AND kid=?)
       AND EXISTS(SELECT 1 FROM ik_door_grants WHERE installation_id=? AND jti=? AND action='plan' AND namespace=? AND kid=? AND expires>unixepoch())`,
-      params:[IMPORT_DOOR_KEY,IMPORT_DOOR_KEY,kid,IMPORT_DOOR_KEY,grant.jti,grant.namespace,kid]}
+      params:[IMPORT_DOOR_KEY,kid,IMPORT_DOOR_KEY,grant.jti,grant.namespace,kid]}
      const read:DoorRequest={options:{database:env.DB,targets,destination:'oncall',format:'json',limits:DOOR_LIMITS,ownerPrincipalId:owner.id,...listed},access:{...grant,installationId:IMPORT_DOOR_KEY},via:'grant',authority,epoch:0}
      const named=await sourceRefusal(read,uploadId,grant.namespace as Vendor)
      if(named) {

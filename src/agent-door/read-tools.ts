@@ -8,7 +8,7 @@ import { recentChanges } from '../changes/model'
 import { reviewMaterial } from '../reviews/material'
 import { pagingSnapshot } from '../paging-store'
 import { journalCheckState, journalLiveSchedules, type ImportCheckState } from '../move-in/check-state'
-import { importEnabled } from './import-effects'
+import { importsAllowed } from '../move-in/import-switch'
 import { IMPORT_DOOR_KEY } from '../move-in/door-key'
 import { readMoveInJournal } from '../move-in/journal'
 import { targets } from '../move-in/target'
@@ -195,7 +195,7 @@ export function readTools(env: Bindings): ToolDefinition[] {
         (SELECT p.id FROM ik_door_plans p JOIN ik_door_approvals a ON a.plan_id=p.id AND a.fingerprint=p.fingerprint
           WHERE p.installation_id=? AND p.namespace='pagerduty' AND p.complete=1 AND p.job_id=j.id
             AND p.fingerprint=j.fingerprint AND j.operation_key='door:'||p.id AND j.state='completed'
-            AND ? AND ${importEnabled} AND NOT EXISTS(SELECT 1 FROM ik_door_apply_failures WHERE plan_id=p.id)) AS plan_id
+            AND ? AND ${await importsAllowed(env)} AND NOT EXISTS(SELECT 1 FROM ik_door_apply_failures WHERE plan_id=p.id)) AS plan_id
         FROM ik_jobs j WHERE destination='oncall' AND principal_id=? AND (${access.guard.sql}) ORDER BY rowid DESC`)
         .bind(IMPORT_DOOR_KEY,Number(ctx.scopes.includes('imports:write')),access.member.id,...access.guard.values)
         .all<{id:string;namespace:string;mapping_version:string;check_state:ImportCheckState;live_schedules:string;plan_id:string|null}>()).results

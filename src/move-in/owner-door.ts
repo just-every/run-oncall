@@ -14,6 +14,7 @@ import { runtimeBindings, type Bindings } from '../auth.server'
 import { Fault, type Member } from '../family/response-operations/domain'
 import { DOOR_LIMITS, importSource } from './door'
 import { IMPORT_DOOR_KEY } from './door-key'
+import { bringsRecords, importsRefused } from './import-switch'
 import { targets } from './target'
 import type { Vendor } from './source'
 import { sourceRefusal, withdrawUpload } from './saved-file-refusals'
@@ -181,6 +182,8 @@ export async function ownerImport(c: any): Promise<Response> {
   return request.headers.get('X-Import-Source')==='pagerduty'
    ?readPagerDutyAccount(c,await body(request)):answer({error:'unknown_import_source'},400)
  }
+ const closed = bringsRecords(action) && await importsRefused(runtimeBindings(c.env))
+ if (closed) return answer({ error: closed.message + ' ' + closed.next, code: closed.code }, 403)
  return runImport(request,c.env,actor,()=>adminSession(c.get('sessionDigest'),actor.id))
 }
 
