@@ -1,0 +1,175 @@
+import {receiveCompatible} from '../intake/lifecycle';
+import type {IntakeSource} from '../intake/model';
+import type {CompatibleInput} from '../intake/provider-types';
+import {command, empty, Fault, type Alert, type Member, type State} from '../family/response-operations/domain';
+import {advanceOnCall, startOnCall, stopOnCall, unmatchedRotaPrimary, type OnCallRun} from '../family/response-operations/on-call-notifications/model';
+import type {Schedule} from '../family/response-operations/schedules';
+import type {EscalationPolicy} from '../family/response-operations/escalation';
+import {coordinateAlert} from '../triage-alerts';
+import type {OldEvent, Period} from './events';
+
+/** One page the live engine would have handed to its sender, at the minute its schedule runs. */
+export type PlannedPage = {member: string; step: number; channel: 'email' | 'text'; rule: string; urgency: 'high' | 'low'; at: number};
+export type Replayed = {
+  event: OldEvent; service: string | null;
+  /** `opened` started its own alert; `joined` repeated one that was still open. */
+  admission: 'opened' | 'joined' | 'refused' | 'no-service';
+  /** The case whose alert this event belongs to. */
+  alertCase: number | null;
+  urgency: 'high' | 'low' | null; incident: boolean;
+  held: {reason: string; flapping: boolean; first: number | null} | null;
+  pages: PlannedPage[];
+  /** When the first page was due, had nobody answered or fixed it sooner. */
+  dueAt: number | null; escalatedAt: number | null;
+  /** When the live engine had tried every step and stopped, with nobody having answered. */
+  exhaustedAt: number | null;
+  /** What the live engine recorded where a step could reach nobody. */
+  reasons: {member: string | null; text: string}[];
+};
+
+const minute = 60_000, iso = (at: number) => new Date(at).toISOString();
+const answererId = 'dry-run:answerer';
+const source: Omit<IntakeSource, 'service'> = {id: 'dry-run', name: 'Dry run', provider: 'pagerduty', active: true, revision: 1, createdBy: answererId, updatedAt: iso(0)};
+
+/** Today's settings with none of the workspace's own events, alerts, incidents, clients or deliveries.
+ * Everything is a copy, so the live decision code can write to it. */
+function rehearsal(workspace: State, saved: Schedule[], from: number, now: number) {
+  const {members, services, policies, teams, scheduleRecords, businessServices} = structuredClone(workspace);
+  const answerer: Member = {id: answererId, name: 'Whoever answered', role: 'responder', active: true};
+  const state: State = {...empty(), members: [...members, answerer], services, policies, teams, scheduleRecords, businessServices};
+  // Settings in force today apply to the whole period, including days before somebody saved them.
+  const earlier = (start: string) => Date.parse(start) <= now && Date.parse(start) > from ? iso(from) : start;
+  for (const service of services) {
+    const current = service.responsePolicies?.at(-1);
+    if (current) service.responsePolicies = [{...current, at: earlier(current.at)}];
+  }
+  const schedules = structuredClone(saved).map(schedule => ({...schedule, validFrom: earlier(schedule.validFrom),
+    ...(schedule.layers ? {layers: schedule.layers.map(layer => ({...layer, start: earlier(layer.start)}))} : {})}));
+  return {state, answerer, schedules};
+}
+
+type Moment = {at: number; order: number; index: number; kind: 'trigger' | 'answer' | 'clear'};
+function timeline(events: OldEvent[]): Moment[] {
+  const moments: Moment[] = [];
+  events.forEach((event, index) => {
+    const at = Date.parse(event.at), cleared = event.resolved_at ? Date.parse(event.resolved_at) : null;
+    moments.push({at, order: 1, index, kind: 'trigger'});
+    if (event.acknowledged_at) moments.push({at: Date.parse(event.acknowledged_at), order: 2, index, kind: 'answer'});
+    // A problem that clears in the instant another opens has cleared first, but never before itself.
+    if (cleared !== null) moments.push({at: cleared, order: cleared === at ? 3 : 0, index, kind: 'clear'});
+  });
+  return moments.sort((a, b) => a.at - b.at || a.order - b.order || a.index - b.index);
+}
+
+/** Run the old service's events through the live admission, routing, grouping, rota and escalation code.
+ * It has no database, sender or clock of its own, so it can reach nobody and change nothing. */
+export function replayHistory(workspace: State, archive: {schedules: Schedule[]; policies: EscalationPolicy[]}, events: OldEvent[], period: Period, serviceOf: (event: OldEvent) => string | null, now: number): Replayed[] {
+  const {state, answerer, schedules} = rehearsal(workspace, archive.schedules, Date.parse(period.from), now);
+  const channels = {email: true, text: true};
+  const alertOf: (Alert | null)[] = events.map(() => null), admissions: Replayed['admission'][] = events.map(() => 'no-service');
+  const refusals = new Map<number, string>(), opener = new Map<string, number>(), openEvents = new Map<string, Set<number>>();
+  const sent = new Map<string, PlannedPage[]>(), eventCase = new Map<string, number>();
+  let clock = Date.parse(period.from);
+
+  const nextDue = () => {
+    let due = Infinity;
+    for (const {onCall: run} of state.alerts) if (run?.state === 'running') {
+      due = Math.min(due, Date.parse(run.endsAt), ...(run.step === 1 ? [Date.parse(run.secondStepAt)] : []),
+        ...run.records.filter(record => record.state === 'pending').map(record => Date.parse(record.dueAt)));
+    }
+    return due;
+  };
+  // The live engine advances pages once a minute.
+  const advance = (until: number) => {
+    for (;;) {
+      const due = nextDue(), at = Math.ceil(Math.max(due, clock + 1) / minute) * minute;
+      if (due === Infinity || at > until) break;
+      for (const {alert, run, record} of advanceOnCall(state, schedules, at)) {
+        const pages = sent.get(alert.id) ?? [];
+        pages.push({member: record.member!, step: record.step, channel: record.contact!.type === 'sms' ? 'text' : 'email', rule: record.rule!.id, urgency: run.urgency, at});
+        sent.set(alert.id, pages);
+      }
+      clock = at;
+    }
+    clock = Math.max(clock, until === Infinity ? clock : until);
+  };
+  const signal = (event: OldEvent, index: number, action: CompatibleInput['action']): CompatibleInput => ({action, key: event.key ?? 'event:' + index, title: event.title,
+    severity: event.severity ?? (event.urgency === 'high' ? 'critical' : 'warning'), priority: null, observedAt: null, sender: '', links: [], details: {}, truncated: false});
+
+  const services = events.map(serviceOf);
+  for (const {at, index, kind} of timeline(events)) {
+    advance(at);
+    const event = events[index], service = services[index], alert = alertOf[index];
+    if (service === null) continue;
+    if (kind === 'trigger') {
+      const held = {events: state.events.length, alerts: state.alerts.length, audit: state.audit.length, receipts: state.intakeReceipts?.length ?? 0};
+      try {
+        const receipt = receiveCompatible(state, {...source, service}, 'pagerduty-v2', signal(event, index, 'trigger'), iso(at));
+        const admitted = state.alerts.find(row => row.id === receipt.alert)!;
+        admissions[index] = receipt.outcome === 'opened' ? 'opened' : 'joined';
+        alertOf[index] = admitted;
+        eventCase.set(receipt.event!, index);
+        if (!opener.has(admitted.id)) opener.set(admitted.id, index);
+        openEvents.set(admitted.id, (openEvents.get(admitted.id) ?? new Set()).add(index));
+        // Admission freezes the settings beside every event. Here they never change, so one copy serves all.
+        state.events.at(-1)!.routingSnapshot = {policies: state.policies, members: [], evaluatedAt: iso(at)};
+        startOnCall(state, archive.policies, schedules, at, channels);
+      } catch (error) {
+        if (!(error instanceof Fault)) throw error;
+        // The live door refuses the whole request, so nothing of it stays.
+        state.events.length = held.events; state.alerts.length = held.alerts; state.audit.length = held.audit;
+        if (state.intakeReceipts) state.intakeReceipts.length = held.receipts;
+        admissions[index] = 'refused'; alertOf[index] = null; refusals.set(index, error.message);
+      }
+    } else if (alert && kind === 'answer') {
+      const incident = state.incidents.find(row => row.alerts.includes(alert.id));
+      if (incident?.state === 'declared') command(state, answerer, {type: 'transition', incident: incident.id, revision: incident.revision, state: 'acknowledged', summary: 'Answered in the old service'}, iso(at));
+      else if (!incident && alert.state === 'active' && (alert.coordination?.state ?? 'open') === 'open')
+        coordinateAlert(state, answerer, {id: alert.id, revision: alert.revision ?? 1, action: 'acknowledge', reason: 'Answered in the old service', operationId: 'dry-run:' + index}, iso(at));
+      stopOnCall(state, at);
+    } else if (alert) {
+      const open = openEvents.get(alert.id)!;
+      open.delete(index);
+      if (open.size) continue;
+      receiveCompatible(state, {...source, service}, 'pagerduty-v2', signal(event, index, 'recover'), iso(at));
+      stopOnCall(state, at);
+    }
+  }
+  advance(Infinity);
+
+  const incidents = new Set(state.incidents.flatMap(incident => incident.alerts));
+  return events.map((event, index): Replayed => {
+    const alert = alertOf[index], none = {alertCase: null, urgency: null, incident: false, held: null, pages: [], dueAt: null, escalatedAt: null, exhaustedAt: null, reasons: []};
+    const base = {event, service: services[index], admission: admissions[index]};
+    if (!alert) return {...base, ...none, reasons: refusals.has(index) ? [{member: null, text: `Oncall would have refused this event: ${refusals.get(index)}`}] : []};
+    const run = alert.onCall, first = state.events.find(row => row.id === alert.events[0])!;
+    const correlation = first.decision.correlation, group = correlation?.group ? eventCase.get(correlation.group) ?? null : null;
+    const pages = sent.get(alert.id) ?? [], at = Date.parse(event.at);
+    const notified = run?.records.filter(record => record.contact && (record.contact.type === 'email' || record.contact.type === 'sms')) ?? [];
+    return {...base, alertCase: opener.get(alert.id)!, urgency: alert.urgency ?? 'high', incident: incidents.has(alert.id), pages,
+      held: alert.suppressed ? {reason: correlation?.held ? correlation.reason : first.decision.reason, flapping: !!correlation?.held, first: group} : null,
+      dueAt: notified.length ? Math.min(...notified.map(record => Date.parse(record.dueAt))) : null,
+      escalatedAt: escalation(run, at), exhaustedAt: run?.state === 'completed' ? Date.parse(run.endedAt!) : null, reasons: run ? unreached(run) : [unstarted(state, alert, schedules, first.acceptedAt)]};
+  });
+}
+
+/** A second step the live engine really entered: its records are written only then. */
+function escalation(run: OnCallRun | undefined, at: number) {
+  const later = run?.records.filter(record => record.step > 1).map(record => Date.parse(record.dueAt) - (record.rule?.delayMinutes ?? 0) * minute) ?? [];
+  return later.length && Math.min(...later) >= at ? Math.min(...later) : null;
+}
+function unreached(run: OnCallRun) {
+  const seen = new Set<string>();
+  return run.records.flatMap(record => {
+    const phone = record.contact && record.contact.type !== 'email' && record.contact.type !== 'sms';
+    const text = phone ? `has only a ${record.contact!.type} rule, and Oncall has no sender for it` : record.rule === null ? record.outcome : null;
+    if (text === null || seen.has(record.member + text)) return [];
+    seen.add(record.member + text);
+    return [{member: record.member, text}];
+  });
+}
+/** Why the live engine opened no page run at all. */
+function unstarted(state: State, alert: Alert, schedules: Schedule[], at: string) {
+  const member = alert.owner ?? unmatchedRotaPrimary(state, alert.service!, schedules, Date.parse(at))?.primary ?? null;
+  return member ? {member, text: `has no ${alert.urgency ?? 'high'}-urgency notification rule that can send`} : {member: null, text: 'Nobody is on call for this service and it has no escalation policy'};
+}

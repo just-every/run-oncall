@@ -314,6 +314,16 @@ Set `view` to `readiness`, with no other filters, to read release and deployment
 
 These reads compute standard and add sensitive only for retained personal or incident evidence under the existing incident-read rule. Company policy may require review or approval. They retain read-decision custody, create no native coordination or paging effect and send no outbound request. Usage and cost figures are not shipped; team load is not modelled.
 
+## Replay another pager’s history
+
+Use `oncall.history.dry_run` with `analytics:read` to show an owner what Oncall would have done with the old pager’s past incidents. It needs an administrator as sponsor and a grant for every service. Give `from` and `to`, at most 366 days and not in the future.
+
+Leave `events` out to use the PagerDuty import your sponsor applied and Oncall still holds; this also needs `imports:read`. For any other service, pass up to 1,000 `events`. Each needs `at`, `service`, `title` and `urgency`. Add `acknowledged_at`, `acknowledged_by`, `resolved_at`, `pages` and `escalations` where the old service recorded them. Give repeats of one problem the same `key`: without it, Oncall cannot join them or see a flapping check. `service` is an Oncall service ID, its PagerDuty ID, or the exact name of one service. An unknown one is reported as having no counterpart, which is worth telling the owner.
+
+The answer holds `basis`, `period`, `ran_at`, `cases`, `headline`, up to 8 `measures`, up to 12 `examples` with the worst first, `not_compared` and `url`. `better` is `old`, `new`, `same` or `null` when neither is clearly ahead. It is `old` when Oncall would have missed the event, paged too late, or stopped asking before somebody answered while the old service asked more often. `basis` is always `replay` today. An administrator reads every case at `url`, also listed under **Settings → Move in**.
+
+The live rules decide each case on a private copy of the workspace. The call sends nothing, opens no alert or incident and changes no report. It saves only its own answer and the usual record of an agent call. Tell the owner what `not_compared` says: a replay cannot show delivery, or whether people would have answered faster.
+
 ## People and credentials
 
 A Business installer can claim its configured owner through `POST /auth/owner-claim` with the application's origin, its signed claim token and the supplied `displayName`. The claim provisions the owner's workspace and first content. Subsequent agent calls use the agent's own credential. In a local checkout, `rer setup --answers` can also prepare teammates' private workspace logins before anyone visits.
@@ -425,6 +435,12 @@ The fixture IDs below belong to `agent-surface.json`. `tests/agent-door.mjs` exe
 | Tool | Scope | Possible risk classes | Computed class checks |
 | --- | --- | --- | --- |
 | `oncall.events.list` | `events:read` | `standard` | `standard`: `tests/agent-door.mjs` (`events`) |
+
+### History
+
+| Tool | Scope | Possible risk classes | Computed class checks |
+| --- | --- | --- | --- |
+| `oncall.history.dry_run` | `analytics:read` | `standard`, `sensitive` | `standard`: `tests/agent-door.mjs` (`history-dry-run`); `sensitive`: `tests/agent-door.mjs` (`history-dry-run`) |
 
 ### Imports
 

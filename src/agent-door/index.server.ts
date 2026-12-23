@@ -13,6 +13,7 @@ import { scheduleTools } from './schedule-tools'
 import { managementTools } from './management-tools'
 import { automationTools } from './automation-tools'
 import { pageTool } from './page-tool'
+import { dryRunTool } from './dry-run-tool'
 import { oncallResources } from './resources'
 import { drillTools } from './drill-tools'
 import { templateTools } from './template-tools'
@@ -33,7 +34,7 @@ import { presentCoordinationSummary } from './coordination-summary'
 import { subjectErasureIdentity } from '../subject-erasure-identity.ts'
 
 export function oncallTools(env: Bindings) {
-  return [...readTools(env), ...drillTools(env), ...importTools(env), ...serviceTools(env), ...templateTools(env), ...pausedPolicyTools(env), ...directPolicyTools(env), ...receiverTools(env), ...notificationTools(env), ...coordinationTools(env), pageTool(env), ...quietTools(env), ...groupingTools(env), ...scheduleTools(env), ...managementTools(env), ...automationTools(env), responderCreateTool(env), serviceCreateTool(env), sourceCreateTool(env), ...sourceOwnTools(env), ...rotaPolicyTools(env), emailChoiceTool(env)].map((tool):ToolDefinition=>{
+  return [...readTools(env), ...drillTools(env), ...importTools(env), ...serviceTools(env), ...templateTools(env), ...pausedPolicyTools(env), ...directPolicyTools(env), ...receiverTools(env), ...notificationTools(env), ...coordinationTools(env), pageTool(env), dryRunTool(env), ...quietTools(env), ...groupingTools(env), ...scheduleTools(env), ...managementTools(env), ...automationTools(env), responderCreateTool(env), serviceCreateTool(env), sourceCreateTool(env), ...sourceOwnTools(env), ...rotaPolicyTools(env), emailChoiceTool(env)].map((tool):ToolDefinition=>{
     if(tool.readOnly||tool.widens===false||tool.scope==='grouping:write')return tool
     return {...tool,inputSchema:{...tool.inputSchema,properties:{...tool.inputSchema.properties,
       native_operation:{type:'string',minLength:1,maxLength:100,description:'Opaque retained native API operation, when prepared by the native REST door.'},

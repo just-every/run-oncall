@@ -1,0 +1,33 @@
+.dry-run { display: grid; gap: 18px; min-width: 0; max-width: 1080px; overflow-wrap: anywhere; }
+.dry-run > * { min-width: 0; }
+.dry-run h2, .dry-run-links h2 { margin: 0 0 10px; }
+.dry-run :is(p, li, dd) { line-height: 1.5; }
+.dry-run .dry-run-period, .dry-run-links span { color: var(--oc-muted); font-size: 14px; }
+.dry-run ul, .dry-run-links ul { margin: 10px 0 0; padding-left: 20px; }
+.dry-run ul li + li { margin-top: 6px; }
+.dry-run a, .dry-run-links a { display: inline-flex; align-items: center; min-height: 44px; }
+.dry-run table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.dry-run :is(th, td) { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--oc-line); text-align: left; vertical-align: top; }
+.dry-run tbody th { width: 60%; font-weight: 400; }
+.dry-run tbody tr:last-child > * { border-bottom: 0; }
+.dry-run .dry-run-ahead { font-weight: 700; }
+.dry-run .scheduling-field { max-width: 320px; }
+.dry-run .scheduling-field select { min-height: 44px; }
+.dry-run .dry-run-cases { margin: 8px 0 0; padding: 0; list-style: none; }
+.dry-run .dry-run-cases > li { padding: 18px 0; border-top: 1px solid var(--oc-line); scroll-margin-top: 72px; }
+.dry-run .dry-run-cases > li:target { background: var(--oc-accent-wash); box-shadow: 0 0 0 12px var(--oc-accent-wash); }
+.dry-run-case-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.dry-run-case-heading h3 { margin: 0; }
+.dry-run-case-heading strong { font-size: 14px; color: var(--oc-muted); }
+.dry-run li[data-better=old] .dry-run-case-heading strong { color: var(--oc-now-ink); }
+.dry-run li[data-better=new] .dry-run-case-heading strong { color: var(--oc-done-ink); }
+.dry-run dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; margin: 10px 0 0; }
+.dry-run dt { color: var(--oc-muted); font-size: 14px; }
+.dry-run dd { margin: 2px 0 0; }
+.dry-run .dry-run-cases > li > p:last-child { margin: 10px 0 0; }
+.dry-run-links { margin-top: 18px; }
+.dry-run section > .dry-run-period { margin-top: 0; }
+@media (max-width: 600px) {
+  .dry-run dl { grid-template-columns: 1fr; }
+  .dry-run tbody th { width: 50%; }
+}

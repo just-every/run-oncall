@@ -1,0 +1,162 @@
+import type {State} from '../family/response-operations/domain';
+import type {OldEvent, Period} from './events';
+import type {PlannedPage, Replayed} from './replay';
+
+type Better = 'old' | 'new' | 'same' | null;
+export type Example = {at: string; title: string; old: string; new: string; better: Better; note?: string; url?: string};
+export type DryRunAnswer = {
+  basis: 'replay' | 'side_by_side'; period: Period; ran_at: string; cases: number; headline: string;
+  measures: {label: string; old: string | null; new: string | null; better: Better}[];
+  examples: Example[]; not_compared: string[]; url: string;
+};
+export type Outcome = 'paged' | 'joined' | 'held' | 'late' | 'nobody' | 'no-service';
+export type DryRunCase = Example & {n: number; service: string; urgency: 'high' | 'low'; outcome: Outcome};
+export type DryRunReport = DryRunAnswer & {source: 'supplied' | 'import'; all: DryRunCase[]};
+/** Whether this installation could send one planned page today, and why not. */
+export type Sendable = (page: PlannedPage) => {ok: boolean; reason: string};
+
+const minute = 60_000;
+export function duration(ms: number) {
+  if (ms < minute) return `${Math.round(ms / 1000)} s`;
+  const minutes = Math.round(ms / minute);
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
+  return `${Math.floor(minutes / 1440)} d${Math.floor(minutes % 1440 / 60) ? ` ${Math.floor(minutes % 1440 / 60)} h` : ''}`;
+}
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+const listed = (items: string[]) => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+const median = (values: number[]) => {
+  const sorted = [...values].sort((a, b) => a - b), middle = Math.floor(sorted.length / 2);
+  return sorted.length ? sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2 : null;
+};
+
+function oldText(event: OldEvent) {
+  const at = Date.parse(event.at), after = (time: string) => duration(Date.parse(time) - at);
+  return [
+    event.acknowledged_at ? `${event.acknowledged_by ?? 'Somebody'} acknowledged it after ${after(event.acknowledged_at)}.` : 'No acknowledgement was recorded.',
+    event.resolved_at ? `It was over after ${after(event.resolved_at)}.` : 'No end was recorded.',
+    event.pages === undefined ? '' : `${plural(event.pages, 'message')} sent${event.escalations ? `, passed on ${plural(event.escalations, 'time')}` : ''}.`,
+  ].filter(Boolean).join(' ');
+}
+
+type Judged = {row: Replayed; outcome: Outcome; pages: PlannedPage[]; first: PlannedPage | null; text: string; note?: string; better: Better; samePerson: boolean};
+
+/** `sending` is false while the installation has no sender at all. The plan is judged then, and the answer says so. */
+export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt, url, source, sending, sendable}:
+  {period: Period; ranAt: string; url: string; source: DryRunReport['source']; sending: boolean; sendable: Sendable}): DryRunReport {
+  const nameOf = (id: string | null) => workspace.members.find(row => row.id === id)?.name ?? 'Nobody';
+  const same = (left: string | undefined, right: string) => !!left && left.trim().toLowerCase() === right.trim().toLowerCase();
+  const reasonText = ({member, text}: {member: string | null; text: string}) => (member ? `${nameOf(member)}: ${text}` : text).replace(/[.\s]+$/, '');
+  const caseLink = (index: number) => `case ${index + 1}`;
+
+  const judged: Judged[] = [];
+  const judge = (row: Replayed, index: number): Judged => {
+    const {event} = row, at = Date.parse(event.at), answered = !!event.acknowledged_at, high = event.urgency === 'high';
+    const pages = row.pages.filter(page => sendable(page).ok), first = pages[0] ?? null;
+    const told = {row, pages, first, samePerson: false};
+    if (row.admission === 'no-service') return {...told, outcome: 'no-service', better: 'old', text: 'Oncall has no service for this event, so it would not have arrived.', note: `Add a service for “${event.service_name ?? event.service}” before switching.`};
+    if (row.held) {
+      const earlier = row.held.first !== null && row.held.first !== index ? rows[row.held.first] : null, known = !!earlier?.pages.some(page => sendable(page).ok);
+      return {...told, outcome: 'held', better: row.held.flapping && known ? answered ? null : 'new' : answered ? 'old' : null,
+        text: row.held.flapping ? `Left silent as a flapping repeat${earlier ? ` of ${caseLink(row.held.first!)}` : ''}.` : 'Left silent by a rule on this service.',
+        note: row.held.flapping ? answered ? known ? 'Somebody did answer this repeat in the old service.' : 'Nobody had been paged about it, and somebody did answer it in the old service.' : undefined : `The rule says: ${row.held.reason}`};
+    }
+    if (!first && row.admission === 'joined' && judged[row.alertCase!].outcome === 'late')
+      return {...told, outcome: 'joined', better: null, text: `Joined ${caseLink(row.alertCase!)}, which was still open, so it would have started no pages of its own.`};
+    if (!first) {
+      const due = row.dueAt, over = [event.acknowledged_at, event.resolved_at].filter(value => value !== undefined).map(value => Date.parse(value!)).sort((a, b) => a - b)[0];
+      const refused = row.pages.map(page => ({member: page.member, text: sendable(page).reason}));
+      if (!refused.length && due !== null && over !== undefined && due >= over - minute) {
+        return {...told, outcome: 'late', better: answered ? 'old' : null, text: `No page before it was ${answered ? 'answered' : 'over'}: ${due - at < minute ? 'Oncall sends pages once a minute' : `the first was due after ${duration(due - at)}`}.`,
+          note: answered ? 'The old service got an answer sooner than Oncall would have asked.' : undefined};
+      }
+      const why = [...new Set([...refused, ...row.reasons].map(reasonText))];
+      return {...told, outcome: 'nobody', better: answered || high ? 'old' : null, text: `Nobody would have been paged. ${why.length ? why.join('. ') : 'No rule was due'}.`};
+    }
+    if (row.admission === 'joined') return {...told, outcome: 'joined', better: 'new', text: `Joined ${caseLink(row.alertCase!)}, which was still open, so it would have started no pages of its own.`};
+    const steps = [...new Set(pages.map(page => page.step))].map(step => pages.filter(page => page.step === step));
+    const sentence = (step: PlannedPage[], lead: string) => {
+      const people = [...new Set(step.map(page => page.member))].map(member => `${nameOf(member)} by ${listed([...new Set(step.filter(page => page.member === member).map(page => page.channel))])}`);
+      return `${lead} ${listed(people)} after ${duration(step[0].at - at)}`;
+    };
+    const failed = row.pages.filter(page => page.step < first.step && !sendable(page).ok).map(page => reasonText({member: page.member, text: sendable(page).reason}));
+    const skipped = row.reasons.map(reasonText), problems = [...new Set([...failed, ...skipped])];
+    const samePerson = steps[0].some(page => same(event.acknowledged_by, nameOf(page.member)));
+    // Somebody answered only after Oncall had run out of steps, and the old service had asked more often.
+    const stopped = answered && row.exhaustedAt !== null && Date.parse(event.acknowledged_at!) > row.exhaustedAt;
+    const askedLonger = stopped && ((event.pages ?? 0) > pages.length || (event.escalations ?? 0) > steps.length - 1);
+    const notes = [
+      ...(askedLonger ? [`Oncall would have stopped asking after ${duration(row.exhaustedAt! - at)}, before this was answered. The old service asked more often.`] : []),
+      ...(problems.length ? [`Not every step would work. ${problems.join('. ')}.`] : answered && event.acknowledged_by && !samePerson ? [`Today’s rota starts with somebody other than ${event.acknowledged_by}.`] : []),
+    ];
+    return {...told, outcome: 'paged', samePerson, better: askedLonger ? 'old' : samePerson ? 'same' : null,
+      text: `${sentence(steps[0], 'Pages')}${steps.length > 1 ? `, then ${steps.slice(1, 3).map(step => sentence(step, '').trim()).join(', then ')}${steps.length > 3 ? ` and ${steps.length - 3} more steps` : ''}` : ''}.${row.incident ? ' Opens an incident.' : ''}`,
+      ...(notes.length ? {note: notes.join(' ')} : {})};
+  };
+  // A repeat is judged by the case it joined, which always comes before it.
+  rows.forEach((row, index) => judged.push(judge(row, index)));
+  const all = judged.map(({row: {event, service}, outcome, text, note, better}, index): DryRunCase => ({n: index + 1, at: event.at, title: event.title,
+    service: workspace.services.find(row => row.id === service)?.name ?? event.service_name ?? event.service, urgency: event.urgency, outcome, old: oldText(event), new: text, better, ...(note ? {note} : {}), url: `${url}#case-${index + 1}`}));
+  return {basis: 'replay', period, ran_at: ranAt, cases: rows.length, headline: headline(judged, sending), measures: rows.length ? measures(judged) : [],
+    examples: examples(judged, all), not_compared: limits(rows, sending), url, source, all};
+}
+
+const count = (rows: Judged[], ...outcomes: Outcome[]) => rows.filter(row => outcomes.includes(row.outcome)).length;
+const missed = (rows: Judged[]) => rows.filter(row => row.better === 'old');
+
+function headline(rows: Judged[], sending: boolean) {
+  if (!rows.length) return 'There is nothing to compare: the old service recorded no events in this period.';
+  const quiet = count(rows, 'joined', 'held'), late = count(rows, 'late'), paged = count(rows, 'paged'), nobody = count(rows, 'nobody', 'no-service'), worse = missed(rows).length;
+  const parts = [...(paged ? [`paged somebody for ${paged}`] : []), ...(quiet ? [`kept ${quiet} quiet as repeats or by rule`] : []), ...(late ? [`been too late to page for ${late}`] : []), ...(nobody ? [`reached nobody for ${nobody}`] : [])];
+  return `${sending ? '' : 'Oncall has no sender set up yet, so this is its plan: '}${sending ? 'Of' : 'of'} ${plural(rows.length, 'event')}, Oncall would have ${listed(parts)}${worse ? `; the old service did better on ${worse}` : ''}.`;
+}
+
+function measures(rows: Judged[]): DryRunAnswer['measures'] {
+  const since = (row: Judged, time: number) => time - Date.parse(row.row.event.at);
+  const paged = rows.filter(row => row.outcome === 'paged'), answers = rows.filter(row => row.row.event.acknowledged_at), named = answers.filter(row => row.row.event.acknowledged_by);
+  const lost = answers.filter(row => row.better === 'old' && row.outcome !== 'paged').length, unmatched = count(rows, 'no-service');
+  const separate = rows.filter(row => row.row.admission === 'opened' && row.outcome !== 'held').length;
+  // Both sides count the same events: the ones whose old numbers are known, or all of them when none is.
+  const known = (field: 'pages' | 'escalations') => {
+    const having = rows.filter(row => row.row.event[field] !== undefined), some = having.length > 0;
+    return {some, rows: some ? having : rows, of: some && having.length < rows.length ? `, in the ${plural(having.length, 'event')} with a count` : ''};
+  };
+  const pages = known('pages'), steps = known('escalations');
+  const time = (value: number | null) => value === null ? null : duration(value);
+  const newPages = pages.rows.filter(row => row.outcome === 'paged').reduce((total, row) => total + row.pages.length, 0), sentBefore = pages.rows.reduce((total, row) => total + (row.row.event.pages ?? 0), 0);
+  const nothingLost = !missed(rows).length;
+  return [
+    {label: 'Events somebody answered that Oncall would not have paged for in time', old: '0', new: String(lost), better: lost ? 'old' : 'same'},
+    {label: 'Separate problems', old: String(rows.length), new: String(separate), better: nothingLost && !unmatched ? separate < rows.length ? 'new' : 'same' : null},
+    {label: 'Kept quiet as repeats or by rule', old: null, new: String(count(rows, 'joined', 'held')), better: null},
+    {label: 'Median time to the first page', old: null, new: time(median(paged.map(row => since(row, row.first!.at)))), better: null},
+    {label: 'Median time to an answer', old: time(median(answers.map(row => since(row, Date.parse(row.row.event.acknowledged_at!))))), new: null, better: null},
+    {label: 'Events passed to the next step' + steps.of, old: steps.some ? String(steps.rows.filter(row => row.row.event.escalations).length) : null, new: String(steps.rows.filter(row => row.outcome === 'paged' && row.row.escalatedAt !== null).length), better: null},
+    {label: 'Messages sent' + pages.of, old: pages.some ? String(sentBefore) : null, new: String(newPages), better: pages.some && nothingLost ? newPages < sentBefore ? 'new' : newPages === sentBefore ? 'same' : 'old' : null},
+    {label: 'Answered by a person Oncall would have paged first', old: null, new: `${named.filter(row => row.samePerson).length} of ${named.length}`, better: null},
+  ];
+}
+
+/** The worst first: what the old service handled and Oncall would have missed. Two gains and two ordinary cases keep the picture whole. */
+function examples(rows: Judged[], all: DryRunCase[]): Example[] {
+  const weight = ({row: {event}}: Judged) => (event.acknowledged_at ? 0 : 1) + (event.urgency === 'high' ? 0 : 2);
+  const order = rows.map((row, index) => ({row, index})).sort((a, b) => weight(a.row) - weight(b.row) || a.index - b.index);
+  const of = (better: Better) => order.filter(item => item.row.better === better);
+  const old = of('old'), rest = [...of('new').slice(0, 2), ...of('same').slice(0, 1), ...of(null).slice(0, 1)];
+  const chosen = [...old.slice(0, 12 - rest.length), ...rest];
+  const more = [...of('new'), ...of(null), ...of('same')].filter(item => !chosen.includes(item)).slice(0, 12 - chosen.length);
+  return [...chosen, ...more].map(({index}) => {const {at, title, old, new: now, better, note, url} = all[index]; return {at, title, old, new: now, better, ...(note ? {note} : {}), url};});
+}
+
+function limits(rows: Replayed[], sending: boolean) {
+  if (!rows.length) return ['No events were given or imported for this period, so nothing about either service was compared.'];
+  const events = rows.map(row => row.event), loose = events.filter(event => event.key === undefined).length, plain = events.filter(event => event.severity === undefined).length;
+  return [
+    sending ? 'Delivery is not proved: each person’s saved rules and consent were checked, but no mail or text provider was asked.' : 'Oncall has no mail or text sender set up, so who could really receive a page was not checked.',
+    'People are assumed to answer and fix things exactly when they did in the old service, so this cannot show whether they would have been faster or slower.',
+    'Today’s rota, rules and escalation were used for the whole period, so it does not show who was really on call on those days.',
+    'Quiet times set on single alerts, sending limits, retries and outages of either service are left out.',
+    ...(plain ? [`${plural(plain, 'event')} came without a severity; high urgency was replayed as critical and low urgency as a warning.`] : []),
+    ...(loose ? [`${plural(loose, 'event')} came without a key that marks repeats, so Oncall treated ${loose === 1 ? 'it' : 'each'} as its own problem.`] : []),
+  ];
+}
