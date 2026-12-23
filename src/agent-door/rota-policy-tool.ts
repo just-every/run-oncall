@@ -3,6 +3,7 @@ import {directPolicies} from '../schedule-coordination/direct'
 import {fail} from '../family/response-operations/domain'
 import {policyServices,validatePolicy,type EscalationPolicy} from '../family/response-operations/escalation'
 import {reach} from '../family/response-operations/on-call-notifications/reach'
+import {canSignIn} from '../family/response-operations/on-call-notifications/ways-in'
 import {alertReach} from '../paging/alert-reach'
 import {emailChoice} from './email-choice-tool'
 import {pagingConfiguration} from './incident-list'
@@ -48,25 +49,27 @@ async function propose(env:Bindings,ctx:ToolContext,args:Args,run=false) {
   return {access,snapshot:s,policy,old,levels,accepted:levels.flatMap(l=>l.people).filter(p=>!p.ok).map(p=>p.member)}
 }
 async function levelsOf(env:Bindings,state:any,schedule:any) {
-  const out=[] as {level:number;role:string;people:Awaited<ReturnType<typeof reach>>[]}[]
+  const out=[] as {level:number;role:string;people:(Awaited<ReturnType<typeof reach>>&{signIn:boolean})[]}[]
   for(const [i,role] of (['primary','backup'] as const).entries())
-    out.push({level:i+1,role,people:await Promise.all([...new Set<string>(schedule[role].members)].map(id=>reach(env.DB,env,state,id)))})
+    out.push({level:i+1,role,people:await Promise.all([...new Set<string>(schedule[role].members)].map(async id=>({...await reach(env.DB,env,state,id),signIn:await canSignIn(env.DB,env,state,id)})))})
   return out
 }
+const lockedOut=(p:{ok:boolean;signIn:boolean})=>p.ok&&!p.signIn?', but has no way to sign in and answer':''
+const wayIn='a Responder confirms their mailbox after '+emailChoice+', or an administrator sets a password in Settings → Team'
 const name=(state:any,id:string)=>state.members.find((m:any)=>m.id===id)?.name??id
 
 export function rotaPolicyTools(env:Bindings):ToolDefinition[] {
   const base={clauses:['OC-027','OC-038'],untrusted:true,outputSchema:{type:'object' as const}}
   return [{
     ...base,name:'oncall.policies.save_rota',title:'Save a two-level rota escalation that pages',scope:'policies:write',readOnly:false,classes:['standard','sensitive','live'],
-    description:'Attach primary-then-backup escalation to a service: the primary on call is paged, and the backup after the primary wait. Needs an existing rota (schedules.create) for that service. Refused when a person on either level could not be reached by the installation’s mail sender; list their IDs in acceptUnreachable to save anyway. Returns who each level reaches.',
+    description:'Attach primary-then-backup escalation to a service: the primary on call is paged, and the backup after the primary wait. Needs an existing rota (schedules.create) for that service. Refused when a person on either level could not be reached by the installation’s mail sender; list their IDs in acceptUnreachable to save anyway. Returns who each level reaches. signIn false marks a person who cannot sign in to answer a page: '+wayIn+'.',
     inputSchema:input(fields,['service','scheduleId','revision','secondStep','primaryWaitSeconds','backupWaitSeconds','retrySeconds','maxAttempts']),
     revisionType:'integer',revision:(args,ctx)=>nativeCall(async()=>(await propose(env,ctx,args)).old?.revision??0),
     target:args=>({kind:'service',id:String(args.service)}),
     classify:(args,ctx,completed)=>nativeCall(async()=>{if(completed)return [...completed];await propose(env,ctx,args);return [...standard,...peopleFacts,{class:'live',facts:{measure:1,service:String(args.service)}}]}),
     summary:(args,ctx)=>nativeCall(async()=>{const p=await propose(env,ctx,args),st=p.access.state
       return {target:{id:String(args.service)},items:['Page the primary on call, then the backup after '+args.primaryWaitSeconds+' s; retry every '+args.retrySeconds+' s, up to '+args.maxAttempts+' attempts',
-        ...p.levels.flatMap(l=>l.people.map(x=>'Level '+l.level+' '+l.role+': '+name(st,x.member)+' — '+(x.ok?'reachable ('+x.reason+')':'NOT reachable: '+x.reason))),
+        ...p.levels.flatMap(l=>l.people.map(x=>'Level '+l.level+' '+l.role+': '+name(st,x.member)+' — '+(x.ok?'reachable ('+x.reason+')'+lockedOut(x):'NOT reachable: '+x.reason))),
         ...(p.accepted.length?['Saved although the sponsor accepts these cannot be paged today: '+p.accepted.map(id=>name(st,id)).join(', ')]:[])]}}),
     run:(args,ctx)=>nativeCall(async()=>{
       const p=await propose(env,ctx,args,true)
@@ -80,7 +83,7 @@ export function rotaPolicyTools(env:Bindings):ToolDefinition[] {
     }),
   },{
     ...base,name:'oncall.policies.read_rota',title:'Read a service’s rota escalation and who it reaches',scope:'policies:read',readOnly:true,classes:['standard','sensitive'],
-    description:'Read the saved primary-then-backup escalation for a service, each level’s people from the rota, and whether the installation can reach each one now. With or without a saved escalation, now says who a new critical, warning or info alert would page, how and when, and paging says whether the installation can page at all.',
+    description:'Read the saved primary-then-backup escalation for a service, each level’s people from the rota, whether the installation can reach each one now, and signIn: whether they can sign in to answer. For signIn false, '+wayIn+'. With or without a saved escalation, now says who a new critical, warning or info alert would page, how and when, and paging says whether the installation can page at all.',
     inputSchema:input({service:string},['service']),
     classify:async(args,ctx)=>{await nativeAccess(env,ctx,'policies:read',undefined,true);return [...standard,...peopleFacts]},
     run:(args,ctx)=>nativeCall(async()=>{

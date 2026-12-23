@@ -19,6 +19,19 @@ With `MAIL_PROVIDER=rer`, leave the stock `MAIL_RECIPIENTS=owner` setting in pla
 
 Oncall checks the exact address with the Business relay when requesting consent, activating, checking rota reach and before each page. A missing or uncertain answer, Stop, revocation or a changed destination prevents handoff. The relay makes the final decision. Editing the member or their notification set retires mailbox choices for that person. Changing the installation, owner address or sender credential requires fresh choices too. A restored archive cannot grant consent. A page already handed to the relay cannot be recalled.
 
+### Sign in from a page with your own mail service
+
+With SendGrid, Resend or Cloudflare and unrestricted mail, a saved high-urgency rule pages its address at once. No opt-in is needed. That mail does not sign anyone in: Oncall knows only that somebody typed the address. A Responder with no password and no company sign-in is therefore paged and cannot open the alert. An administrator sees each such person under **Paged but cannot sign in**, on **On call** and in **Settings → Team**. An agent sees `signIn: false` in `oncall.policies.read_rota`.
+
+There are two ways to let that person in before their first shift:
+
+* Select **Ask … to confirm** there, or **Ask to confirm mailbox** on their rule in **Settings → Team**. An agent can use `oncall.policies.request_email_choice`. The person opens the private link in their own mailbox and selects **Confirm this mailbox** within 24 hours. From then on every page mail for that rule carries **Sign in and open**, with the limits described in step 5 above. The same link stops their pages.
+* Set a password for them under **Member actions → Reset password**, and give it to them yourself.
+
+Pages keep going out while a request is open. Changing the person, their contacts or their rules retires the confirmation, and they appear in the list again. A new mail key or sender address does not. Nothing is sent, and no page changes, until somebody asks.
+
+### What the settings report
+
 `GET /health` and `GET /api/paging/channels` report `email: "team"` for the configured Business sender. This describes capability only. Keep your existing pager primary.
 
 The scheduled job processes due email rules once. When an alert's email and text rules have the same due time, email goes first. A saved escalation policy controls when the next step begins and whether it pages the primary again or the backup. Rules whose delay falls outside their step are skipped. When there is no saved policy, the assigned person's matching rules run as one step. When a later trigger raises an open alert from low to high urgency, the high-urgency rules start from that trigger, at the first step of the same escalation policy. Low-urgency pages already sent stay in the log and pending ones stop. An acknowledged, resolved or recovered alert gets no new pages. Acknowledgment, resolution or source recovery stops later pages. The email contains the alert title, service, urgency, a link to the alert and the evidence link its source sent, if any. Someone without a sign-in can still open that evidence where the other tool allows it. The alert's delivery log shows the provider outcome, including refusal or failure.

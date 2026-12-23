@@ -4,13 +4,14 @@ import type {Bindings} from '../../../auth.server'
 import {authorizedState, body, sessionGuard} from '../../../api-member'
 import {auditIdentity} from '../../../audit-store'
 import {changeHash} from '../../../changes/credentials'
-import {pagingMail} from '../../../mail.server.mjs'
+import {pagingMail, pagingMailMode} from '../../../mail.server.mjs'
 import {loadWorkspace} from '../../../workspace-store'
 import {saveWorkspace, type WriteGuard} from '../../../workspace-write'
 import {fail, type State} from '../domain'
-import {businessRecipient, consentScope, mailbox, relayAllows} from './business-email'
+import {choiceRefusal, consentScope, mailbox} from './business-email'
 import {notificationRulesView, writeNotificationRules} from './rules'
 import {consentPage} from './consent-page'
+import {needsPageLink} from './ways-in'
 
 const path = '/api/paging/email-choice'
 export const day = 86400000
@@ -44,9 +45,12 @@ export function installConsentRequest(api: ReturnType<typeof createApi>) {
 export async function sendEmailChoice(env: Bindings, state: State, choice: {member:string; rule:string; revision:number; address:string},
   guard: WriteGuard, wait = 60000) {
   const {member,rule,revision,address} = choice, db = env.DB, mail = pagingMail(env)
-  if (mail?.mode!=='team') return 'no_choice_needed'
-  if (await businessRecipient(db,env,member,address)!=='team') return 'not_a_team_recipient'
-  if (!await relayAllows(env,address)) return 'address_not_confirmed_in_business'
+  if (!mail) return 'no_choice_needed'
+  // The company's own mail service pages without a choice. There the answer only lets page mails sign in someone who has no other way.
+  const own = mail.mode==='any'
+  if (own && !await needsPageLink(db,state,member)) return 'no_choice_needed'
+  const refusal = await choiceRefusal(db,env,member,address)
+  if (refusal) return refusal
   const token = crypto.randomUUID(), digest = await changeHash(token), now = Date.now()
   const scope = await consentScope(env,address)
   const stored = await db.prepare(`INSERT INTO oc_page_consent(member,rule,digest,scope,revision,requested)
@@ -61,13 +65,20 @@ export async function sendEmailChoice(env: Bindings, state: State, choice: {memb
   }
   const link = new URL(path,env.AUTH_ORIGIN)
   link.hash = token
+  const words = own ? {
+    subject:'Confirm this mailbox for your Oncall pages', action:'Confirm this mailbox',
+    body:'High-urgency alerts from '+link.host+' are mailed to you here. Confirm within 24 hours that you read this mailbox. Each of those mails then carries a private link that signs you in once, so you can answer. Keep this link to stop pages later. It cannot sign you in.',
+  } : {
+    subject:'Choose whether to receive high-urgency Oncall pages', action:'Choose email paging',
+    body:'Review immediate high-urgency email paging for '+link.host+'. You have 24 hours to opt in. Keep this private link to stop pages later. It cannot sign you in.',
+  }
   const result = await mail.sender.send({
     from:env.MAIL_FROM!, to:[address], deliveryId:crypto.randomUUID(), headers:{},
-    subject:'Choose whether to receive high-urgency Oncall pages',
-    html:'<p>Review immediate high-urgency email paging for '+escapeHtml(link.host)+'. You have 24 hours to opt in. Keep this private link to stop pages later. It cannot sign you in.</p><a href="'+escapeHtml(link.href)+'">Choose email paging</a>',
-    text:'Review immediate high-urgency email paging for '+link.host+'. You have 24 hours to opt in. Keep this private link to stop pages later. It cannot sign you in.\n\n'+link.href,
+    subject:words.subject,
+    html:'<p>'+escapeHtml(words.body)+'</p><a href="'+escapeHtml(link.href)+'">'+words.action+'</a>',
+    text:words.body+'\n\n'+link.href,
   })
-  return result.status==='accepted' && result.providerMessageId ? null : 'mail_outcome_unknown'
+  return result.status==='accepted' && (own || result.providerMessageId) ? null : 'mail_outcome_unknown'
 }
 
 const choiceText = ' · Recipient turned immediate high-urgency email '
@@ -78,7 +89,7 @@ export const optedOut = (state: State, member: string) =>
 // No workspace session. Only the holder can activate this revision once. After
 // activation the same link can only stop it, including while the relay is down.
 export function installMailboxChoice(api: ReturnType<typeof createApi>) {
-  api.get(path, consentPage)
+  api.get(path, c=>consentPage(pagingMailMode(c.env)==='any'))
   api.post(path, async c=>{
     const {token,choice} = await body(c,1024), env=c.env, db=env.DB
     if (typeof token!=='string' || !['on','off'].includes(choice)) return invalid()
@@ -87,7 +98,7 @@ export function installMailboxChoice(api: ReturnType<typeof createApi>) {
     if (!grant || (enabled && (grant.accepted!==null || grant.requested+day<=Date.now()))) return invalid()
     const state = await loadWorkspace(db)
     const {person,view,item,address} = choiceTarget(state, grant.member, grant.rule, grant.revision)
-    if (enabled && (grant.scope!==await consentScope(env,address) || await businessRecipient(db,env,person.id,address)!=='team' || !await relayAllows(env,address))) return invalid()
+    if (enabled && (grant.scope!==await consentScope(env,address) || await choiceRefusal(db,env,person.id,address))) return invalid()
     const now=Date.now()
     item.enabled=enabled
     const updated = writeNotificationRules(state,person,person.id,{revision:view.revision,contacts:view.contacts,rules:view.rules},new Date(now).toISOString())

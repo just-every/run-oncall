@@ -51,8 +51,9 @@ export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail,
       : mail.mode === 'team' ? await businessRefusal(db, env, member.id, address, record.rule!.id,
           notificationRulesRecord(state, member.id)!.revision, Date.parse(run.startedAt)) : null;
     const opens = pageLink(alert, run);
-    const signIn = refusal || mail.mode !== 'team' ? null
-      : await pageSignInLink(db, env, {delivery: id, member: member!.id, role: member!.role, rule: record.rule!.id, address: address!, open: opens.path}, at);
+    const signIn = refusal || mail.mode === 'owner' ? null
+      : await pageSignInLink(db, env, {delivery: id, member: member!.id, role: member!.role, rule: record.rule!.id,
+          revision: notificationRulesRecord(state, member!.id)!.revision, address: address!, open: opens.path}, at);
     const message = refusal ? null : pageMessage(env, id, address!, events.get(alert.events[0])!.title, services.get(run.policy.service) ?? run.policy.service, run.urgency, opens, signIn,
       alert.events.map(event => events.get(event)?.evidence).find(Boolean));
     // A run advance and its mail claim share the workspace revision fence.

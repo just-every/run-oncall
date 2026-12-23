@@ -9,7 +9,7 @@ type View=NotificationRules & {revision:number;emailChoices?:Record<string,boole
 /** Person-owned contact methods and notification rules. */
 export function PersonNotifications({member,editable,ownRules}:{member:string;editable:boolean;ownRules:boolean}) {
  const [value,setValue]=useState<View|null>(null),[open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const paging=usePagingChannels();
+ const paging=usePagingChannels(),own=paging.channels?.email==='any';
  const path='/api/members/'+encodeURIComponent(member)+'/notification-rules';
  useEffect(()=>{if(!open)return;let active=true;void request(path).then(next=>{if(active){setValue(next);setError('');}}).catch(cause=>{if(active)setError(failureMessage(cause));});return()=>{active=false;};},[open,path]);
  const change=(next:View)=>{setValue({...next,emailChoices:undefined});setNotice('');};
@@ -17,7 +17,7 @@ export function PersonNotifications({member,editable,ownRules}:{member:string;ed
   setBusy(true);setError('');setNotice('');
   try{
    await request('/api/members/'+encodeURIComponent(member)+'/request-email-choice',{rule,revision});
-   setNotice('The relay accepted the request. The recipient has 24 hours to choose.');
+   setNotice(`The ${own?'mail service':'relay'} accepted the request. The recipient has 24 hours to choose.`);
   }catch(cause){setError(failureMessage(cause));}
   finally{setBusy(false);}
  };
@@ -40,9 +40,9 @@ export function PersonNotifications({member,editable,ownRules}:{member:string;ed
    {!value.rules.length&&<p>No notification rules recorded.</p>}
    {value.rules.map((rule,index)=><fieldset key={rule.id} disabled={!editable||busy}><legend>Rule {index+1}</legend>
     {rule.enabled!==undefined&&<label><input type="checkbox" checked={rule.enabled} disabled={!ownRules} onChange={event=>change({...value,rules:value.rules.map(r=>r.id===rule.id?{...r,enabled:event.target.checked}:r)})}/> Rule on</label>}
-    {value.emailChoices?.[rule.id]===true&&<p>The recipient opted in. Saving changes requires a new opt-in.</p>}
-    {value.emailChoices?.[rule.id]===false?<><p>The recipient must opt in by email before pages can start.</p>
-     {editable&&<button type="button" onClick={()=>void ask(rule.id,value.revision)}>Request email opt-in</button>}</>
+    {value.emailChoices?.[rule.id]===true&&<p>{own?'This mailbox is confirmed: page mails sign this person in. Saving changes requires a new confirmation.':'The recipient opted in. Saving changes requires a new opt-in.'}</p>}
+    {value.emailChoices?.[rule.id]===false&&!(own&&rule.enabled===false)?<><p>{own?'Page mails cannot sign this person in until they confirm this mailbox. They have no password.':'The recipient must opt in by email before pages can start.'}</p>
+     {editable&&<button type="button" onClick={()=>void ask(rule.id,value.revision)}>{own?'Ask to confirm mailbox':'Request email opt-in'}</button>}</>
      :rule.enabled===false&&<p>Held until the member turns it on.</p>}
     <label className="field">Contact<select aria-label="Contact" value={rule.contact} onChange={event=>change({...value,rules:value.rules.map(r=>r.id===rule.id?{...r,contact:event.target.value}:r)})}>{value.contacts.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
     <label className="field">Urgency<select aria-label="Urgency" value={rule.urgency} onChange={event=>change({...value,rules:value.rules.map(r=>r.id===rule.id?{...r,urgency:event.target.value as 'high'|'low'}:r)})}><option value="high">High</option><option value="low">Low</option></select></label>

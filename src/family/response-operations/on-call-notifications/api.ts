@@ -5,6 +5,8 @@ import {fail,type State} from '../domain.ts';
 import {setAuditSubject} from '../../../audit-store.ts';
 import {notificationRulesView,writeNotificationRules} from './rules.ts';
 import {onCallNotifications} from './read.ts';
+import {signInGaps} from './sign-in-gaps';
+import {needsPageLink} from './ways-in';
 import {pagingInputs, readPagingChannels} from '../../../paging/channels';
 import {withPages} from '../../../paging/run-pages.ts';
 
@@ -14,11 +16,12 @@ type Dependencies = {
   save: (db: D1Database, state: State, revision: number, guard: {sql: string; values: (string | number | null)[]}) => Promise<void>;
   guard: (c: any) => {sql: string; values: (string | number | null)[]};
 };
-async function ruleResponse(c: any, view: ReturnType<typeof notificationRulesView>) {
-  const {email,text} = pagingInputs(c.env);
+async function ruleResponse(c: any, state: State, view: ReturnType<typeof notificationRulesView>) {
+  const {email,text} = pagingInputs(c.env), mode = pagingMailMode(c.env);
   let emailChoices:Record<string,boolean>|undefined;
-  if (view.active && pagingMailMode(c.env)==='team' &&
-    (await c.env.DB.prepare(activeOwner).bind(ownerAddress(c.env)).first('member_id'))!==view.member) {
+  // Business mail needs the choice before it pages. The company's own mail service only needs it to let someone in who has no other way.
+  if (view.active && (mode==='team' ? (await c.env.DB.prepare(activeOwner).bind(ownerAddress(c.env)).first('member_id'))!==view.member
+    : mode==='any' && await needsPageLink(c.env.DB,state,view.member))) {
     emailChoices=Object.create(null) as Record<string,boolean>;
     const grants=await c.env.DB.prepare('SELECT rule,scope FROM oc_page_consent WHERE member=? AND revision=? AND accepted IS NOT NULL')
       .bind(view.member,view.revision).all();
@@ -37,14 +40,18 @@ export function installOnCallNotifications(api: any, deps: Dependencies) {
   api.get('/api/members/:id/notification-rules', async (c: any) => {
     const state = await deps.state(c);
     if (!state.members.some(m => m.id === c.req.param('id') && !m.erased)) fail('Unknown member', 404);
-    return ruleResponse(c, notificationRulesView(state, c.req.param('id')));
+    return ruleResponse(c, state, notificationRulesView(state, c.req.param('id')));
   });
   api.post('/api/members/:id/notification-rules', async (c: any) => {
     const input = await deps.body(c), state = await deps.state(c), revision = state.revision;
     setAuditSubject(c.env.DB, 'member', c.req.param('id'));
     const result = writeNotificationRules(state, c.get('actor'), c.req.param('id'), input, new Date().toISOString());
     await deps.save(c.env.DB, state, revision, deps.guard(c));
-    return ruleResponse(c, result);
+    return ruleResponse(c, state, result);
+  });
+  api.get('/api/paging/sign-in-gaps', async (c: any) => {
+    const state = await deps.state(c, true);
+    return c.json({people: await signInGaps(c.env.DB, c.env, state)});
   });
   api.get('/api/paging/channels', async (c: any) => {
     if (c.get('actor').role === 'stakeholder') fail('Current workspace member required', 403);
