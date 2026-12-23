@@ -64,8 +64,8 @@ export async function sendEmailChoice(env: Bindings, state: State, choice: {memb
   const result = await mail.sender.send({
     from:env.MAIL_FROM!, to:[address], deliveryId:crypto.randomUUID(), headers:{},
     subject:'Choose whether to receive high-urgency Oncall pages',
-    html:'<p>Review immediate high-urgency email paging for '+escapeHtml(link.host)+'. You have 24 hours to opt in. Keep this private link to stop pages later. It cannot sign you in.</p><a href="'+escapeHtml(link.href)+'">Choose email paging</a>',
-    text:'Review immediate high-urgency email paging for '+link.host+'. You have 24 hours to opt in. Keep this private link to stop pages later. It cannot sign you in.\n\n'+link.href,
+    html:'<p>Review immediate high-urgency email paging for '+escapeHtml(link.host)+'. You have 24 hours to opt in. Pages come from the address that sent this email: let it make a sound on your phone at night. Keep this private link to stop pages later. It cannot sign you in.</p><a href="'+escapeHtml(link.href)+'">Choose email paging</a>',
+    text:'Review immediate high-urgency email paging for '+link.host+'. You have 24 hours to opt in. Pages come from the address that sent this email: let it make a sound on your phone at night. Keep this private link to stop pages later. It cannot sign you in.\n\n'+link.href,
   })
   return result.status==='accepted' && result.providerMessageId ? null : 'mail_outcome_unknown'
 }

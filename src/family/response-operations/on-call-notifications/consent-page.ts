@@ -25,7 +25,7 @@ ${script.trim()}
 
 export const consentPage = () => privatePage('High-urgency email · Oncall', `
 <h1>High-urgency email</h1>
-<p>Get an email immediately when you’re paged for a high-urgency alert. Unanswered alerts may repeat. Each email includes the alert title, service and a link.</p>
+<p>Get an email immediately when you’re paged for a high-urgency alert. Unanswered alerts may repeat. Each email includes the alert title, service and a link. It comes from the address that sent you this link: let it make a sound on your phone at night, also when the phone is on silent.</p>
 <p>This choice applies only to the address that received this link. Keep the link to stop these pages later.</p>
 <div hidden><button value="on">Turn on email pages</button><button value="off">Stop email pages</button></div>
 <p role="status"></p><noscript>Enable JavaScript to save your choice.</noscript>`, `

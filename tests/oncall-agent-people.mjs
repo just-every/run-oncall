@@ -36,6 +36,7 @@ async function scenario(mode) {
     const body=await request.json()
     if(body.text.includes('/email-choice#')){
       assert.equal(body.to,'riley.second@example.invalid')
+      for(const words of [body.text,body.html])assert.ok(words.includes('Pages come from the address that sent this email'),'The person learns which sender must make a sound')
       link=new URL(body.text.split('\n').at(-1))
     }else ledger.push({url:request.url,to:asList(body.to),text:body.text,html:body.html})
     return request.url===resend?Response.json({id:'synthetic-resend-id'}):Response.json({accepted:true,queued:true,messageId:'<test@relay.example.test>'},{status:202})
