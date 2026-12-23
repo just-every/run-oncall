@@ -1,7 +1,7 @@
 import { verifyJws } from './credentials.ts'
 import { error, json, ToolRefusal } from './errors.ts'
 import { said } from './explain.ts'
-import { readNativeApproval } from './native-approval-read.ts'
+import { readNativeApproval } from './effect-approval-read.ts'
 import { pullBody } from './relay.ts'
 import type { PolicyState, Principal, Runtime, ToolDefinition } from './types.ts'
 import { challenge, protocolVersion, rpcError, rpcResult, toolResult, type Rpc } from './wire.ts'

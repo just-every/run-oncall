@@ -1,5 +1,5 @@
 import { retire } from './retired-refs.ts'
-import { restrictDecision } from './company-policy.ts'
+import { holdDecision, restrictDecision } from './company-policy.ts'
 import { canonical } from './policy/document.ts'
 import { decide, scopeMatches, type PolicyCall } from './policy/decide.ts'
 import type { Rule, PolicyDocument } from './policy/document.ts'
@@ -21,11 +21,16 @@ export interface AuditRow {
   idempotency_key: string | null; trace: string | null; ignored_arguments: string[]; replay_of: string | null
   resources?: string[]; resource_count?: number
   classification_refusal?: string
+  standing_approval?: string
 }
 export interface Evidence {
   reviewSummary?: ApprovalDisplaySummary; seed?: string; effect?: import('./effect-types.ts').EffectBinding
   company_policy?: CompanyPolicyDecision; document: PolicyDocument; usage: Record<string, number>; classes: ClassAndFacts[]; result: string; rules: unknown
   fixedRead?: string; readResult?: string
+  /** The door held this call as the first of its kind; the policy alone would have let it run. */
+  firstSend?: string
+  /** The owner's lasting yes this call ran on. */
+  standing?: string
 }
 /** Rules scope to the seed's catalogue listing identity. A rule naming the tool
  * namespace was written for this same seed, so it keeps its scope. */
@@ -37,11 +42,15 @@ function receiverRules<T extends PolicyDocument | null>(rt: Runtime, document: T
 export function decidePolicy(rt: Runtime, input: { document: PolicyDocument | null; revision: number | null; call: Omit<PolicyCall, 'seed'>; usageToday: (rule: Rule, cls: ClassId) => number }, seed = policySeed(rt)) {
   return decide({ ...input, document: receiverRules(rt, input.document, seed), call: { ...input.call, seed } })
 }
+/** A name or address the caller chose, as far as a row keeps it. Every page of agent work reads rows whole. */
+export const briefly = (text: string, max = 200) => text.length > max ? `${text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')}… (${text.length} characters)` : text
+/** The undeclared argument names a row keeps: the first twenty, shortened, then how many more there were. */
+export const keptNames = (names: string[]) => [...names.slice(0, 20).map(name => briefly(name, 64)), ...(names.length > 20 ? [`… and ${names.length - 20} more`] : [])]
 export function newAudit(rt: Runtime, principal: Principal, tool: string, door: AuditRow['door'], trace: unknown): AuditRow {
   const id = crypto.randomUUID()
   return { id, role: principal.person.role, operation_id: principal.operationId ?? id, scopes: [...principal.scopes], client_id: principal.clientId ?? null, at: new Date(rt.now()).toISOString(), door, agent: { ...principal.agent, specialist: principal.agent.specialist ?? null }, sponsor: { id: principal.person.id, name: principal.person.name }, label: preparedBy(principal).label,
     ...(principal.continuationItemId === undefined ? {} : { continuation_item_id: principal.continuationItemId }),
-    consent: principal.consent ?? null, tool, resource: null, decision_id: null, classes: [], revision: null, rules: [], decision: 'none', outcome: 'refused', code: null, approval: null, review: null, idempotency_key: null,
+    consent: principal.consent ?? null, tool: briefly(tool), resource: null, decision_id: null, classes: [], revision: null, rules: [], decision: 'none', outcome: 'refused', code: null, approval: null, review: null, idempotency_key: null,
     trace: typeof trace === 'string' ? trace.slice(0, 512) : null, ignored_arguments: [], replay_of: null }
 }
 export function recordDecision(row: AuditRow, decision: DecisionMeta) {
@@ -96,16 +105,17 @@ interface MutationReplay { request: AuditRow; original: AuditRow; result: CallRe
  * execution, not the hold, and a continuation charges just its own item. */
 async function receiptCharge(rt: Runtime, principal: Principal, { request, original, result }: MutationReplay) {
   const decision = result.decision
-  if (result.outcome !== 'done' || !request.idempotency_key || original.tombstone ||
-      decision?.id !== original.id || decision.revision !== original.revision || original.revision !== request.revision ||
+  const approval = original.approval?.id
+  // A person can approve under a later policy and the answer can be collected by a later bearer, with a consent of its own.
+  if (result.outcome !== 'done' || !request.idempotency_key || original.tombstone || decision?.id !== original.id ||
+      !approval && (decision.revision !== original.revision || original.revision !== request.revision || original.consent !== request.consent) ||
       original.tool !== request.tool || original.door !== request.door || original.idempotency_key !== request.idempotency_key ||
       original.agent.id !== principal.agent.id || original.agent.specialist !== request.agent.specialist ||
-      original.sponsor.id !== principal.person.id || original.client_id !== request.client_id || original.consent !== request.consent ||
+      original.sponsor.id !== principal.person.id || original.client_id !== request.client_id ||
       !original.scopes?.every(scope => principal.scopes.includes(scope))) return null
 
-  const approval = original.approval?.id
   if (approval) {
-    if (decision.disposition !== 'approval' || !result.execution_id || result.approval?.id !== approval || result.receipt?.approval_id !== approval ||
+    if (!result.execution_id || result.approval?.id !== approval || result.receipt?.approval_id !== approval ||
         result.receipt.decision_id !== original.id) return null
   } else if (result.execution_id || result.approval || decision.disposition === 'approval') return null
 
@@ -119,7 +129,7 @@ async function receiptCharge(rt: Runtime, principal: Principal, { request, origi
   const facts = canonical(original.classes)
   if (execution.tombstone || execution.id !== id || execution.operation_id !== original.operation_id ||
       execution.decision_id !== (approval ? original.id : null) || execution.approval?.id !== approval ||
-      execution.revision !== original.revision || execution.tool !== original.tool ||
+      execution.revision !== decision.revision || execution.tool !== original.tool ||
       execution.idempotency_key !== original.idempotency_key || execution.agent.id !== original.agent.id ||
       execution.sponsor.id !== original.sponsor.id || execution.client_id !== original.client_id || execution.consent !== original.consent ||
       canonical(execution.classes) !== facts || canonical(JSON.parse(charge.classes)) !== facts ||
@@ -159,6 +169,8 @@ export async function usage(rt: Runtime, document: PolicyDocument, principal: Pr
   for (const {id, cls, amount} of totals.results) if (classes.has(cls)) sums[`${id}:${cls}`] = amount
   return sums
 }
+/** When today's limits start again. */
+export const nextDay = (rt: Runtime) => new Date((Math.floor(rt.now() / 86400000) + 1) * 86400000).toISOString()
 export const usageToday = (sums: Record<string, number>) => (rule: Rule, cls: ClassId) => sums[`${rule.id}:${cls}`] ?? 0
 export async function auditPage(rt: Runtime, url: URL) {
   const rows = (await rt.options.db.prepare('SELECT sequence,row,evidence FROM agent_door_audit WHERE sequence>? ORDER BY sequence LIMIT 200').bind(Number(url.searchParams.get('after')) || 0).all<{ sequence: number; row: string; evidence: string | null }>()).results
@@ -170,9 +182,10 @@ export async function auditPage(rt: Runtime, url: URL) {
     if (url.searchParams.get('class') && !row.classes.some(item => item.class === url.searchParams.get('class'))) continue
     if (record.evidence) {
       const evidence: Evidence = JSON.parse(record.evidence)
-      const result = decidePolicy(rt,{ document: evidence.document, revision: row.revision, call: { specialist: row.agent.specialist ?? null, agent: row.agent.id, classes: evidence.classes }, usageToday: usageToday(evidence.usage) },evidence.seed ?? rt.options.seed)
-      const effective = restrictDecision(result, evidence.company_policy)
-      if (canonical(row.company_policy ?? null) !== canonical(evidence.company_policy ?? null) || effective.result !== row.decision || effective.result !== evidence.result || JSON.stringify(result.classes) !== JSON.stringify(evidence.rules) || JSON.stringify(result.classes) !== JSON.stringify(row.rules)) differs++
+      const result = decidePolicy(rt, { document: evidence.document, revision: row.revision, call: { specialist: row.agent.specialist ?? null, agent: row.agent.id, classes: evidence.classes }, usageToday: usageToday(evidence.usage) }, evidence.seed ?? rt.options.seed)
+      const restricted = restrictDecision(result, evidence.company_policy)
+      const effective = evidence.firstSend && (restricted.result === 'autonomous' || restricted.result === 'review') ? holdDecision(restricted) : restricted
+      if (canonical(row.company_policy ?? null) !== canonical(evidence.company_policy ?? null) || effective.result !== row.decision || effective.result !== evidence.result || JSON.stringify(effective.classes) !== JSON.stringify(evidence.rules) || JSON.stringify(effective.classes) !== JSON.stringify(row.rules)) differs++
     }
     if (row.approval) {
       const item = await rt.options.db.prepare('SELECT approvals FROM agent_door_approvals WHERE id=?').bind(row.approval.id).first<{ approvals: string }>()

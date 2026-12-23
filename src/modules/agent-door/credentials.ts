@@ -5,10 +5,7 @@ import { CATALOGUE, CATALOGUE_V2 } from './policy/catalogue.ts'
 import { document_sha256 } from './policy/document.ts'
 import type { AgentDoorOptions, PolicyState, Principal } from './types.ts'
 import { INSTALLER_TOKEN, installerPrincipal } from './installer-grants.ts'
-import { IAT_SKEW_SECONDS, SHORT_BEARER_SECONDS, issuedBeforeCurrentPolicy } from './bearer-revision.ts'
-
-/** The longest Business bearer this door admits. Stop, sponsor loss and every policy revision are read per request, so expiry is not the control. */
-export const BEARER_MAX_LIFETIME_SECONDS = 86400
+import { BEARER_MAX_LIFETIME_SECONDS, IAT_SKEW_SECONDS, SHORT_BEARER_SECONDS, issuedBeforePolicy } from './bearer-lifetime.ts'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
@@ -130,7 +127,7 @@ export async function authenticate(
         typeof claims.exp !== 'number' || !Number.isFinite(claims.exp) || claims.iat > now + IAT_SKEW_SECONDS ||
         claims.exp <= now || claims.exp <= claims.iat || claims.exp - claims.iat > BEARER_MAX_LIFETIME_SECONDS) return null
       if (!nonempty(claims.consent)) return null
-      if (claims.exp - claims.iat > SHORT_BEARER_SECONDS && (stopped || await issuedBeforeCurrentPolicy(options, claims.iat))) return null
+      if (claims.exp - claims.iat > SHORT_BEARER_SECONDS && (stopped || await issuedBeforePolicy(options, admission.seq, claims.iat))) return null
       const owner = stopped ? await ownerAdmission(options, claims.business, claims.sub, claims.email) : null
       const person = stopped ? owner?.person : await options.people.sponsor({ sub: claims.sub })
       // A token outlives no change of address: its email must still be the subject's current native email.

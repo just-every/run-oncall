@@ -17,9 +17,12 @@ async function sha256(text: string) {
   return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('')
 }
 const binding = (h: PolicyHead) => [h.iss, h.aud, h.sub, h.business]
-const authority = ({ iat, exp, receipt_sha256, adopted_at, ...claims }: Stored) => canonical(claims)
+// A tool can move to its own domain. adoptPolicy() has matched the incoming
+// audience to this tool's address, so order and identity decide here.
+const installation = (h: PolicyHead) => canonical([h.iss, h.sub, h.business])
+const authority = ({ iat, exp, aud, receipt_sha256, adopted_at, ...claims }: Stored) => canonical(claims)
 function follows(previous: Stored, next: PolicyHead) {
-  if (next.seq < previous.seq || canonical(binding(previous)) !== canonical(binding(next))) return false
+  if (next.seq < previous.seq || installation(previous) !== installation(next)) return false
   if (next.seq === previous.seq) return next.iat > previous.iat && authority(previous) === authority(next)
   // A higher switch or withdrawal sequence can carry the same immutable revision.
   if (next.revision !== null && next.revision === previous.revision &&
@@ -40,8 +43,8 @@ export async function installHead(rt: Runtime, next: PolicyHead, compact: string
   const previous = await read(db), prior: Stored | null = previous === null ? null : JSON.parse(previous)
   const stale = async () => { await holdDowngrade(rt, trust!, next); return error('policy_stale', 409) }
   if (prior && !follows(prior, next)) return stale()
-  // The time a sequence was first adopted ends the long bearers issued before it; a same-sequence re-push keeps the earlier time.
-  // The later of the door's clock and the envelope's signed issue time, so a door whose clock lags the issuer's cannot admit a bearer minted before the push.
+  // An earlier release on this store ends long bearers by this time; this one reads the sequence's first event (bearer-lifetime.ts).
+  // A same-sequence re-push keeps the earlier time. The later of the door's clock and the envelope's signed issue time.
   const adopted_at = prior?.seq === next.seq ? prior.adopted_at : Math.max(Math.floor(rt.now() / 1000), next.iat)
   const digest = await sha256(compact)
   const event: AgentEvent = {

@@ -40,7 +40,9 @@ export function importSource(name: string): ImportDoorSource | null {
  return {
   parse(value) {
    const records = savedExportRecords(vendor, value)
-   parsed.push(...records)
+   // The door can read one upload more than once in a request; the mapping sees the latest read alone.
+   parsed.splice(0, parsed.length, ...records)
+   prepared = undefined
    return records
   },
   mapping: adapter,

@@ -93,14 +93,16 @@ function guidedPolicy(document: PolicyDocument, classes: ClassId[]): boolean {
   return canonical(document) === canonical(expected)
 }
 
-function setup(rt: Runtime, state: PolicyState, owner: boolean): string {
+async function setup(rt: Runtime, state: PolicyState, owner: boolean): Promise<string> {
   const missing = unanswered(rt, state), current = publicState(rt, state), classes = declaredClasses(rt)
   const quick = owner && !rt.options.trust && !state.document
   const editable = !!state.document && guidedPolicy(state.document, classes)
+  const ids = [...new Set((state.document?.rules ?? []).flatMap(rule => rule.agent ?? []))]
+  const named = new Map(ids.length ? (await rt.options.db.prepare('SELECT id,name FROM agent_door_agents WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<{ id: string; name: string }>()).results.map(agent => [agent.id, agent.name]) : [])
   let content = '<h2 id="policy-title">Agent policy</h2>'
   if (quick) content += '<p>Choose what agents may do. They wait until every answer is set.</p>'
   else {
-    content += `<dl class="fields">${classes.map(cls => `<div${missing.includes(cls) ? ` data-policy-question="${cls}"` : ''}><dt>${escape(className(cls))}</dt><dd>${escape(missing.includes(cls) || !state.document ? 'Not answered' : policyAnswer(state.document, cls))}</dd></div>`).join('')}</dl>`
+    content += `<dl class="fields">${classes.map(cls => `<div${missing.includes(cls) ? ` data-policy-question="${cls}"` : ''}><dt>${escape(className(cls))}</dt><dd>${escape(missing.includes(cls) || !state.document ? 'Not answered' : policyAnswer(state.document, cls, rt.options.seed, named))}</dd></div>`).join('')}</dl>`
     if (missing.length) content += '<p>Agents wait on anything not answered.</p>'
   }
   if (current.policy.spend_caps === 'not_enforced') content += '<p class="notice" data-spend-caps="not-enforced">Paid AI spend caps are not enforced by this app. A saved cap does not limit provider charges.</p>'
@@ -156,7 +158,7 @@ async function dashboard(rt: Runtime, request: Request, person: Person): Promise
   const approvals = await approvalResponse.json() as { approvals: Approval[] }
   const reviews = await reviewResponse.json() as { reviews: Review[] }
   const paused = state.paused || state.localPaused, complete = publicState(rt, state).policy.complete
-  const policy = canAudit ? setup(rt, state, role === 'owner') : ''
+  const policy = canAudit ? await setup(rt, state, role === 'owner') : ''
   let content = `<div class="heading"><div><h1>Agents</h1><p data-agents-state>${paused ? 'Agents are paused.' : 'Agents are on.'}</p>${state.paused ? '<p>Paused in Business.</p>' : ''}</div>${role === 'owner' ? `<div class="actions">${action('/agents/api/pause', state.localPaused ? 'Resume agents' : 'Pause agents', 'data-agents-pause', `<input type="hidden" name="paused" value="${!state.localPaused}">`)}</div>` : ''}</div>`
   if (canAudit && await pendingRetirement(rt.options.db, state.document)) content += `<p data-policy-retirement>${escape(retirementNotice)} <a href="${escape(rt.options.trust ? setupUrl(rt, state) : '#policy-title')}">${rt.options.trust ? 'Manage policy in Business' : 'Edit policy'}</a></p>`
   if (!complete) content += policy

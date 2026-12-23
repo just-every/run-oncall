@@ -1,5 +1,6 @@
 import { retiredMarker, retire } from './retired-refs.ts'
 import { installHead, type PolicyHead } from './policy-head.ts'
+import { BodyTooLarge } from './body.ts'
 import { policyBody, verifiedPolicy } from './policy-input.ts'
 import { offers } from './capabilities.mjs'
 import { SCHEMA, type PolicyDocument, answered, completeness, document_sha256, validateDocument, DocumentInvalid } from './policy/document.ts'
@@ -14,8 +15,8 @@ import type { PolicyState, Runtime } from './types.ts'
 // supplies its signed policy, including an explicit removal or pause.
 const localDefault: PolicyDocument = {
   schema: SCHEMA, catalogue: CATALOGUE, rules: [
-    { id: 'provider-step', class: 'gated', do: 'approval', approver: ['role:owner'], wait: 'P1D' },
-    { id: 'payment', class: 'money', do: 'approval', approver: ['role:owner'], wait: 'P1D' },
+    { id: 'provider-step', class: 'gated', do: 'approval', approver: ['role:owner'], wait: 'P30D' },
+    { id: 'payment', class: 'money', do: 'approval', approver: ['role:owner'], wait: 'P30D' },
     { id: 'approved-tools', class: '*', do: 'autonomous' },
   ], spend: { none: true },
 }
@@ -77,7 +78,7 @@ export async function adoptPolicy(rt: Runtime, request: Request): Promise<Respon
   if (!trust) return error('not_found', 404)
   if (request.method !== 'POST') return error('method_not_allowed', 405)
   let body
-  try { body = await policyBody(request) } catch { return error('policy_invalid') }
+  try { body = await policyBody(request) } catch (cause) { return cause instanceof BodyTooLarge ? cause.response : error('policy_invalid') }
   if (Object.keys(body).join() !== 'policy' || typeof body.policy !== 'string') return error('policy_invalid')
   const compact = body.policy
   let value
@@ -143,7 +144,7 @@ export async function localPolicy(rt: Runtime, request: Request): Promise<Respon
   if (request.method !== 'PUT') return error('method_not_allowed', 405)
   let document
   try { document = validateDocument((await policyBody(request)).document) }
-  catch (cause) { return error('policy_document_invalid', 400, { path: cause instanceof DocumentInvalid ? cause.path : '$' }) }
+  catch (cause) { return cause instanceof BodyTooLarge ? cause.response : error('policy_document_invalid', 400, { path: cause instanceof DocumentInvalid ? cause.path : '$' }) }
   if (document.catalogue !== CATALOGUE) return error('policy_document_invalid', 400, { path: '$.catalogue' })
   if (document.spend && 'caps' in document.spend) return error('spend_caps_not_enforced', 409)
   const problems = completeness(document, declaredClasses(rt))

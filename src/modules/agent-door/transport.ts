@@ -9,6 +9,7 @@ import { narrowPrincipal } from './principal.ts'
 import { admit } from './admission.ts'
 import { policyRefusal, policyState, setupUrl } from './policy-store.ts'
 import { explain, said } from './explain.ts'
+import { noticeOf } from './arguments.ts'
 import { toolList } from './tool-list.ts'
 import { decidePolicy } from './audit.ts'
 import { callTool } from './pipeline.ts'
@@ -58,7 +59,7 @@ export async function mcp(rt: Runtime, request: Request): Promise<Response> {
     }, 200)
   }
   const principal = await narrowPrincipal(rt, authenticated)
-  const call: Runtime = { ...rt, admission: { seq: state.seq, businessAuthority: admission.businessAuthority } }
+  const call: Runtime = { ...rt, admission: { seq: state.seq, businessAuthority: admission.businessAuthority, consent: authenticated.consent } }
   if (revoked(state, principal) && rpc.method !== 'tools/call') return rpcError(rpc.id, -32001, said(rt, 'unauthenticated'), 401, challenge(rt))
   if (!methods.includes(rpc.method) && !rpc.method.startsWith('notifications/')) return rpcError(rpc.id, -32601, said(rt, 'method_not_found', { method: rpc.method, supported: methods }), 404)
   if (rpc.method === 'server/discover') return rpcResult(rpc, discovery(rt))
@@ -76,7 +77,7 @@ export async function mcp(rt: Runtime, request: Request): Promise<Response> {
     const answer = await callTool(call, String(params.name ?? ''), params.arguments, principal, 'mcp', meta.traceparent, undefined, params.requestState, meta['com.runeditrun/native-proof'])
     const words = await explain(rt, answer.result)
     if (answer.status === 401) return rpcError(rpc.id, -32001, words!, 401, challenge(rt))
-    if (answer.status === 409) return rpcError(rpc.id, -32000, words!, 409)
+    if (answer.status === 409) return rpcError(rpc.id, -32000, { ...words!, ...answer.result.fields }, 409)
     if (answer.status === 500) return rpcError(rpc.id, -32603, words!, 500)
     if (answer.result.code === 'tool_not_found') return rpcError(rpc.id, -32602, { ...words!, ...answer.result.fields }, 400)
     if (answer.status === 403) return rpcError(rpc.id, -32000, { ...words!, ...answer.result.fields }, 403, challenge(rt, answer.scope))
@@ -110,9 +111,12 @@ export async function mcp(rt: Runtime, request: Request): Promise<Response> {
     const words = await explain(rt, answer.result)
     if (answer.status === 403) return rpcError(rpc.id, -32000, { ...words!, ...answer.result.fields }, 403, challenge(rt, answer.scope))
     if (['resource_unavailable', 'tool_not_found'].includes(answer.result.code ?? '')) return rpcError(rpc.id, -32602, words!, 200)
-    const resourceMeta = { 'com.runeditrun/decision': agentDecision(answer.result) }
-    if (answer.result.outcome === 'pending') return rpcError(rpc.id, -32000, { ...words!, approval: answer.result.approval, requestState: answer.result.requestState, _meta: resourceMeta }, 200)
-    if (answer.result.outcome !== 'done') return rpcError(rpc.id, -32000, { ...words!, ...answer.result.fields, _meta: resourceMeta }, answer.status ?? 200)
+    const notice = noticeOf(answer.result)
+    const resourceMeta = { 'com.runeditrun/decision': agentDecision(answer.result), ...(answer.result.untrusted ? { 'com.runeditrun/untrusted': true } : {}) }
+    const { business_request } = answer.result
+    if (answer.result.outcome === 'pending') return rpcError(rpc.id, -32000, { ...words!, approval: answer.result.approval, requestState: answer.result.requestState,
+      ...(business_request ? { business_request } : {}), _meta: { ...resourceMeta, ...(business_request ? { 'com.runeditrun/business-request': business_request } : {}) } }, 200)
+    if (answer.result.outcome !== 'done') return rpcError(rpc.id, -32000, { ...words!, ...answer.result.fields, ...(notice ? { notice } : {}), _meta: resourceMeta }, answer.status ?? 200)
     return rpcResult(rpc, { ...cache, ...answer.result.result as object, _meta: { ...resourceMeta, ...(answer.result.review ? { 'com.runeditrun/review': answer.result.review } : {}) } })
   }
   const optional = rpc.method === 'prompts/get' ? 'prompts' : rpc.method === 'subscriptions/listen' ? 'subscriptions' : null
