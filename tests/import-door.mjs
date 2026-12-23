@@ -292,7 +292,8 @@ export async function standingCatchup({w,req,call,upload,ok,ownerId}) {
  assert.ok(!(await objects()).some(row=>row.targetKind==='user'&&row.targetId===erased))
  const afterErasure=structuredClone(bundle);afterErasure.users.users.pop()
  const withdrawn=await objects()
- assert.equal(ok(await plan(afterErasure,standing),410).error,'snapshot_withdrawn')
+ // The undo that met the hand edit above is unfinished, so the file is refused before its withdrawn baseline is read.
+ assert.equal(ok(await plan(afterErasure,standing),409).error,'import_undo_unfinished')
  assert.deepEqual(await objects(),withdrawn,'standing approval cannot resurrect a gone native record or withdrawn baseline')
  await silent()
  console.log('O2 standing refusals: approval mismatch, outside allowance, source gone, native edit preserved and erased native record not resurrected; reconcile exposed the edit; paging OFF, no new jobs, receipts or callbacks')
