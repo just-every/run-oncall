@@ -45,7 +45,7 @@ export function emailChoiceTool(env:Bindings):ToolDefinition {
       if(reason==='no_choice_needed')return {result:{member:person.id,rule,requested:false,reason,next:'Check who can be reached with oncall.policies.read_rota.'}}
       if(reason)refuse(reason)
       return {result:{member:person.id,rule,requested:true,expiresInHours:24,
-        next:'Mail acceptance is not an opt-in. Read oncall.policies.read_notifications until rules[].enabled is true, then save the escalation with oncall.policies.save_rota.'}}
+        next:'Pages come from the address that sent this mail, so the person can let it make a sound at night. Mail acceptance is not an opt-in. Read oncall.policies.read_notifications until rules[].enabled is true, then save the escalation with oncall.policies.save_rota.'}}
     }),
   }
 }
