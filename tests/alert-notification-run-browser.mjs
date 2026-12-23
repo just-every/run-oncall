@@ -55,10 +55,10 @@ export async function alertNotificationRunBrowser(page,context,{worker,setTime})
   section=await open(alert);await expect(section.getByRole('listitem').nth(0)).toContainText(contacts[0].address);
   await send('no-rule');const gap=await find('no-rule'),gapView=await read(gap);assert.equal(gapView.records[0].rule,null);
   section=await open(gap);await expect(section.getByRole('listitem')).toHaveCount(1);await expect(section.getByRole('link',{name:'Add one'})).toHaveAttribute('href','/settings/team');await proof('no-rule');
-  // Acknowledge the alert through the protected triage door; the frozen run closes.
-  const query=await request('/api/triage?'+new URLSearchParams({kind:'alerts',status:'open',q:'Synthetic support alert two-rules',limit:'100'}));
-  const item=query.items.find(item=>item.id===alert.id);assert.ok(item);
-  const result=await request('/api/triage/bulk',{operationId:'synthetic-oncall-alert-run-ack',action:'acknowledge',items:[{kind:item.kind,id:item.id,revision:item.revision}],confirmedCount:1,reason:'Responder takes ownership'});assert.ok(result.results[0].ok);
+  // One press on the page the alert's link opens; the frozen run closes and the page says who took it.
+  await open(alert);await page.getByRole('button',{name:'Acknowledge',exact:true}).click();
+  await expect(page.getByRole('status').filter({hasText:'Acknowledged by '+actor.name})).toContainText('The next person is not paged.');
+  await expect(page.getByRole('button',{name:'Acknowledge',exact:true})).toHaveCount(0);
   view=await read(alert);assert.equal(view.status,'answered');assert.ok(view.records.every(r=>r.status==='answered'));
   section=await open(alert);await expect(section.getByRole('listitem').nth(1)).toContainText('Answered');await proof('answered');
   // A fresh run records the actual backup only when the primary wait expires.

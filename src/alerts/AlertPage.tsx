@@ -9,6 +9,7 @@ import {EvidenceLink} from '../reviews/display';
 import {shortTime} from '../reviews/time';
 import {QuietNotice} from '../quiet/QuietNotice';
 import {alertDisplay} from './alert-display';
+import {AcknowledgeAlert} from './AcknowledgeAlert';
 import {AlertNotificationRun} from './AlertNotificationRun';
 import type {OnCall} from '../on-call/read';
 export function AlertPage({alert, state, canEdit, busy, run, name, onDeclare, onOpenIncident,onSaved,draftScope,onCall}: {alert: Alert; state: State; canEdit: boolean; busy: boolean; run: IntakeRun; name: (id: string | null) => string; onDeclare: (data: unknown) => Promise<void>; onOpenIncident: (id: string) => void;onSaved:(alert:Alert)=>void;draftScope:string;onCall:OnCall|null}) {
@@ -21,6 +22,7 @@ export function AlertPage({alert, state, canEdit, busy, run, name, onDeclare, on
   return <article className="panel padded alert-page" aria-label="Alert details">
     <a className="alert-back" href="/alerts">‹ Alerts</a>
     <h2>{title}</h2><p className="alert-meta"><span className={'priority sev-' + severity}>{severity}</span> · {service?.name ?? 'Integration unrouted queue'} · {alert.environment} · {alert.state}</p>
+    <AcknowledgeAlert alert={alert} incidents={incidents} canEdit={canEdit} busy={busy} run={run} name={name} />
     {incidents.map(incident => <div key={incident.id}><AcknowledgmentStatus incident={incident} state={state}/><p><a href={'/incidents/' + encodeURIComponent(incident.id)} onClick={event => {event.preventDefault(); onOpenIncident(incident.id);}}>In incident {incident.title}</a></p></div>)}
     <AlertNotificationRun alert={alert} state={state} onCall={onCall} unmatched={inUnmatchedQueue && triggers[0]?.decision.policy === null} />
     <QuietNotice alert={alert} state={state} canEdit={canEdit} onSaved={onSaved} />
