@@ -10,8 +10,9 @@ import {notificationRulesRecord,type NotificationRules} from './rules'
 export type Reach={member:string;ok:boolean;reason:string}
 const roles=['admin','responder']
 
-/** Whether the engine could deliver a page of this urgency to this person today. */
-export async function reach(db:D1Database,env:Bindings,state:State,id:string,urgency:'high'|'low'='high'):Promise<Reach> {
+/** Whether the engine could deliver a page of this urgency to this person today.
+ * `ask` is false for a caller that must contact nobody: the mail relay then gives no answer of its own. */
+export async function reach(db:D1Database,env:Bindings,state:State,id:string,urgency:'high'|'low'='high',{ask=true}={}):Promise<Reach> {
   const no=(reason:string)=>({member:id,ok:false,reason})
   const m=state.members.find(x=>x.id===id)
   if(!m||!m.active||m.erased||m.machine||!roles.includes(m.role))return no('not an active responder or administrator')
@@ -35,7 +36,7 @@ export async function reach(db:D1Database,env:Bindings,state:State,id:string,urg
       if(!address){why='invalid email address';continue}
       const refusal=await businessRefusal(db,env,id,address,r.id,row!.revision)
       if(refusal){why=refusal;continue}
-      if(!await relayAllows(env,address)){why='Business email permission unavailable';continue}
+      if(ask&&!await relayAllows(env,address)){why='Business email permission unavailable';continue}
     }
     return {member:id,ok:true,reason:'email'}
   }

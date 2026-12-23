@@ -121,6 +121,14 @@ async function pendingReview(c: any): Promise<Response> {
  return answer({})
 }
 
+/** The latest completed PagerDuty import and whether its source is still retained, read beside the caller's authority. */
+export const currentPagerDutyImport = (db: D1Database, authority: D1Sql) => db.prepare(`SELECT (${authority.sql}) AS authorized, p.id AS plan_id, j.principal_id, ${snapshotHeld('p.id')} AS held
+   FROM (SELECT 1) singleton
+   LEFT JOIN ik_door_namespaces n ON n.installation_id=? AND n.namespace='pagerduty'
+   LEFT JOIN ik_door_plans p ON p.id=n.head_id AND p.installation_id=n.installation_id AND p.namespace=n.namespace
+   LEFT JOIN ik_jobs j ON j.id=p.job_id AND j.destination='oncall' AND j.state='completed'`)
+ .bind(...authority.params ?? [], IMPORT_DOOR_KEY).first<{ authorized: number; plan_id: string | null; principal_id: string | null; held: number }>()
+
 /** POST /api/operator/import/{uploads,plan,apply,status,reconcile,undo} with X-Import-Source naming a listed vendor. */
 async function readPagerDutyAccount(c: any, input: Record<string, unknown> | undefined) {
  const db = c.env.DB as D1Database, member = c.get('actor') as Member
@@ -129,15 +137,7 @@ async function readPagerDutyAccount(c: any, input: Record<string, unknown> | und
   ((input.kind !== undefined || input.id !== undefined) &&
    (typeof input.planId !== 'string' || typeof input.kind !== 'string' || typeof input.id !== 'string')))
   return answer({ error: 'invalid_account_input' }, 400)
- const current = async () => {
-  const session = adminSession(c.get('sessionDigest'), member.id)
-  return db.prepare(`SELECT (${session.sql}) AS authorized, p.id AS plan_id, j.principal_id, ${snapshotHeld('p.id')} AS held
-   FROM (SELECT 1) singleton
-   LEFT JOIN ik_door_namespaces n ON n.installation_id=? AND n.namespace='pagerduty'
-   LEFT JOIN ik_door_plans p ON p.id=n.head_id AND p.installation_id=n.installation_id AND p.namespace=n.namespace
-   LEFT JOIN ik_jobs j ON j.id=p.job_id AND j.destination='oncall' AND j.state='completed'`)
-   .bind(...session.params!, IMPORT_DOOR_KEY).first<{ authorized: number; plan_id: string | null; principal_id: string | null; held: number }>()
- }
+ const current = () => currentPagerDutyImport(db, adminSession(c.get('sessionDigest'), member.id))
  const head = await current()
  if (!head?.authorized) return answer({ error: 'Current admin required' }, 403)
  if (head.principal_id && head.principal_id!==member.id) return answer({ error: 'Importing administrator required' },403)

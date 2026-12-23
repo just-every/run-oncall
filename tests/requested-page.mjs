@@ -38,6 +38,21 @@ try{
  const declare=async(title,where='bookings')=>done(await call('incidents.declare',{service:where,title,summary:'No check has failed.',severity:'critical',alerts:[],revision:(await api('/api/state')).revision})).id;
  const acknowledge=async id=>done(await call('incidents.acknowledge',{incident:id,revision:(await incident(id)).revision,member:tom.id,summary:'Tom has it'}));
 
+ // A dry run reaches nobody: it saves its answer for administrators and leaves every record the live pages count.
+ const live=async()=>Object.fromEntries(await Promise.all(['workspace_control','oc_alerts','oc_events','oc_incidents','oc_page_deliveries','oc_page_budget','oc_notification_receipts','oc_api_outbox','oc_audit'].map(async table=>[table,(await w.db.prepare(`SELECT * FROM ${table}`).all()).results])));
+ const ago=minutes=>new Date(start-minutes*minute).toISOString(),untouched=await live();
+ const replay=done(await call('history.dry_run',{from:ago(600),to:ago(0),events:[
+  {at:ago(500),service:'bookings',title:'Bookings failing',urgency:'high',acknowledged_at:ago(488),acknowledged_by:'Tom Okafor'},
+  {at:ago(100),service:'kiosk',title:'Kiosk offline',urgency:'high',acknowledged_at:ago(90)}]}));
+ assert.deepEqual(replay.examples.map(row=>[row.title,row.better]),[['Kiosk offline','old'],['Bookings failing','same']]);
+ assert.match(replay.examples[1].new,/^Pages Tom Okafor by email after 1 min, then Priya Raman by email after \d min\.$/);
+ await tick(1);await tick(10);
+ assert.deepEqual(sent(),[],'A dry run sends nothing, then or later');assert.deepEqual(await live(),untouched,'A dry run leaves every live record as it was');
+ const saved='/api/move-in/dry-runs/'+replay.url.split('/').at(-1);
+ assert.equal((await api(saved)).all.length,2);
+ const reader=await w.memberSession('Noor Haddad','responder');
+ for(const [cookie,status] of [['',401],[reader.cookie,403]]){const answer=await w.request(w.origin+saved,{headers:{Cookie:cookie}});assert.equal(answer.status,status);await answer.body?.cancel()}
+
  // Declaring still messages nobody. One request pages the primary once, then the backup.
  const failed=await declare('Bookings failing since release 2.4.0');
  await tick(1);assert.deepEqual(sent(),[],'A declared incident sends nothing by itself');
@@ -172,5 +187,5 @@ try{
  const restored=await w.http('/api/restore',{mode:'replace',archive});assert.equal(restored.status,200,await restored.clone().text());await restored.body?.cancel();
  for(let pass=0;pass<4;pass++){now+=3*minute;await w.time(now);await (await fetch(w.origin+'/cdn-cgi/local/scheduled')).body?.cancel()}
  assert.deepEqual(sent(),[],'A restored page never sends');
- console.log('PASS requested pages: agent, client and person; primary then backup, one message each, acknowledgement, replay, policy hold and block, Pause, Stop, revoked grant, nobody on call, erasure and restore');
+ console.log('PASS requested pages: agent, client and person; a dry run that reaches nobody; primary then backup, one message each, acknowledgement, replay, policy hold and block, Pause, Stop, revoked grant, nobody on call, erasure and restore');
 }finally{await w.close()}
