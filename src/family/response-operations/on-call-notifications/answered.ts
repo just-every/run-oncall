@@ -1,6 +1,6 @@
 import type {Bindings} from '../../../auth.server';
 import {ownerAddress} from '../../../mail.server.mjs';
-import {answeredWith, joinedId, leftAnswer, outageOf, outages, type Outage} from '../../../orchestration/outage';
+import {answeredWith, joinedId, leftAnswer, outageOf, outages, wasUnseen, type Outage} from '../../../orchestration/outage';
 import {refusedTexts} from '../../../paging/text-relay';
 import {directPolicies} from '../../../schedule-coordination/direct';
 import type {EscalationPolicy} from '../escalation';
@@ -18,7 +18,7 @@ import {namesToo, told} from './together';
 const minute = 60_000;
 
 type Row = {id: string; alert: string; member: string | null; status: string; detail: string | null; at: number};
-/** Who answered an outage. `named`: they acknowledged an incident that already listed this alert. */
+/** Who answered an outage. `named`: they acknowledged an incident that already listed this alert when they opened it. */
 type Given = {member: string; named: boolean};
 /** One alert whose outage somebody answered, and what was sent for the outage. */
 type Look = Given & {alert: Alert; run: OnCallRun; outage: Outage; rows: Row[]};
@@ -29,7 +29,7 @@ function sharedAnswer(state: State, alert: Alert): Given | null {
   const incident = state.incidents.find(row => !row.mergedInto && row.alerts.includes(alert.id)), member = incident?.assignee ?? incident?.commander;
   if (!incident || incident.state === 'declared' || incident.state === 'resolved' || !member) return null;
   const at = incident.timeline.findLast(row => row.lifecycle?.to === 'acknowledged')?.at, joined = incident.timeline.find(row => row.id === joinedId(alert));
-  return at ? {member, named: !joined || joined.at <= at} : null;
+  return at ? {member, named: !joined || joined.at <= at && !wasUnseen(incident, alert)} : null;
 }
 
 /** Alerts that the answer of their outage covers and whose person may not know of them, with the page log of the outage.

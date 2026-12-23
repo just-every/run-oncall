@@ -42,7 +42,7 @@ import type { AlertUrgencyEntry, Urgency, UrgencyDecision, UrgencyRule } from '.
 import { admitAlertUrgency, declarationUrgency, serviceUrgency } from '../../urgency/model.ts';
 import { validateUrgencyArchive } from '../../urgency/archive.ts';
 import { admitUnderQuiet, validateQuiet } from '../../quiet/model.ts';
-import { pageTogether, validatePageTogether, type PageTogether } from '../../orchestration/outage.ts';
+import { noteUnseen, pageTogether, validatePageTogether, type PageTogether } from '../../orchestration/outage.ts';
 export type Role = "admin" | "responder" | "viewer" | "stakeholder";
 export type AgentAttribution = {agent:{id:string;name:string};for:{id:string;name:string};label:string;sponsor:string;client?:string;clientRevision?:number;approvers?:{id:string;name:string}[]};
 export type Member = { id: string; name: string; role: Role; active: boolean; erased?:true; machine?: true; agent?:AgentAttribution };
@@ -762,9 +762,10 @@ function applyCommand(
   const incident = state.incidents.find((i) => i.id === input.incident);
   if (!incident) fail("Unknown incident", 404);
   if (incident.mergedInto && !["complete","accept-action"].includes(input.type)) fail("This incident is a retained alias; open the merged incident",409);
-  // A note or the incident's own timers are no conflict for the person who answers it. Giving it to somebody is.
-  const waiting = !actor.machine && input.type === "transition" && input.state === "acknowledged" && incident.state === "declared" &&
-    input.revision < incident.revision && !incident.timeline.some(entry => ["reassign", "assign-role"].includes(entry.kind));
+  // A note or the incident's own timers are no conflict for the person who answers it. Giving it to somebody is, and so is
+  // another incident that somebody merged into it.
+  const unread = incident.revision - input.revision, waiting = !actor.machine && input.type === "transition" && input.state === "acknowledged" &&
+    incident.state === "declared" && unread > 0 && !incident.timeline.some(entry => ["reassign", "assign-role", "merge-incidents"].includes(entry.kind));
   if (input.revision !== incident.revision && !waiting)
     fail("Incident changed. Reload before applying your edit.", 409);
   const controlled = incidentControl(state, actor, incident, input, at, origin);
@@ -822,6 +823,7 @@ function applyCommand(
   } else return fail("Unknown command");
   incident.revision++;
   incident.timeline.push({...stamp(actor.id, input.type, description, at), ...(lifecycle ? {lifecycle} : {})});
+  if (waiting) noteUnseen(state, incident, unread, actor.id, at);
   return incident;
 }
 export function validateArchive(value: any): State {
