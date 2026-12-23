@@ -76,7 +76,7 @@ export function pageTool(env: Bindings): ToolDefinition {
       current.guard.values.push(...page.guard.values)
       nativeAudit(env, ctx, 'command.page', incident.id)
       await persistNative(env, current, token => [env.DB.prepare(`INSERT INTO oc_agent_outbox(outbox,principal) SELECT ?,?
-        WHERE EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?)`).bind(pageCustody(page.alert!.id), principalCustody(current), token)])
+        WHERE EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?)`).bind(pageCustody(page.alert!.id), principalCustody(current), token)], true)
       ctx.emit('incidents.page', uri, { incident: incident.id, revision: page.result.revision, outcome: page.result.outcome })
       return answer
     }),

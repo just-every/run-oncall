@@ -160,7 +160,8 @@ export function coordinationTools(env: Bindings): ToolDefinition[] {
           : firstScribeAssignment ? 'command.assign-role' : operation.name
         nativeAudit(env, ctx, auditType, result.id)
         if(operation.name==='incidents.acknowledge')auditIdentity(env.DB,{namedMember:{kind:'member',id:String(args.member)}})
-        await persistNative(env, current)
+        // As for a person, answering an alarm is never refused for want of space.
+        await persistNative(env, current, undefined, nativeInput.type === 'transition')
         const uri = `oncall://incidents/${result.id}`
         ctx.emit(operation.name, uri, { incident: result.id, revision: result.revision })
         if(['action','complete'].includes(String(nativeInput.type))){const action=result.actions.find(row=>row.id===args.action)??result.actions.at(-1);if(action)ctx.emit('action.updated',`oncall://actions/${action.id}`,{incident:result.id,action:action.id,revision:result.revision})}
