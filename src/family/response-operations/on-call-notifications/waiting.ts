@@ -2,11 +2,11 @@ import type {Bindings} from '../../../auth.server';
 import {liveQuiet} from '../../../quiet/model';
 import {isUnknown, unknown, unknownOutcome} from '../../../paging/deliveries';
 import {pageStarts} from '../../../paging/page-starts';
-import {refusedTexts, type TextRelay} from '../../../paging/text-relay';
+import type {TextRelay} from '../../../paging/text-relay';
 import type {State} from '../domain';
 import type {PageChannel} from './budget';
 import {eligibility, inWindow, type Claim} from './eligibility';
-import {emailComposer, notAllowed, refused, sendClaimedEmailPage, type Mail} from './email';
+import {emailComposer, sendClaimedEmailPage, type Mail} from './email';
 import type {Outcome} from './settle';
 import {sendClaimedTextPage, textComposer} from './text';
 import {told} from './together';
@@ -31,14 +31,14 @@ export async function waitingPages(db: D1Database, senders: Senders) {
     WHERE status IN ('retry','sending') AND alert IS NOT NULL AND ${sendable} ORDER BY id GLOB 'sms:*',next_attempt,created_at,id`).bind(patterns(senders)).all<Row>()).results;
 }
 
-/** Pages of running escalations that the mail service or the text relay refused in the last minutes, where nobody else in the step can have been told. */
-export async function refusedPages(db: D1Database, senders: Senders, at: number) {
+/** Pages of running escalations that ended without being sent in the last minutes, by mail or text, where nobody else in the step can have
+ * been told. A page that waits to be tried again, whatever its channel, may still tell somebody. */
+export async function untoldPages(db: D1Database, at: number) {
   return (await db.prepare(`SELECT d.alert,substr(d.id,instr(d.id,':')+1) AS record FROM oc_page_deliveries d
-    WHERE ${sendable} AND d.status IN ('failed','skipped') AND d.next_attempt>=? AND EXISTS(SELECT 1 FROM json_each(?) WHERE d.detail GLOB value||'*')
-    AND EXISTS(SELECT 1 FROM oc_on_call_due q WHERE q.alert=d.alert)
+    WHERE d.status IN ('failed','skipped') AND d.next_attempt>=? AND EXISTS(SELECT 1 FROM oc_on_call_due q WHERE q.alert=d.alert)
     AND NOT EXISTS(SELECT 1 FROM oc_page_deliveries WHERE alert=d.alert AND step=d.step
       AND (status IN ('sending','sent','retry') OR ${unknownOutcome} OR detail IN (SELECT value FROM json_each(?))))`)
-    .bind(patterns(senders), at - 600_000, JSON.stringify([refused, notAllowed, ...refusedTexts]), JSON.stringify(told)).all<{alert: string; record: string}>()).results;
+    .bind(at - 600_000, JSON.stringify(told)).all<{alert: string; record: string}>()).results;
 }
 
 /** Ends waiting pages. Final only if nothing was written since this sweep read the workspace; otherwise the next one decides. */

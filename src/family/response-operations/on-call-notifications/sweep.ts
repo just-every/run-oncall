@@ -4,7 +4,7 @@ import {textRelay} from '../../../paging/text-relay';
 import {pagingSnapshot} from '../../../paging-store';
 import {workspaceWrite} from '../../../workspace-store';
 import {claimEmailPages, sendClaimedEmailPage} from './email';
-import {closeInterruptedPages, refusedPages, resumePages, waitingPages} from './waiting';
+import {closeInterruptedPages, resumePages, untoldPages, waitingPages} from './waiting';
 import {dispatchPages, type Attempt, type Isolated} from './dispatch';
 import {claimTextPages, sendClaimedTextPage} from './text';
 import {tellOwnerMailIsSilent} from './mail-silent';
@@ -40,13 +40,13 @@ async function wakeAgain(db: D1Database, due: string[], ahead: {alert: string; a
 export async function sweepOnCall(db: D1Database, env: Bindings) {
   const at = Date.now(), mail = pagingMail(env), relay = textRelay(env), senders = {mail, relay};
   await closeInterruptedPages(db, senders, at);
-  const [woken, waiting, refused] = await Promise.all([
+  const [woken, waiting, untold] = await Promise.all([
     db.prepare('SELECT alert,due_at=julianday(?) AS answered FROM oc_on_call_due WHERE due_at<=julianday(?)').bind(checkAnswerAt, new Date(at).toISOString()).all<{alert: string; answered: number}>().then(read => read.results),
     waitingPages(db, senders),
-    refusedPages(db, senders, at),
+    untoldPages(db, at),
   ]);
   const due = woken.map(row => row.alert), answered = new Set(woken.filter(row => row.answered).map(row => row.alert));
-  if (!due.length && !refused.length && !waiting.some(row => row.next <= at)) return;
+  if (!due.length && !untold.length && !waiting.some(row => row.next <= at)) return;
   await expirePageBudgets(db, at);
 
   const snapshot = await pagingSnapshot(db), state = snapshot.workspace;
@@ -59,15 +59,15 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
   const attempts: Attempt[] = [];
   // Pages that waited for the mail service or the text relay join what this sweep claims. A sweep that lost its write leaves them waiting.
   let saved = true, wakes: ReturnType<typeof handOver>['wakes'] = [];
-  if (due.length || refused.length) {
+  if (due.length || untold.length) {
     const before = JSON.stringify(state.alerts), revision = state.revision;
     // An alert still open when its maintenance or quiet time ends pages now, before its due rules are collected.
     lapseWindows(state, new Set(due), at);
     lapseQuiets(state, new Set(due), at);
     const channels = {email: !!mail, text: !!relay};
     startOnCall(state, snapshot.archive.policies, snapshot.archive.schedules, at, channels);
-    for (const page of refused) endStepWait(state, page, at);
-    const looks = await answersToCheck(db, state, new Set([...due, ...refused.map(page => page.alert)]), answered);
+    for (const page of untold) endStepWait(state, page, at, channels);
+    const looks = await answersToCheck(db, state, new Set([...due, ...untold.map(page => page.alert)]), answered);
     const undecided = await checkAnswers(db, env, state, looks, snapshot.archive, at, channels);
     const next = advanceOnCall(state, snapshot.archive.schedules, at, channels, await unheard(db, state, new Set(due), channels));
     const handover = handOver(state, new Set(due), snapshot.archive.policies, snapshot.archive.schedules, at, channels), pages = [...next, ...handover.pages];

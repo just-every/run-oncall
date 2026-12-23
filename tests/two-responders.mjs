@@ -26,7 +26,9 @@ const senders = {
   off:{MAIL_PROVIDER:'none'},
   text:{MAIL_PROVIDER:'none', TEXT_RELAY_URL:textRelay, MAIL_API_KEY:key},
 }
-let sender = senders.any, worker
+senders.both = {...senders.owner, TEXT_RELAY_URL:textRelay}
+let sender = senders.any, worker, textAccepted = true, ownerTexts = 0
+const business = () => sender === senders.owner || sender === senders.both
 
 // Forward the submitted body according to its actual "to", never the expected
 // order. No credentials or caller-supplied URLs reach either listener.
@@ -50,6 +52,11 @@ async function listen(address) {
 }
 
 async function edge(request) {
+  if (sender === senders.both && request.url === textRelay) {
+    ownerTexts++
+    return textAccepted ? Response.json({accepted:true, queued:true, to:'…5189', textId:'text-private'}, {status:202})
+      : Response.json({code:'business_text_owner_phone_required'}, {status:409})
+  }
   if (sender === senders.text && request.url === textRelay) {
     assert.equal(request.headers.get('authorization'), 'Bearer '+key)
     assert.equal(request.method, 'POST')
@@ -57,7 +64,7 @@ async function edge(request) {
     if (++texts === 1) return Response.json({code:'managed_text_limited'}, {status:429, headers:{'Retry-After':'10'}})
     return Response.json({accepted:true, queued:true, to:'…5189', textId:'text-private'}, {status:202})
   }
-  if (sender===senders.owner && request.url===reach && request.method==='POST' && request.headers.get('authorization')==='Bearer '+key) {
+  if (business() && request.url===reach && request.method==='POST' && request.headers.get('authorization')==='Bearer '+key) {
     checks++
     const body=await request.json()
     assert.deepEqual(Object.keys(body),['to'])
@@ -66,12 +73,12 @@ async function edge(request) {
     if(uncertain)return Response.json({reachable:'true'})
     return Response.json({reachable:permitted.has(body.to)})
   }
-  const expected = sender === senders.owner ? relay : unrestricted
+  const expected = business() ? relay : unrestricted
   if (sender === senders.off || request.url !== expected || request.method !== 'POST' ||
       request.headers.get('authorization') !== 'Bearer ' + key) return new Response(null, {status:403})
   const body = await request.text()
   const {to, cc, bcc} = JSON.parse(body)
-  if(sender===senders.owner) {
+  if(business()) {
     assert.ok(!stopped && !uncertain && permitted.has(to))
     const mail=JSON.parse(body)
     if(mail.text.includes('/email-choice#')){
@@ -209,7 +216,7 @@ async function exercise(w) {
     if (sender === senders.any) assert.deepEqual(requests.map(r => r[3]), inOrder(tries).map(r => r[3]))
     for (const p of attempted) assert.equal(Boolean(p.providerRef), p.status === 'sent')
     for (const call of calls) checked.add(call)
-    assert.equal((await w.outboundRequests()).length, receipts.length + checks + invitations, 'unexpected egress')
+    assert.equal((await w.outboundRequests()).length, receipts.length + checks + invitations + ownerTexts, 'unexpected egress')
     return run
   }
 
@@ -227,6 +234,8 @@ async function exercise(w) {
   const empty = await check('Empty', [])
   assert.deepEqual(empty.records.map(r => r.person.id), members)
   for (const r of empty.records) assert.match(r.outcome, /No high-urgency notification rule/)
+  await advance(60)
+  assert.equal((await inspect('Empty')).runs[0].step, 2, 'A level that can tell nobody does not keep its four minutes')
   await ack('Empty')
   console.log('PASS paused policy has no run, enabled policy without rules has two reasons and zero requests')
 
@@ -262,12 +271,14 @@ async function exercise(w) {
   assert.equal(new Set(together.pages.map(p => p.providerRef)).size, 2)
   const togetherEvidence = await reader.check('Together', 'any', {accepted:2})
   await w.restart()
+  await w.time(now)
   assert.deepEqual(await reader.check('Together', 'any', {accepted:2}), togetherEvidence)
   assert.deepEqual(await trigger('Together', 200), {...first, duplicate:true})
   await tick()
   assert.deepEqual(await check('Together', both), together)
   await ack('Together')
   await advance(240)
+  assert.equal((await w.renewPolicy()).status, 200)
   const answered = await check('Together', both)
   assert.equal(answered.status, 'answered')
   assert.deepEqual(answered.pages, together.pages)
@@ -693,6 +704,88 @@ async function exercise(w) {
   await worker.db.prepare("DELETE FROM oc_audit WHERE id LIKE 'old-notice-%'").run()
   assert.equal((await room()).state,'ok')
   console.log('PASS a full history refuses no alarm, no page and no acknowledgement')
+
+  // Nor does a step in which nobody can be told, whatever the reason. Everybody after it is paged in turn.
+  const policyOf = async change => {
+    const {id, services, ...policy} = (await api('paging/state')).policies.find(row => row.service === service)
+    await api('paging/policies', {...policy, ...change})
+  }
+  const cover = async (role, member) => {saved = await api('schedules/rota/overrides', {revision:saved.revision, override:{id:role+'-'+saved.revision, role,
+    member, start:new Date(now).toISOString(), end:new Date(now+600_000).toISOString()}})}
+  const casey = (await api('members', {name:'Casey Untold', role:'responder', password:randomUUID()}, 201)).id
+  members.push(casey)
+  addresses.push('casey@example.invalid')
+  await policyOf({thirdStep:owner})
+  await cover('primary', null)
+  await trigger('Nobody on call')
+  await tick()
+  await advance(60)
+  await check('Nobody on call', [[2, 1, 'sent']])
+  await advance(120)
+  await check('Nobody on call', [[2, 1, 'sent']]) // The backup was told and keeps the saved 180 seconds.
+  await advance(60)
+  await check('Nobody on call', [[2, 1, 'sent'], [3, 0, 'sent']])
+  await ack('Nobody on call')
+  await advance(600)
+  await cover('primary', casey)
+  await cover('backup', casey)
+  await trigger('No rule twice')
+  await tick()
+  await advance(60)
+  await check('No rule twice', [])
+  await advance(60)
+  await check('No rule twice', [[3, 0, 'sent']])
+  await ack('No rule twice')
+  await advance(600)
+  await cover('primary', casey)
+  const caseyRules = (revision, ...delays) => api('members/'+casey+'/notification-rules', {revision,
+    contacts:[{id:'work', type:'email', label:'Work', address:addresses[2], countryCode:null}],
+    rules:delays.map(delayMinutes => ({id:'after-'+delayMinutes, contact:'work', urgency:'high', delayMinutes}))})
+  await caseyRules(0, 0)
+  await trigger('Never opted in')
+  await tick()
+  const silent = await check('Never opted in', [[1, 2, 'skipped']])
+  assert.equal(silent.pages[0].detail, 'Recipient has not opted in to this email rule')
+  await advance(60)
+  await check('Never opted in', [[1, 2, 'skipped'], [2, 1, 'sent']])
+  await ack('Never opted in')
+  // A rule still to come in the step keeps its time.
+  await caseyRules(1, 0, 2)
+  await trigger('Later rule')
+  await tick()
+  await advance(60)
+  await check('Later rule', [[1, 2, 'skipped']])
+  await advance(60)
+  await check('Later rule', [[1, 2, 'skipped'], [1, 2, 'skipped']])
+  await advance(60)
+  await check('Later rule', [[1, 2, 'skipped'], [1, 2, 'skipped'], [2, 1, 'sent']])
+  await ack('Later rule')
+  await advance(600)
+  await policyOf({thirdStep:null})
+  // The owner has only a text rule. An accepted text keeps the full wait, a refused one does not.
+  sender = senders.both
+  await w.restart()
+  await w.time(now)
+  const ownerRules = 'members/'+owner+'/notification-rules'
+  await api(ownerRules, {revision:(await api(ownerRules)).revision, contacts:[{id:'mobile', type:'sms', label:'Account mobile', address:'', countryCode:null}],
+    rules:[{id:'immediate', contact:'mobile', urgency:'high', delayMinutes:0}]})
+  const texted = async name => (await inspect(name)).runs[0].pages.map(p => [p.step, members.indexOf(p.member), p.channel, p.status])
+  await trigger('Text accepted')
+  await tick()
+  await advance(60)
+  await advance(239)
+  assert.deepEqual(await texted('Text accepted'), [[1, 0, 'sms', 'sent']])
+  await advance(1)
+  assert.deepEqual(await texted('Text accepted'), [[1, 0, 'sms', 'sent'], [2, 1, 'email', 'sent']])
+  await ack('Text accepted')
+  textAccepted = false
+  await trigger('Text refused')
+  await tick()
+  assert.deepEqual(await texted('Text refused'), [[1, 0, 'sms', 'failed']])
+  await advance(60)
+  assert.deepEqual(await texted('Text refused'), [[1, 0, 'sms', 'failed'], [2, 1, 'email', 'sent']])
+  await ack('Text refused')
+  console.log('PASS a step in which nobody can be told does not keep the next person waiting')
   sender = senders.text
   await w.restart()
   await w.time(now)
@@ -705,7 +798,7 @@ async function exercise(w) {
   await tick()
   await reader.textRetry('Text', advance, () => texts)
   await reader.detach('Business')
-  assert.equal((await w.outboundRequests()).length, receipts.length + checks + invitations + texts)
+  assert.equal((await w.outboundRequests()).length, receipts.length + checks + invitations + ownerTexts + texts)
 }
 try {
   for (const address of addresses) await listen(address)
