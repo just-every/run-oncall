@@ -8,7 +8,7 @@ import {coverage} from '../family/response-operations/schedules';
 import {servicePolicy} from '../family/response-operations/escalation';
 import {pagingInputs} from '../paging/channels';
 import type {PagingSnapshot} from '../paging-store';
-import {handoffOf, type Delivery as LoggedDelivery} from '../paging/deliveries';
+import {handoffOf, isUnknown, unknownOutcome, type Delivery as LoggedDelivery} from '../paging/deliveries';
 import type {WriteGuard} from '../workspace-write';
 import {openPage} from './page';
 
@@ -27,8 +27,8 @@ type Prepared = {result: PageResult; alert?: Alert; guard?: WriteGuard};
 
 // A row that may have reached somebody. An unknown provider outcome counts:
 // a second page must never be the way to find out.
-const mayHaveSent = `(status IN ('sending','sent','retry') OR status='failed' AND detail IN ('Mail provider outcome unknown','Text relay outcome unknown'))`;
-const handoff = (row: Delivery) => handoffOf(row.status, !!row.detail?.endsWith('outcome unknown'));
+const mayHaveSent = `(status IN ('sending','sent','retry') OR status='failed' AND ${unknownOutcome})`;
+const handoff = (row: Delivery) => handoffOf(row.status, isUnknown(row.detail));
 const reached = (row: Delivery) => ['sending', 'accepted', 'unknown', 'retry'].includes(handoff(row));
 const shortUtc = (at: number) => new Date(at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 const temporary = 'Business email permission unavailable';
@@ -142,7 +142,8 @@ function sentence(outcome: PageOutcome, recipients: PageRecipient[], run: OnCall
   const why = [...new Set(recipients.filter(item => item.status === 'not_sendable').map(item => item.member ? `${label(item)}: ${item.detail}` : `Step ${item.step}: ${item.detail}`))].join('. ');
   if (outcome === 'nobody_on_call') return 'Nobody was paged: no one is on call for this service.';
   if (outcome === 'not_sendable') return `Nobody was paged: no message can reach the people on call. ${why}.`;
-  const sent = recipients.filter(item => item.status === 'accepted'), next = recipients.filter(item => ['queued', 'sending', 'retry'].includes(item.status));
+  const sent = recipients.filter(item => item.status === 'accepted'), next = recipients.filter(item => ['queued', 'sending'].includes(item.status));
+  const again = recipients.filter(item => item.status === 'retry');
   const soon = next.filter(item => Date.parse(item.at) <= now + 60_000), delayed = next.filter(item => !soon.includes(item));
   const later = recipients.filter(item => item.status === 'planned');
   const first = Math.min(...later.map(item => Date.parse(item.at)));
@@ -150,8 +151,9 @@ function sentence(outcome: PageOutcome, recipients: PageRecipient[], run: OnCall
     outcome === 'already_paged' ? `This incident was already paged. ${run.outcome}.` : outcome === 'already_paging' ? 'This incident is already being paged.' : '',
     sent.length ? `The sender accepted the message for ${unique(sent)}. That does not show it arrived.` : '',
     soon.length ? `Paging ${unique(soon)}: the message leaves within about a minute.` : '',
+    again.length ? `The message for ${unique(again)} did not go out, or may not have. Oncall tries it again while nobody has acknowledged.` : '',
     delayed.length ? `${unique(delayed)}: paged at ${shortUtc(Math.min(...delayed.map(item => Date.parse(item.at))))}, as their own rules ask.` : '',
-    later.length ? `If nobody acknowledges, ${unique(later)} ${sent.length || next.length ? 'is' : 'is the first person'} paged at ${shortUtc(first)}.` : '',
+    later.length ? `If nobody acknowledges, ${unique(later)} ${sent.length || next.length || again.length ? 'is' : 'is the first person'} paged at ${shortUtc(first)}.` : '',
     why ? `${why}.` : '',
   ].filter(Boolean).join(' ');
 }

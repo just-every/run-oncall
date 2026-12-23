@@ -32,8 +32,8 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
   const isolated = async (work: () => Promise<void>) => {
     try {await work();} catch (error) {failures.push(error);}
   };
+  let saved = true;
   if (due.length) {
-    let saved = true;
     const before = JSON.stringify(state.alerts), revision = state.revision;
     // An alert still open when its maintenance or quiet time ends pages now, before its due rules are collected.
     lapseWindows(state, new Set(due), at);
@@ -51,7 +51,7 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
         relay ? claimTextPages(db, env, state, text, token, at) : [],
       ]);
       const attempts: {page: DuePage; statement: D1PreparedStatement; send: () => Promise<void>}[] = [
-        ...emails.map((claim, index) => ({page: email[index], statement: claim.statement, send: () => sendClaimedEmailPage(db, env, mail!, claim)})),
+        ...emails.map((claim, index) => ({page: email[index], statement: claim.statement, send: async () => {await sendClaimedEmailPage(db, env, mail!, claim);}})),
         ...texts.map(claim => ({page: claim.page, statement: claim.statement, send: () => sendClaimedTextPage(db, env, relay!, claim)})),
       ];
       const results = await db.batch([...writes, ...attempts.map(attempt => attempt.statement)]);
@@ -82,7 +82,8 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
       AND NOT EXISTS(SELECT 1 FROM oc_alerts a WHERE a.id=oc_on_call_due.alert AND json_extract(a.data,'$.onCall.state')='running')`)
       .bind(JSON.stringify(idle), new Date(at).toISOString()).run();
   }
-  if (mail) await recheckEmailPages(db, env, mail, state, checks, at, isolated);
+  // Another write came first: what this sweep holds is not the stored alert, so waiting mail stays for the next minute.
+  if (mail && saved) await recheckEmailPages(db, env, mail, state, checks, at, isolated);
   await retryTextPages(db, env, relay, state, retries, at, isolated);
   if (failures.length) throw new AggregateError(failures, 'On-call page settlement failed');
 }

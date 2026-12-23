@@ -6,6 +6,8 @@ import {eligibility, type Claim} from './eligibility';
  * make the installation spend at its mail provider and text relay. */
 export const pageBudgets = {email: 500, sms: 100} as const;
 export type PageChannel = keyof typeof pageBudgets;
+/** Waiting pages leave a fifth of the hour to pages that are due for the first time. */
+const ceiling = (channel: PageChannel, claim: Claim) => pageBudgets[channel] * (claim.waiting ? 4 : 5) / 5;
 
 export const hour = (at: number) => Math.floor(at / 3_600_000);
 
@@ -16,14 +18,15 @@ export async function reservePage(db: D1Database, env: Bindings, channel: PageCh
   const result = await db.prepare(`UPDATE oc_page_deliveries AS d SET reserved_hour=?
     WHERE id=? AND attempts=? AND status='sending' AND EXISTS (${guard.sql})
     AND (reserved_hour=? OR NOT EXISTS(SELECT 1 FROM oc_page_budget WHERE channel=? AND hour=? AND used>=?)) RETURNING id`)
-    .bind(bucket, claim.id, claim.attempt, ...guard.values, bucket, channel, bucket, pageBudgets[channel]).first<string>('id');
+    .bind(bucket, claim.id, claim.attempt, ...guard.values, bucket, channel, bucket, ceiling(channel, claim)).first<string>('id');
   return result === claim.id;
 }
 
-export async function releaseUnused(db: D1Database, claim: Claim) {
-  await db.prepare(`UPDATE oc_page_deliveries SET revoked=1,reserved_hour=NULL
+/** An email page may still be owed after an unused start, so only a text is ended with it. */
+export async function releaseUnused(db: D1Database, channel: PageChannel, claim: Claim) {
+  await db.prepare(`UPDATE oc_page_deliveries SET revoked=max(revoked,?),reserved_hour=NULL
     WHERE id=? AND attempts=? AND status='sending' AND (revoked=0 OR reserved_hour IS NOT NULL)`)
-    .bind(claim.id, claim.attempt).run();
+    .bind(Number(channel === 'sms'), claim.id, claim.attempt).run();
 }
 
 export const budgetRefusal = (channel: PageChannel) =>

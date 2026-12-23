@@ -59,7 +59,7 @@ export async function handoff<T>(db: D1Database, env: Bindings, channel: PageCha
         refusal = await ended();
         return null;
       } finally {
-        if (attempted && !invoked) await releaseUnused(owner.settlement(), claim);
+        if (attempted && !invoked) await releaseUnused(owner.settlement(), channel, claim);
       }
     });
     opening.catch(() => {});

@@ -36,11 +36,37 @@ With `MAIL_PROVIDER=rer`, leave the stock `MAIL_RECIPIENTS=owner` setting in pla
 5. When a page arrives, a Responder with no password and no company sign-in follows **Sign in and open** in the mail and presses **Sign in and open the alert**. That signs them in on that device for 12 hours with a Responder's rights. Each link works once, within 12 hours, and only while that address is still opted in. The next page brings a new link. **Open alert** below it is the ordinary link, for a device that is already signed in. Everyone else gets only that link and signs in as before.
 6. Check `oncall.policies.read_rota`. Its `now` says who a new alert of each severity would page, how and when, also for a rota with no saved escalation. `save_rota` checks both levels and refuses unreachable people unless you explicitly name them in `acceptUnreachable`. That exception saves coverage only. A direct group uses its own levels as described below.
 
-Oncall checks the exact address with the Business relay when requesting consent, activating, checking rota reach and before each page. A missing or uncertain answer, Stop, revocation or a changed destination prevents handoff. When the relay gives no answer before a page (no connection, HTTP 429 or a 5xx status), that page is held with `attempts: 0` and status `retry`. Oncall asks again each minute and sends the page once the relay allows it. The wait ends when the alert is acknowledged, closed or recovered, or when a direct group moves to its next level. The page log shows the wait. The relay makes the final decision. Editing the member or their notification set retires mailbox choices for that person. Changing the installation, owner address or sender credential requires fresh choices too. A restored archive cannot grant consent. A page already handed to the relay cannot be recalled.
+Oncall checks the exact address with the Business relay when requesting consent, activating, checking rota reach and before each page. A missing or uncertain answer, Stop, revocation or a changed destination prevents handoff. When the relay gives no answer before a page (no connection, HTTP 429 or a 5xx status), that page is held with `attempts: 0` and status `retry`, and Oncall [tries again](#when-a-page-does-not-go-out). The relay makes the final decision. Editing the member or their notification set retires mailbox choices for that person. Changing the installation, owner address or sender credential requires fresh choices too. A restored archive cannot grant consent. A page already handed to the relay cannot be recalled.
 
 `GET /health` and `GET /api/paging/channels` report `email: "team"` for the configured Business sender. This describes capability only. Keep your existing pager primary.
 
 The scheduled job processes due email rules once. When an alert's email and text rules have the same due time, email goes first. A saved escalation policy controls when the next step begins and whether it pages the primary again or the backup. Rules whose delay falls outside their step are skipped. When there is no saved policy, the assigned person's matching rules run as one step. When a later trigger raises an open alert from low to high urgency, the high-urgency rules start from that trigger, at the first step of the same escalation policy. Low-urgency pages already sent stay in the log and pending ones stop. An acknowledged, resolved or recovered alert gets no new pages. Acknowledgment, resolution or source recovery stops later pages. The email contains the alert title, service, urgency, a link to the alert and the evidence link its source sent, if any. Someone without a sign-in can still open that evidence where the other tool allows it. The alert's delivery log shows the provider outcome, including refusal or failure.
+
+### When a page does not go out
+
+An email page that the mail service did not take waits with status `retry`, and Oncall tries it again while its alert waits for somebody. The escalation goes on meanwhile, so the next person is paged at their own time.
+
+| What the mail service did | What Oncall does |
+| --- | --- |
+| Took the mail | Nothing more. The page is sent. |
+| Answered with an error (a 5xx status), asked Oncall to slow down (429), or the Business relay gave no answer about the address | Tries again the next minute. |
+| Gave no answer after the mail was handed over: a time-out, a lost connection, a missing receipt, or Oncall was interrupted | Tries again after 1 minute, then after 2, then every 5 minutes. The first mail may have arrived, so somebody can get the page twice. That is a smaller harm than nobody hearing. |
+| Refused the address, the sender or the mail key | Does not try again. The page log gives the HTTP status. |
+
+Waiting pages stop at once when the alert is acknowledged, closed or recovered, when its pages are held or its urgency changes, or when the person may no longer be paged. A later page of the same alert to the same address replaces a waiting one. Oncall gives up after 24 hours.
+
+During an outage Oncall asks with one waiting page each minute and sends the others as soon as the mail service answers. Every try counts towards the limit of 500 email pages an hour. Waiting pages can use at most 400 of them, so a new alarm is not held back.
+
+Every try carries the same delivery ID. What that does about a double depends on the mail service:
+
+| `MAIL_PROVIDER` | Same page handed over twice |
+| --- | --- |
+| `resend` | Resend drops the second copy for 24 hours. |
+| `sendgrid` | Two mails. SendGrid records the ID but does not use it to drop a copy. |
+| `cloudflare` | Two mails. |
+| `rer` | Two mails. |
+
+Text messages keep their own rule: one retry, only when the relay asks for it.
 
 ### Page about an incident no check caught
 

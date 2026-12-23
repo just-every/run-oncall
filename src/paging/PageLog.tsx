@@ -1,12 +1,15 @@
 import {useEffect, useState} from 'react';
 import {request} from '../useWorkspace';
 import type {RunPage} from './run-pages';
+import {isUnknown} from './deliveries';
 import {shortTime} from '../reviews/time';
 
 function PageOutcome({page}: {page: RunPage}) {
   if (page.confirmAt) return <>Owner has not confirmed a mobile. <a href={page.confirmAt}>Confirm it in Account</a>.</>;
   if (page.status === 'retry' && !page.attempts) return <>Not sent yet: {page.detail}</>;
-  if (page.status === 'retry') return <>Limited until <time dateTime={new Date(page.nextAttempt).toISOString()}>{shortTime(new Date(page.nextAttempt).toISOString())}</time>. One retry scheduled.</>;
+  const next = new Date(page.nextAttempt).toISOString(), time = <time dateTime={next}>{shortTime(next)}</time>;
+  if (page.status === 'retry' && page.channel === 'email') return <>{isUnknown(page.detail) ? 'The mail service did not confirm this page, so it may not have arrived' : page.detail}. Sent again from {time} until somebody answers this alert</>;
+  if (page.status === 'retry') return <>Limited until {time}. One retry scheduled.</>;
   return ({
     sent: page.detail ?? 'Sent', sending: 'Sending', failed: `Failed: ${page.detail}`,
     skipped: page.detail?.startsWith('owner-only mail:') ? page.detail : `Not sent: ${page.detail}`,
