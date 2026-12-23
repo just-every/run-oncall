@@ -11,19 +11,17 @@ const object = (value: unknown): value is ObjectValue => !!value && typeof value
 const byteLength = (value: string) => new TextEncoder().encode(value).length;
 const credentialField = (name: string) => /secret|token|password|passwd|authorization|cookie|credential|signature|^(?:key|auth)$|(?:api|routing|service|integration|endpoint|access|private|signing|client|session|auth)[_. -]?key/i.test(name);
 
-function timestamp(value: unknown, unixSeconds = false): string | null {
-  if (value === undefined || value === null) return null;
+/** The sender's own time in UTC, or null when it cannot be placed in time, such as one without a zone. */
+function sourceTime(value: unknown, unixSeconds: boolean): string | null {
   if (unixSeconds && (typeof value === 'number' || typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value))) {
-    const milliseconds = Number(value) * 1000;
-    if (!Number.isFinite(milliseconds) || !Number.isFinite(new Date(milliseconds).getTime())) fail('Source timestamp must contain valid Unix seconds');
-    return new Date(milliseconds).toISOString();
+    const moment = new Date(Number(value) * 1000);
+    return Number.isFinite(moment.getTime()) ? moment.toISOString() : null;
   }
-  if (typeof value !== 'string') fail('Source timestamp must be an ISO-8601 timestamp with a timezone');
+  if (typeof value !== 'string') return null;
   const normalized = value.replace(/([+-]\d{2})(\d{2})$/, '$1:$2');
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(normalized) || !Number.isFinite(Date.parse(normalized)))
-    fail('Source timestamp must be an ISO-8601 timestamp with a timezone');
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(normalized) || !Number.isFinite(Date.parse(normalized))) return null;
   const date = normalized.slice(0, 10), midnight = Date.parse(date + 'T00:00:00Z');
-  if (!Number.isFinite(midnight) || new Date(midnight).toISOString().slice(0, 10) !== date) fail('Source timestamp contains an invalid calendar date');
+  if (!Number.isFinite(midnight) || new Date(midnight).toISOString().slice(0, 10) !== date) return null;
   return new Date(normalized).toISOString();
 }
 
@@ -170,7 +168,10 @@ export function providerInput(provider: CompatibleProvider, payload: unknown, op
   if (provider === 'splunk' && title === undefined) title = key;
   const safeTitle = field(title, titleName, 300, action === 'trigger' || provider === 'opsgenie' && action === 'note');
   const safeSender = field(sender, senderName, 100, senderRequired);
-  const details: ObjectValue = {};
+  // An odd time never costs the page or its all-clear: the signal counts from its arrival and the reported time is kept beside it.
+  const timed = observedAt !== undefined && observedAt !== null, time = timed ? sourceTime(observedAt, provider === 'splunk') : null;
+  const details: ObjectValue = timed && time === null ? {reported_time: bounded(typeof observedAt === 'string' ? observedAt : JSON.stringify(observedAt), 200),
+    reported_time_note: 'Not a time with a zone, so the arrival time is used'} : {};
   const entries = Object.entries(context);
   for (let n = 0; n < entries.length; n++) {
     const [name, value] = entries[n]; details[name] = value;
@@ -181,5 +182,5 @@ export function providerInput(provider: CompatibleProvider, payload: unknown, op
       break;
     }
   }
-  return {action, key, title: safeTitle, severity, priority, observedAt: timestamp(observedAt, provider === 'splunk'), sender: safeSender, links, details, truncated};
+  return {action, key, title: safeTitle, severity, priority, observedAt: time, sender: safeSender, links, details, truncated};
 }

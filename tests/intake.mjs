@@ -130,6 +130,11 @@ try {
   assert.deepEqual(receipts.map(r=>r.outcome),['opened','deduplicated','acknowledged','recovered','no-effect','opened']);assert.notEqual(receipts[0].generation,receipts.at(-1).generation,'identical trigger can reopen after recovery');
   assert.equal(state.incidents.find(i=>i.id===incident.id).state,'declared');
   ok(await pd('resolve','before-trigger'),202);ok(await pd('trigger','before-trigger'),202);assert.equal(ok(await request('/api/state')).intakeReceipts.at(-1).outcome,'opened');
+  // A time without a zone costs neither the signal's own urgency nor its all-clear.
+  ok(await pd('trigger','zoneless',{payload:{summary:'Slow checkout',source:'monitor',severity:'warning',timestamp:'2026-10-17 09:00:00'}}),202);
+  const zoneless=()=>request('/api/state').then(r=>ok(r).alerts.filter(a=>a.source==='intake:pd').at(-1));
+  let slow=await zoneless();assert.deepEqual([slow.key,slow.state,slow.urgency],['zoneless','active','low']);
+  ok(await pd('resolve','zoneless'),202);slow=await zoneless();assert.deepEqual([slow.key,slow.state],['zoneless','recovered']);
   const a=ok(await pd('trigger',undefined,{dedup_key:undefined}),202),b=ok(await pd('trigger',undefined,{dedup_key:undefined}),202);assert.notEqual(a.dedup_key,b.dedup_key);
   const v1={service_key:keys.pd,event_type:'trigger',incident_key:'legacy-monitor',description:'Legacy monitor failure',details:{region:'us-east'}};
   ok(await external('/generic/2010-04-15/create_event.json',v1));ok(await external('/generic/2010-04-15/create_event.json',{...v1,event_type:'resolve'}));
