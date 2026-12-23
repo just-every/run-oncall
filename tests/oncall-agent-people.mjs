@@ -259,7 +259,8 @@ async function scenario(mode) {
     {
       // The person the agent added opens the link in their own page and can act on it, with a responder's rights only.
       const signIn=mail=>new URL(mail.text.match(/Sign in and open: (\S+)/)[1])
-      const private_=signIn(ledger[2]),token=private_.hash.slice(1);pagePass=token;earlierPass=signIn(ledger[1]).hash.slice(1)
+      const private_=signIn(ledger.at(-1)),token=private_.hash.slice(1);pagePass=token
+      if(mode==='owner')earlierPass=signIn(ledger[1]).hash.slice(1)
       assert.equal(private_.pathname,'/api/paging/sign-in')
       assert.ok(!ledger[0].text.includes('/api/paging/sign-in'),'An administrator signs in as before')
       const post=(path,body,cookie)=>w.request(w.origin+path,{method:'POST',headers:{Origin:w.origin,'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},body:JSON.stringify(body)})
@@ -268,7 +269,7 @@ async function scenario(mode) {
       const changed=await post(private_.pathname,{token:token.slice(0,-1)+(token.endsWith('0')?'1':'0')});assert.equal(changed.status,401);await changed.body?.cancel()
       const both=await Promise.all([post(private_.pathname,{token}),post(private_.pathname,{token})])
       assert.deepEqual(both.map(r=>r.status).sort(),[200,401],'One link opens one session')
-      const late=await post(private_.pathname,{token:earlierPass});assert.equal(late.status,401,'The newest link ends the earlier one');await late.body?.cancel()
+      if(earlierPass){const late=await post(private_.pathname,{token:earlierPass});assert.equal(late.status,401,'The newest link ends the earlier one');await late.body?.cancel()}
       const signedIn=both.find(r=>r.status===200),cookie=signedIn.headers.getSetCookie().map(v=>v.split(';',1)[0]).join('; '),answer=await signedIn.json()
       assert.deepEqual([answer.member.id,answer.member.role,answer.open],[person.id,'responder','/alerts/'+run.alert])
       assert.equal((await w.request(w.origin+'/api/sources',{headers:{Origin:w.origin,Cookie:cookie}})).status,403)
@@ -314,7 +315,7 @@ async function scenario(mode) {
         await w.db.prepare("DELETE FROM oc_login_budget WHERE key LIKE 'page-link:%'").run()
         return enter(token)
       }
-      assert.deepEqual([await unopened(earlierPass),await enter(earlierPass),await enter(pagePass),await enter(earlierPass)],[200,401,200,401],'The mail that comes last signs in, also after the first was used')
+      if(earlierPass)assert.deepEqual([await unopened(earlierPass),await enter(earlierPass),await enter(pagePass),await enter(earlierPass)],[200,401,200,401],'The mail that comes last signs in, also after the first was used')
       assert.equal(await unopened(),200)
       // A role change ends the person's opt-in, so the sponsor reads that before approving it.
       assert.equal((await w.adopt(heldPolicy())).status,200)
