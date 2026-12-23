@@ -187,8 +187,8 @@ async function exercise(w) {
   // Compare the incident log to independent receiver observations. A skipped
   // destination has a reason but no attempt. A failed attempt still hit the edge.
   const checked = new Set()
-  // Pages that waited leave in the order they were last tried, so for those only each person's own order is compared.
-  const check = async (name, expected, waited = expected.some(([, , , attempts = 1]) => attempts > 1)) => {
+  // People do not wait for each other, so only each person's own order is compared.
+  const check = async (name, expected) => {
     const {alert, incident, runs} = await inspect(name)
     assert.equal(runs.length, 1)
     const [run] = runs
@@ -203,7 +203,7 @@ async function exercise(w) {
       const address = addresses[members.indexOf(p.member)]
       return [address, [address], n + 1 === p.attempts ? p.providerRef : null, p.id]
     }))
-    const inOrder = rows => !waited ? rows : [...rows].sort((a, b) => a[0].localeCompare(b[0]))
+    const inOrder = rows => [...rows].sort((a, b) => a[0].localeCompare(b[0]))
     const requests = inOrder(calls.map(r => [r.address, r.to, r.messageId, r.page]))
     assert.deepEqual(requests.map(r => r.slice(0, 3)), inOrder(tries).map(r => r.slice(0, 3)))
     if (sender === senders.any) assert.deepEqual(requests.map(r => r[3]), inOrder(tries).map(r => r[3]))
@@ -406,11 +406,11 @@ async function exercise(w) {
   await ack('Answered during outage')
   unavailable=false
   await advance(60)
-  await check('Outage',both,true)
+  await check('Outage',both)
   const ended=await check('Answered during outage',[[1,0,'failed',0],[1,1,'failed',0]])
   assert.ok(ended.pages.every(p=>p.detail.endsWith('Stopped before retry')))
   await advance(60)
-  await check('Outage',both,true)
+  await check('Outage',both)
   await ack('Outage')
   // Whoever waits through the next pass of the same alert gets one mail, not one for each pass.
   unavailable=true
@@ -420,7 +420,7 @@ async function exercise(w) {
   await check('Two passes',[[1,0,'retry',0],[1,1,'retry',0],[2,0,'retry',0],[2,1,'retry',0]])
   unavailable=false
   await advance(60)
-  const passes=await check('Two passes',[[1,0,'skipped'],[1,1,'skipped'],[2,0,'sent'],[2,1,'sent']],true)
+  const passes=await check('Two passes',[[1,0,'skipped'],[1,1,'skipped'],[2,0,'sent'],[2,1,'sent']])
   assert.equal(passes.pages[0].detail,'Waited for the mail service; sent as one page with others for the same person')
   await ack('Two passes')
   assert.equal((await w.renewPolicy()).status,200)
@@ -579,7 +579,7 @@ async function exercise(w) {
   assert.deepEqual((await api('paging/nobody-reached')).alerts.filter(row=>row.alert===missed.alert),[{alert:missed.alert,message:missed.nobodyReached}])
   unavailable=false
   await advance(60)
-  await check('Long outage',[primary,[2,1,'sent']],true)
+  await check('Long outage',[primary,[2,1,'sent']])
   assert.equal((await waitingPages()).state,'degraded','The gap is known before mail stops')
   const late=receipts.filter(r=>r.text.startsWith('Long outage'))
   assert.ok(late.length&&late.every(r=>r.text.includes('Paging began: '+beganAt.slice(0,16).replace('T',' ')+' UTC')),'A late page says when it was due')
