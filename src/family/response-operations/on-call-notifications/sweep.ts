@@ -8,6 +8,7 @@ import {closeInterruptedPages, refusedPages, resumePages, waitingPages} from './
 import {dispatchPages, type Attempt, type Isolated} from './dispatch';
 import {claimTextPages, sendClaimedTextPage} from './text';
 import {tellOwnerMailIsSilent} from './mail-silent';
+import {tellOwnerNobodyWasTold} from './nobody-told';
 import {answersToCheck, checkAnswers} from './answered';
 import {advanceOnCall, endStepWait, startOnCall, telling, type DuePage} from './model';
 import {handOver} from './handover';
@@ -91,7 +92,10 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
   }
   if (saved) attempts.push(...await resumePages(db, env, senders, state, waiting, at));
   await dispatchPages(db, env, state, attempts, at, isolated);
-  if (due.length && saved) await wakeAgain(db, due, [...holdDue(state, at).filter(hold => due.includes(hold.alert)), ...wakes], at);
-  if (mail && relay) await isolated(() => tellOwnerMailIsSilent(db, env, relay, state, at));
+  if (relay) {
+    if (mail) await isolated(() => tellOwnerMailIsSilent(db, env, relay, state, at));
+    if (saved) await isolated(async () => {wakes.push(...await tellOwnerNobodyWasTold(db, env, relay, state, at));});
+  }
+  if ((due.length || wakes.length) && saved) await wakeAgain(db, due, [...holdDue(state, at).filter(hold => due.includes(hold.alert)), ...wakes], at);
   if (failures.length) throw new AggregateError(failures, 'On-call page settlement failed');
 }
