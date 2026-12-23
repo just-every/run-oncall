@@ -68,6 +68,17 @@ At Cloudflare, enable **Email Routing** on the configured domain, then create an
 
 **The sender is not authority.** Cloudflare's first `Authentication-Results` must report an aligned DMARC pass for the header From domain; failed, missing or spoofed authentication is quarantined. Only that authenticated From value is available to sender conditions. A sender condition can select a rule but cannot grant account access. The integration address supplies the service scope. Unknown/revoked addresses, inactive owners, unmapped service/environment and malformed or over-limit messages are refused with fixed, secret-free diagnostics. Known addresses keep their activity; unknown addresses appear in the administrator's unassigned activity. No received links or attachments are fetched.
 
+### Which mail pages somebody
+
+A new address opens **warning** alerts. On a service with no urgency rule of its own that is low urgency, which reaches only a person who has a notification rule for low urgency: nobody is woken. The page where you create the address, the address's own page and the agent tool `oncall.integrations.read` each say what mail to that address does now. Oncall never raises this by itself, because it would start waking people for every newsletter and “OK” mail sent to an address that already runs.
+
+To page for it, open the address, choose **Custom rules** under **Rules** and add two rules, then publish:
+
+1. A **Trigger** rule for the failure mail, such as subject matches `ALARM: (\S+)`, with the same pattern as key and **urgency** high.
+2. A **Resolve** rule for the all-clear, such as subject matches `OK: (\S+)`, with that pattern as key, so it closes the alert that the failure opened. Without a Resolve rule an “OK” mail counts as another alarm.
+
+Choosing **Always high** under **Urgency** on the service's page also pages for its mail, including an “OK” mail that no Resolve rule matches.
+
 ### Modes and rules
 
 Each address publishes immutable numbered versions of one mode:

@@ -9,6 +9,7 @@ import {OneTimeSecret} from '../integrations/OneTimeSecret';
 import {privateKey,type IntegrationProps} from '../integrations/catalog';
 import {EmailRuleEditor} from './EmailRuleEditor';
 import {EmailActivity,EmailDraftComparison,emailModeLabels} from './EmailActivity';
+import {emailPaging} from './paging';
 import type {EmailMode,EmailPreview,EmailRule} from './types';
 import './email.css';
 type Rules={mode:EmailMode;fallback:'subject'|'quarantine';rules:EmailRule[]};
@@ -26,6 +27,7 @@ function EmailAddressPage({state,admin,busy,run,address}:IntegrationProps&{addre
  const save=useAutosave({storageKey:'email:'+address.id,snapshot:fields(address),read:async()=>{const value=await request('/api/email');return fields(value.addresses.find((a:any)=>a.id===address.id));},write:async change=>fields(await autosaveRequest('/api/email/addresses/'+encodeURIComponent(address.id)+'/field',{revision:change.revision,field:change.field,from:change.from,to:change.to}))});
  const feedback=(field:'name'|'service')=><SaveFeedback state={save.states[field]} retry={()=>save.retry(field)} useMine={()=>save.useMine(field)} format={value=>field==='service'?state.services.find(s=>s.id===value)?.name??'Service unavailable':String(value)}/>;
  const samples=(state.emailSamples??[]).filter(s=>s.address===address.id);
+ const paged=state.services.find(s=>s.id===address.service);
  async function testDraft() {
   setPreview(undefined);
   const value: EmailPreview | null = await run(
@@ -38,6 +40,7 @@ function EmailAddressPage({state,admin,busy,run,address}:IntegrationProps&{addre
  return <div className="email-workspace">{!admin&&<p>An administrator changes this address and its rules.</p>}
   <label className="field"><span>Name <SavedState state={save.states.name}/></span><input aria-label="Name" disabled={!admin} value={save.values.name} onChange={e=>save.change('name',e.target.value,'text')} onBlur={()=>save.blur('name')}/></label>{feedback('name')}
   {state.services.length>1?<><label className="field"><span>Service <SavedState state={save.states.service}/></span><select aria-label="Service" disabled={!admin} value={service??save.values.service} onChange={e=>setService(e.target.value===save.values.service?undefined:e.target.value)}>{state.services.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>{service&&<InlineConfirm action="Change service" busy={busy} onCancel={()=>setService(undefined)} onConfirm={()=>{save.change('service',service,'choice');setService(undefined);}}>Send new mail for this address to {state.services.find(s=>s.id===service)?.name}? Existing alerts stay with their service.</InlineConfirm>}{feedback('service')}</>:<p>{state.services[0]?.name}</p>}
+  {paged&&<p>{emailPaging(version,paged).explanation}</p>}
   <details><summary>Rules · version {version.version}</summary>
    {draft.stale&&<p role="alert">A newer version is published. Your draft is still here. <button onClick={draft.useMine}>Use mine</button></p>}
    <fieldset disabled={!admin}><label className="field">Email mode<select aria-label="Email mode" value={draft.value.mode} onChange={e=>draft.edit({...draft.value,mode:e.target.value as EmailMode,rules:draft.value.rules.filter(r=>e.target.value==='custom'||r.action==='resolve')})}>{Object.entries(emailModeLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>

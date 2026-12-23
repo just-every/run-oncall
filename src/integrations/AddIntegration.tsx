@@ -6,7 +6,10 @@ import { request } from '../useWorkspace';
 import { RequestExample } from './RequestExample';
 import { OneTimeSecret } from './OneTimeSecret';
 import { addPath, integrationKinds, nativeName, newIdentity, privateKey, sourcePath, type IntegrationKind, type IntegrationProps } from './catalog';
+import { emailPaging } from '../email/paging';
 import './integrations.css';
+
+const newAddressRules = { mode: 'subject' as const, fallback: 'subject' as const, rules: [] };
 
 export function AddIntegration(props: IntegrationProps & { kind?: string }) {
   const kind = props.kind && props.kind in integrationKinds ? props.kind as IntegrationKind : undefined;
@@ -21,6 +24,7 @@ export function IntegrationCreate({ state, admin, busy, run, kind }: Integration
   const [provider, setProvider] = useState('native'), [repository, setRepository] = useState('');
   const [domain, setDomain] = useState<string | null | undefined>(), [readError, setReadError] = useState(false);
   const [created, setCreated] = useState<{ value: string; path: string; source: string }>();
+  const chosen = state.services.find(s => s.id === service);
   const readEmail = () => { setReadError(false); request('/api/email').then(value => setDomain(value.domain)).catch(() => setReadError(true)); };
   useEffect(() => { if (admin && kind === 'email') readEmail(); }, [admin, kind]);
   if (!admin) return <section className="panel padded integrations"><h2>{integrationKinds[kind]}</h2><p>An administrator can add integrations.</p></section>;
@@ -33,7 +37,7 @@ export function IntegrationCreate({ state, admin, busy, run, kind }: Integration
       let path: string, data: Record<string, unknown>, namespace: string;
       if (kind === 'email') {
         key = 'oncall-' + privateKey(20); path = '/api/email/addresses'; namespace = 'email:';
-        data = { id, name, service, owner: state.members.find(m => m.active && m.role === 'admin')?.id, localPart: key, mode: 'subject', fallback: 'subject', rules: [] };
+        data = { id, name, service, owner: state.members.find(m => m.active && m.role === 'admin')?.id, localPart: key, ...newAddressRules };
       } else if (kind === 'events') {
         path = '/api/sources'; namespace = 'native:'; data = { name, key, mode, scopes: [service] };
       } else if (kind === 'changes') {
@@ -52,6 +56,7 @@ export function IntegrationCreate({ state, admin, busy, run, kind }: Integration
     }}>
       <label className="field">Name<input aria-label="Name" autoFocus required maxLength={kind === 'events' ? 80 : kind === 'email' ? 100 : 200} value={name} onChange={e => setName(e.target.value)} /></label>
       {state.services.length > 1 ? <label className="field">Service<select aria-label="Service" value={service} onChange={e => setService(e.target.value)}>{state.services.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label> : <p>{state.services[0].name}</p>}
+      {kind === 'email' && chosen && <p>{emailPaging(newAddressRules, chosen).explanation} You set the rules on the address’s page once it is created.</p>}
       {kind === 'sentry' && <><WebhookSetup creating provider="sentry" id={sentryId} /><ClientSecret value={clientSecret} change={setSecret} /></>}
       {kind === 'changes' && <><label className="field">Provider<select aria-label="Provider" value={provider} onChange={e => setProvider(e.target.value)}><option value="native">Events API</option><option value="pagerduty">PagerDuty</option><option value="github">GitHub</option><option value="gitlab">GitLab</option><option value="argocd">Argo CD</option><option value="terraform">Terraform Cloud</option></select></label>{['github', 'gitlab'].includes(provider) && <label className="field">Repository or project<input required maxLength={200} value={repository} onChange={e => setRepository(e.target.value)} /></label>}</>}
       {(kind === 'events' || kind === 'changes' && provider === 'native') && <label className="field">Authentication<select aria-label="Authentication" value={mode} onChange={e => setMode(e.target.value)}><option value="bearer">Bearer token</option><option value="signed">HMAC signature</option></select></label>}

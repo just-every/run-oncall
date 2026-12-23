@@ -2926,6 +2926,8 @@ async function savedMailDraftBrowser(page,context,worker,{api,directory,service,
  const draft={revision:address.revision,mode:published.mode,fallback:'quarantine',rules:published.rules,samples:samples.map(s=>s.id)};
  assert.equal((await worker.request(previewPath,draft)).status,401,'anonymous callers cannot compare saved mail');
  await page.goto('/settings/integrations/'+encodeURIComponent('email:'+id));
+ // One rule pages; mail no rule matches does not, and the address says so.
+ await expect(page.getByText(/^Some mail to this address opens a high-urgency alert.*The rest opens a low-urgency alert/)).toBeVisible();
  await page.getByText('Rules · version '+published.version,{exact:true}).click();
  const comparison=page.getByText('Test draft against saved mail',{exact:true});
  await comparison.click();
