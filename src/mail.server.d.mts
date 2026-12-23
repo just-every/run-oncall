@@ -7,3 +7,4 @@ export function ownerAddress(env: Bindings): string | undefined
 export function pagingMailMode(env: Bindings): 'any' | 'owner' | 'team' | null
 export function pagingMail(env: Bindings, fetchPage?: typeof fetch): {mode: 'any' | 'owner' | 'team'; sender: MailSender} | null
 export function relayAllows(env: Bindings, to: string): Promise<boolean>
+export function relayAnswer(env: Bindings, to: string): Promise<boolean | null>

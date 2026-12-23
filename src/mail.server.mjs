@@ -1,4 +1,4 @@
-import { checkBusinessEmail } from './modules/mail/src/adapters/rer/owner.mjs'
+import { businessEmailAnswer, checkBusinessEmail } from './modules/mail/src/adapters/rer/owner.mjs'
 import { demoEffect } from './modules/demo/index.mjs'
 import { demoEffectsEnabled } from './modules/demo/effects.mjs'
 import { createMailSender, createOwnerRelaySender } from './modules/mail/index.mjs'
@@ -55,6 +55,11 @@ export function pagingMailMode(env) {
 
 export async function relayAllows(env, to) {
  return pagingMailMode(env) === 'team' && checkBusinessEmail(productionMailOptions(env), to)
+}
+
+/** The relay's answer for one mailbox, or null when it gave none. */
+export async function relayAnswer(env, to) {
+ return pagingMailMode(env) === 'team' && businessEmailAnswer(productionMailOptions(env), to)
 }
 
 export function pagingMail(env, fetchPage) {
