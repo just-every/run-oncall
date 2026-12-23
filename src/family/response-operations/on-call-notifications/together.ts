@@ -32,6 +32,10 @@ export function choose(outage: Outage, {alert, run, record}: DuePage, sent: Sent
   return named ? {send: 'nothing', with: named.alert} : {send: 'tell', with: page?.alert ?? null};
 }
 
+/** One person on one channel: what one message can spare another. */
+export const recipient = ({record}: DuePage) => JSON.stringify([record.member, pageChannel(record.contact)]);
+export const waitedDetail = 'Waited for the mail service; sent as one page with others for the same person';
+
 /** The due pages in the order they are sent: one queue for each outage, its worst alert first. */
 export function queues<T extends {page: DuePage}>(state: State, attempts: T[], now: number): {outage: Outage | null; attempts: T[]}[] {
   const all = outages(state), found = new Map<unknown, {outage: Outage | null; attempts: T[]}>();
@@ -55,8 +59,9 @@ const channels = {email: 'email', sms: 'text'} as const;
 /** What the providers have taken for an outage so far. */
 export async function sentFor(db: D1Database, outage: Outage): Promise<Sent[]> {
   const alerts = new Map<string, Alert>(outage.map(({alert}) => [alert.id, alert]));
-  const {results} = await db.prepare(`SELECT id,alert,member,step,detail,created_at AS at FROM oc_page_deliveries
-    WHERE status='sent' AND alert IN (SELECT value FROM json_each(?)) ORDER BY created_at,rowid`).bind(JSON.stringify([...alerts.keys()]))
+  // A mail keeps the time of the sweep that wrote it, which is later than its page when the mail service was silent.
+  const {results} = await db.prepare(`SELECT id,alert,member,step,detail,CASE WHEN id GLOB 'email:*' THEN next_attempt ELSE created_at END AS at FROM oc_page_deliveries
+    WHERE status='sent' AND alert IN (SELECT value FROM json_each(?)) ORDER BY at,rowid`).bind(JSON.stringify([...alerts.keys()]))
     .all<{id: string; alert: string; member: string | null; step: number; detail: string | null; at: number}>();
   return results.flatMap(({id, detail, ...row}): Sent[] => {
     const split = id.indexOf(':'), record = alerts.get(row.alert)!.onCall?.records.find(record => record.id === id.slice(split + 1));

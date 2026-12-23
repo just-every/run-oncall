@@ -23,7 +23,8 @@ export async function businessEmailAnswer(config, to) {
     if (response.status !== 200 || !/^application\/json(?:;|$)/i.test(response.headers.get('content-type') ?? '')) return false;
     // JSON.parse keeps the last duplicate field. The one-boolean reply
     // cannot contain a comma, even when the field name uses JSON escapes.
-    const raw = await response.text();
+    const raw = await response.text().catch(() => null);
+    if (raw === null) return null;
     if (raw.includes(',')) return false;
     const body = JSON.parse(raw);
     return body?.reachable === true && Object.keys(body).length === 1;

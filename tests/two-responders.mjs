@@ -131,9 +131,9 @@ async function setup(w) {
 
 async function exercise(w) {
   const {api, owner, members, service, change, row} = await setup(w)
-  const trigger = async (name, status = 201) => ok(await w.request('/api/ingress/monitor', {
-    source:'monitor', eventId:name, service, environment:'PagerDuty', key:name, generation:name,
-    intent:'trigger', title:name, severity:'critical', observedAt:new Date(start).toISOString(), evidence:'',
+  const trigger = async (name, status = 201, intent = 'trigger') => ok(await w.request('/api/ingress/monitor', {
+    source:'monitor', eventId:intent==='trigger'?name:name+':'+intent, service, environment:'PagerDuty', key:name, generation:name,
+    intent, title:name, severity:'critical', observedAt:new Date(start).toISOString(), evidence:'',
   }, '', {authorization:'Bearer ' + intake}), status)
   const tick = async () => {
     const response = await fetch(w.origin + '/cdn-cgi/local/scheduled')
@@ -154,7 +154,7 @@ async function exercise(w) {
   const save = i => api('members/' + members[i] + '/notification-rules', {revision:0,
     contacts:[{id:'work', type:'email', label:'Work', address:addresses[i], countryCode:null}],
     rules:[{id:'now', contact:'work', urgency:'high', delayMinutes:0}]})
-  const ack = async name => {
+  const ack = async (name, status = 'answered') => {
     const {incident} = await inspect(name)
     assert.equal(incident.state, 'declared')
     assert.equal(incident.commander, null)
@@ -163,7 +163,7 @@ async function exercise(w) {
     const after = await inspect(name)
     assert.equal(after.incident.state, 'acknowledged')
     assert.equal(after.incident.commander, owner)
-    assert.equal(after.runs[0].status, 'answered')
+    assert.equal(after.runs[0].status, status)
   }
   let now = start
   const advance = async seconds => {
@@ -471,6 +471,43 @@ async function exercise(w) {
   const late=receipts.filter(r=>r.text.startsWith('Long outage'))
   assert.ok(late.length&&late.every(r=>r.text.includes('Paging began: '+beganAt.slice(0,16).replace('T',' ')+' UTC')),'A late page says when it was due')
   console.log('PASS a relay outage longer than the whole rota escalation loses no page')
+
+  // Ten alerts of one outage while the relay is silent for twenty minutes: one page a person, and one answer for all.
+  await ack('Long outage','closed') // Its escalation ended before the late pages went out.
+  await advance(3600)
+  await api('command',{type:'service',id:service,field:'pageTogether',from:null,to:30})
+  const down=Array.from({length:10},(_,index)=>'Down '+index), began=receipts.length
+  unavailable=true
+  for(const name of down)await trigger(name)
+  await tick()
+  for(let minute=1;minute<20;minute++){
+    if(minute===8)await trigger('Down 3',201,'recover')
+    await advance(60)
+  }
+  assert.equal(receipts.length,began)
+  unavailable=false
+  await advance(60)
+  const mails=receipts.slice(began)
+  assert.deepEqual(mails.map(r=>r.address).sort(),addresses,'each person gets one page for all of it')
+  for(const {text} of mails){
+    assert.match(text,/Paging began: /)
+    assert.deepEqual(down.filter(name=>text.includes('- '+name+' (')),down.filter(name=>name!=='Down 3'),'the page names what is still down')
+  }
+  // Something else that joins now is told by mail, and what was sent late counts from when it was sent.
+  await trigger('Down 10')
+  await advance(60)
+  const joined=receipts.slice(began+2)
+  assert.deepEqual(joined.map(r=>r.address),[addresses[0]])
+  assert.ok(joined[0].text.includes('This joined the outage you were already paged for'))
+  const paged=(await api('state')).alerts.find(alert=>mails[1].text.includes('/alerts/'+alert.id))
+  await ack(paged.key)
+  assert.ok((await inspect(paged.key)).runs.every(run=>run.state!=='running'))
+  const quiet=receipts.length
+  await advance(300)
+  await advance(300)
+  assert.equal(receipts.length,quiet,'one answer ends every page of the outage')
+  await api('command',{type:'service',id:service,field:'pageTogether',from:(await api('state')).services.find(row=>row.id===service).pageTogether.minutes,to:null})
+  console.log('PASS ten alerts held through twenty minutes without mail send each person one page, and one answer ends them all')
 
   // People's own records may fill up. An alarm still arrives, still reaches the backup and can still be answered.
   await worker.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<1999) INSERT INTO oc_audit(id,ordinal,data)
