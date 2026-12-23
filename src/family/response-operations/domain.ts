@@ -762,10 +762,12 @@ function applyCommand(
   const incident = state.incidents.find((i) => i.id === input.incident);
   if (!incident) fail("Unknown incident", 404);
   if (incident.mergedInto && !["complete","accept-action"].includes(input.type)) fail("This incident is a retained alias; open the merged incident",409);
-  // A note or the incident's own timers are no conflict for the person who answers it. Giving it to somebody is, and so is
-  // another incident that somebody merged into it.
+  // A note or the incident's own timers are no conflict for the person who answers it. Somebody else who was given it is, and
+  // so is another incident that somebody merged into it.
+  const taken = () => [incident.assignee, incident.commander].some(member => member && member !== actor.id) &&
+    incident.timeline.some(entry => ["reassign", "assign-role"].includes(entry.kind));
   const unread = incident.revision - input.revision, waiting = !actor.machine && input.type === "transition" && input.state === "acknowledged" &&
-    incident.state === "declared" && unread > 0 && !incident.timeline.some(entry => ["reassign", "assign-role", "merge-incidents"].includes(entry.kind));
+    incident.state === "declared" && unread > 0 && !taken() && !incident.timeline.some(entry => entry.kind === "merge");
   if (input.revision !== incident.revision && !waiting)
     fail("Incident changed. Reload before applying your edit.", 409);
   const controlled = incidentControl(state, actor, incident, input, at, origin);
