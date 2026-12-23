@@ -1,3 +1,76 @@
+# 0.5.89 · 2026-12-23
+
+Two real outages that paged nobody now page: one that outlives the maintenance it began in, and one that comes back after a person closed its alert. And whoever is woken can acknowledge on the page the email opens.
+
+**Pages that were missing**
+
+- **An alert that outlives its maintenance pages when the maintenance ends.** Before, an alert that began inside a maintenance window was never paged, however long it went on. Now, if no all-clear has come, Oncall pages once within a minute of the end, and the email says why. Moving the end of the window moves the page. An alert that recovered, was acknowledged or was closed meanwhile starts nothing.
+- **A problem that comes back after a person closed it pages again.** Before, the next failure with the same key joined the closed alert and paged nobody. Now it opens a new alert and pages once, and later repeats join that one.
+- **An imported maintenance window no longer takes over the service.** A window brought in from PagerDuty sent every alert of its service to the window's author, also before and after the window. Outside the window your rota and escalation now decide.
+- **An alert whose time has no zone keeps its severity and key.** Before, a warning sent with a time such as `2026-10-17 09:00:00` became an urgent page, and its all-clear never closed it.
+
+**Answering a page**
+
+- **Acknowledge on the alert.** The link in the email opens the alert, and one press there stops the escalation. The alert shows who took it and when. If you had to sign in first, you arrive at that alert afterwards.
+- **You are told when somebody cannot be paged.** A phone rule, or any rule without a connected sender, now reads **Not sent** with the reason, instead of "Notification recorded". **On call** and **Settings → Team** name everyone on a rota who cannot be paged today.
+- **You are told when the backup would not be paged.** The rota page showed waits that were not saved. It now says so, and one button puts them in force.
+- **A mail address says whether its mail pages anybody.** Mail to a new address opens a warning, which on most services wakes nobody. The address now says that, and which rule makes it page.
+
+**Moving from PagerDuty**
+
+- **One policy no longer stops the whole account.** A policy that pages a rota and a named person stays out by name, with who is paged until you replace it and how to replace it. Everything else comes in.
+- **The replay of your old pager's history is fairer.** It judges each answer by who had been asked by then, says when the old record has a gap, and follows the two paging changes above. Run saved replays again.
+
+**For your agents**
+
+- An alert now tells an agent who acknowledged it and when, and who could not be reached.
+- The approval of a rota change lists who has which days, in the rota's own time, beside what it was before.
+- `oncall.imports.pagerduty` describes every field, and a refused call says which field is wrong.
+
+Limits:
+
+- **A monitor that keeps repeating a failure you closed too early pages once more.** To keep a noisy alert quiet, hold its pages instead of closing it.
+- After a window an administrator made, the page goes to that rule's own responder first, as its alerts already did after the window, and then to the next person. After an imported window it goes to whoever is on call.
+- An alert closed by hand before this upgrade, whose monitor has kept repeating since, stays quiet until the monitor sends an all-clear or has been silent for six hours.
+- A window that ended before this upgrade wakes nobody for the alerts it held. Look at them once after the upgrade.
+- Oncall cannot make phone calls. A copy on your own computer pages nobody.
+
+### Upgrade from 0.5.88
+
+Upgrade from v0.5.88 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session. Stop if the view is unavailable or incomplete. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the serving installation database directly. Require two zero counts in one fresh read immediately before the change. Stop on missing or conflicting evidence.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work.
+
+Answer the agent requests for a rota change that are waiting for approval. One approved after the upgrade answers `approval_evidence_changed` and changes nothing, because the approval now shows more; ask for it again with a new idempotency key.
+
+No new migration. Keep 0189 to 0194, the same stores and bindings, a protected archive, the project pin at rer 0.2.279 and the installed launcher at 0.2.279 or later. For hosted D1, record a Time Travel bookmark and serving Worker version immediately before upgrade. Keep PagerDuty primary until your own rehearsal has paged each person.
+
+After the upgrade:
+
+1. Refresh tool discovery.
+2. Read `GET /api/paging/unreachable`, or the notice on **On call**, and give each person named there an email rule or connect a sender.
+3. Under **Alerts**, look at open alerts that maintenance held. Nobody is woken for a window that ended before the upgrade. For a window that is still open, the page at its end is planned the next time anything in the workspace changes, such as the next alert.
+4. Rehearse both: send a critical event inside a short maintenance window without an all-clear and see it page when the window ends; close an alert by hand, send its trigger again and see it page.
+
+### Return to 0.5.88
+
+Use the same stores and bindings. No migration needs reversing. Do these steps first; skipping one can lose a page.
+
+1. End every maintenance window, or watch its alerts yourself. 0.5.88 does not page when a window ends.
+2. Do not close an alert by hand while its monitor still reports the failure. On 0.5.88 the next failure pages nobody.
+3. Repeat the two zero counts above.
+
+Once an alert has paged after its maintenance, or has come back after a person closed it, 0.5.88 pages and takes alerts as normal but refuses to erase an incident or restore an archive with `Invalid on-call run provenance`. Both work again on 0.5.89. Archives made by 0.5.89 with such alerts in them restore only on 0.5.89 or later. An alert still held by a window that ended while 0.5.88 ran pages when you come forward again. Keep incidents, pages, approvals and receipts. Never rewind the store, replay work or resend a page.
+
 # 0.5.88 · 2026-12-23
 
 Your agent can connect another service by itself, and you can see what Oncall would have done with your old pager's history before you switch.
