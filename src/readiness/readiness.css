@@ -6,6 +6,7 @@
 .readiness-intro p {margin:0;max-width:65ch;}
 .readiness button {flex:none;font-size:15px;}
 .readiness .readiness-coverage {margin:0;}
+.readiness-monitor .intake-actions {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;}
 .readiness-release {display:grid;gap:8px;margin:16px 0;}
 .readiness dl div {display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,2fr);gap:12px;}
 .readiness dt {color:var(--oc-muted);}

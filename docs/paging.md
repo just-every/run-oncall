@@ -197,7 +197,15 @@ The exercise uses the emitted Worker, migrated local D1 and a controlled clock. 
 
 ### Watch Oncall from outside
 
-Oncall cannot tell anybody that it has stopped. Let a monitor that does not page through Oncall request `GET /health` every minute and alarm when it gets no answer, a status other than 200, or a body without `"pagesLate":false` and `"pagesUnanswered":false`.
+Oncall cannot tell anybody that it has stopped. Let a monitor that does not page through Oncall ask it every minute:
+
+1. An administrator opens **Settings → Readiness** and presses **Show address** under **Watch Oncall from outside**. An agent with an administrator behind it reads the same address with `oncall.automation.read` and `kind` set to `monitor`.
+2. In the monitor, make a check that requests this address with a plain `GET` and looks for the word `pages-ok` in the answer.
+3. Let it alarm when it gets no answer, a status other than 200, or an answer without that word.
+
+The address ends in a secret, because it says whether anybody is being reached. Keep it in the monitor only. **Renew address** ends the old one at once: put the new one in the monitor straight away, because a wrong or old address answers 404 and says nothing. Restoring an archive ends it too, and so does [putting back an earlier version](going-back.md#put-back-an-earlier-version-of-oncall) for as long as that version runs. The public `GET /health` says only whether Oncall and its storage answer.
+
+The answer names two troubles, `pagesLate` and `pagesUnanswered`. A monitor that can keep two checks can look for `"pagesLate":false` in one and `"pagesUnanswered":false` in the other, on the same address.
 
 `pagesUnanswered` turns true when the escalation of a high-urgency alert has ended, so Oncall pages nobody else, and nobody has answered. It stays true until somebody acknowledges the alert or it is over.
 

@@ -210,8 +210,22 @@ try{
  assert.deepEqual(await alertPress(reader.http),[true]);
  assert.deepEqual(await alertPress(w.http),['Alert changed. Reload before applying your edit.'],'Somebody else has it');
  await tick(6);assert.deepEqual(sent(),[],'The answer ends its pages');
- // When the minute job stops, a page that is due stays. The public health check says so, for a monitor outside Oncall.
- const health=async()=>(await fetch(w.origin+'/health')).json(),overdue=async()=>(await health()).pagesLate,unanswered=async()=>(await health()).pagesUnanswered;
+ // When the minute job stops, a page that is due stays. A private address says so to a monitor outside Oncall. An
+ // administrator shows and renews it, and an agent with an administrator behind it reads it.
+ const {address}=await api('/api/readiness/monitor/show',{}),ask=async(url=address)=>{const answer=await fetch(url);return [answer.status,await answer.text()]};
+ assert.ok(address.startsWith(w.origin+'/api/monitor/'));assert.equal((await api('/api/readiness/monitor/show',{})).address,address);
+ for(const action of ['show','renew'])assert.equal((await reader.http('/api/readiness/monitor/'+action,{})).status,403,'Only an administrator sees or renews it');
+ const read=async overrides=>w.tool('oncall.automation.read',{kind:'monitor'},overrides);
+ assert.equal(done(await read()).address,address);
+ assert.equal(error(await read({scope:'analytics:read'})).code,'insufficient_scope');
+ const {address:renewed}=await api('/api/readiness/monitor/renew',{});
+ assert.notEqual(renewed,address);assert.equal(done(await read()).address,renewed);
+ for(const url of [address,renewed+'0',w.origin+'/api/monitor/show'])assert.deepEqual(await ask(url),[404,'{"error":"Not found"}'],'A wrong or old address says nothing');
+ const stored=JSON.stringify([await api('/api/archive'),await api('/api/audit/export')]);
+ for(const url of [address,renewed])assert.ok(!stored.includes(url.split('/').at(-1)));
+ const openly=await (await fetch(w.origin+'/health')).json();assert.ok(!('pagesLate' in openly)&&!('pagesUnanswered' in openly),'What anybody may read does not say it');
+ const health=async()=>{const [status,body]=await ask(renewed);assert.equal(status,200);const value=JSON.parse(body);assert.equal(body.includes('pages-ok'),!value.pagesLate&&!value.pagesUnanswered);return value};
+ const overdue=async()=>(await health()).pagesLate,unanswered=async()=>(await health()).pagesUnanswered;
  assert.equal(await overdue(),false);
  await api('/v2/enqueue',{routing_key,event_action:'trigger',dedup_key:'stopped',payload:{summary:'Bookings down',source:'monitor',severity:'critical'}},202);
  assert.equal(await overdue(),false);now+=4*minute;await w.time(now);assert.equal(await overdue(),true);

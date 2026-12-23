@@ -58,7 +58,7 @@ import { installMoveIn } from './move-in/api';
 import { deploymentHealth } from "./base/deployment-health";
 import { installPaging } from "./paging-api";
 import { pagingInputs, readPagingChannels } from "./paging/channels";
-import { pageHealth } from "./paging/page-health";
+import { installMonitorAddress, installMonitorAnswer } from "./paging/monitor-address";
 import { recoverySnapshot, prepareCheckpointReplacement, prepareCoordinationRestore } from "./paging-store";
 import { createRecoveryCheckpoint } from "./family/response-operations/recovery";
 import { createRecoveryCheckpointV2, validateAnyRecoveryCheckpoint } from "./family/response-operations/recovery-v2";
@@ -132,12 +132,11 @@ api.get("/health", async (c) => {
   const {email,text} = pagingInputs(c.env);
   const scope = { paging: (email || text) ? "configured" : "not-configured", target: "coordination" };
   try {
-    const [, channels, pages] = await Promise.all([
+    const [, channels] = await Promise.all([
       c.env.DB.prepare("SELECT revision FROM workspace_control WHERE id=1").first(),
       readPagingChannels(c.env.DB, c.env),
-      pageHealth(c.env.DB, Date.now()),
     ]);
-    return c.json({ ...identity, ...scope, pagingChannels: {email: channels.email, text: channels.text}, ...pages, status: "ok", storage: "available" });
+    return c.json({ ...identity, ...scope, pagingChannels: {email: channels.email, text: channels.text}, status: "ok", storage: "available" });
   } catch (error) {
     console.error("oncall health storage failure", error instanceof Error ? error.name : "Error");
     return c.json({ ...identity, ...scope, ok: false, status: "unavailable", storage: "unavailable",
@@ -285,11 +284,13 @@ api.get("/api/identity-link/administrators",restoredAdministrators);
 api.post("/api/identity-link",async c=>linkRestoredOwner(c,await body(c)));
 installMailboxChoice(api);
 installPageSignIn(api);
+installMonitorAnswer(api);
 installMemberGuard(api);
 installConsentRequest(api);
 installBusinessStatus(api, {...changeDeps, state: (c: any) => authorizedState(c, false, true)});
 installAutomationManagement(api, changeDeps);
 installKeyReveal(api,changeDeps);
+installMonitorAddress(api,changeDeps);
 installChangeManagement(api, changeDeps);
 installSubjectErasure(api, changeDeps);
 installMonitoringSigning(api, changeDeps);

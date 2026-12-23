@@ -8,7 +8,7 @@ import {uncheckedBinding} from '../move-in/check-state'
 import {ToolRefusal,type ToolContext} from '../modules/agent-door/index'
 import {routingScope} from '../routing/definition'
 import {agentOpener,keyFingerprint,openedText} from '../routing/key-opener'
-import {awaitingConfirmation,newRouting,routedKeyCustody,storeRoutedKey} from '../routing/routed-key'
+import {awaitingConfirmation,newKey,newRouting,routedKeyCustody,storeRoutedKey} from '../routing/routed-key'
 import {requireNewSubjectIdentity} from '../subject-erasure-identity'
 import {nativeActor,nativeAudit,persistNative,type NativeAccess} from './native'
 
@@ -25,7 +25,6 @@ export function wrongArgument(field:string,reason:'missing'|'invalid',expected:s
   throw new ToolRefusal('invalid_arguments',`${field} ${reason==='missing'?'is missing; it ':''}must be ${expected}.`,{field,reason,problems:[problem]})
 }
 export const taken=(reason:string)=>new ToolRefusal('revision_conflict',reason,{reason})
-const newKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,'0')).join('')
 
 /** What the call saves about an address it made. The key is never in it: the door keeps every answer to give it again. */
 const unshown=(source:RoutedSource,digest:string)=>({id:source.id,name:source.name,provider:source.provider,service:source.service,

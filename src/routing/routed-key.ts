@@ -14,6 +14,7 @@ export function newRouting(scope:string[],owner:string,publisher:string,at:strin
 export function awaitingConfirmation({account,region,topic,lastNotification}:SnsConfiguration):SnsConfiguration {
   return {account,region,topic,status:'awaiting confirmation',...(lastNotification?{lastNotification}:{})};
 }
+export const newKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,'0')).join('');
 export async function routedKeyCustody(env:Bindings,key:string) {
   const [digest,sealed]=await Promise.all([intakeHash(key),sealCredential(key,runtimeBindings(env).SESSION_SECRET,sourceCustody)]);
   return {digest,sealed};
