@@ -2324,6 +2324,8 @@ export async function alertSeverity(page,context,width) {
  const state=await (await context.request.get('/api/state')).json()
  const service=state.services.find(service=>service.name==='Checkout')
  const source='severity-'+width,key='test-source-'+randomUUID()
+ // A service added in the app starts with one page for an outage, which declares its alerts together. These three stand alone.
+ assert.equal((await context.request.post('/api/command',{headers:{origin},data:{type:'service',id:service.id,field:'pageTogether',from:service.pageTogether?.minutes??null,to:null}})).status(),200)
  const created=await context.request.post('/api/sources',{headers:{origin},data:{id:source,key,scopes:[service.id],mode:'bearer'}})
  assert.equal(created.status(),200)
  for(const severity of ['critical','warning','info']) {
