@@ -62,8 +62,9 @@ export async function emailComposer(db: D1Database, env: Bindings, mail: Mail, s
           notificationRulesRecord(state, member.id)!.revision, Date.parse(run.startedAt)) : null;
     const messages = async () => {
       const opens = pageLink(alert, run);
-      const signIn = mail.mode !== 'team' ? null
-        : await pageSignInLink(db, env, {delivery: id, attempt, member: member!.id, role: member!.role, rule: record.rule!.id, address: address!, open: opens.path}, at);
+      const signIn = mail.mode === 'owner' ? null
+        : await pageSignInLink(db, env, {delivery: id, attempt, member: member!.id, role: member!.role, rule: record.rule!.id,
+          revision: notificationRulesRecord(state, member!.id)!.revision, address: address!, open: opens.path}, at);
       const outage = outageOf(together, alert), down = outage ? stillDown(outage, alert, at) : [];
       const compose = (update: boolean) => pageMessage(env, id, address!, events.get(alert.events[0])!.title, services.get(run.policy.service) ?? run.policy.service, run.urgency,
         run.startedAt.slice(0, 16).replace('T', ' ') + ' UTC', opens, signIn,

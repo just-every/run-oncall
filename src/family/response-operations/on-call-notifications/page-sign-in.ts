@@ -10,10 +10,10 @@ import {businessRefusal, consentScope, relayAllows} from './business-email'
 import {choiceTarget} from './consent'
 import {signInPage} from './page-sign-in-page'
 import {notificationRulesRecord} from './rules'
+import {linkOnly} from './ways-in'
+import {pagingMailMode} from '../../../mail.server.mjs'
 
 const path = '/api/paging/sign-in', lifetime = 43200000
-// A password or company sign-in stays that person's only way in.
-const linkOnly = 'NOT EXISTS(SELECT 1 FROM credentials WHERE member=?) AND NOT EXISTS(SELECT 1 FROM operator_members WHERE member_id=?)'
 // `attempt` says which mail of the page holds the link. Links from before pages were sent again have none.
 type Pass = {delivery: string; attempt?: number; member: string; rule: string; scope: string; until: number; open: string}
 const invalid = () => fail('This sign-in link was used, has expired or no longer applies. Use the link in your newest page', 401)
@@ -23,10 +23,12 @@ const decode = (value: string) => new TextDecoder().decode(Uint8Array.from(atob(
 const sign = (env: Bindings, payload: string) => changeHmac(env.SESSION_SECRET, 'oncall-page-sign-in-v1:' + env.AUTH_ORIGIN + ':' + payload)
 
 /** The page mail's private link for a responder who has no other way to sign in. It names the mailbox they confirmed.
- * Null keeps the ordinary link: administrators, viewers and anyone with a password or a company sign-in. */
-export async function pageSignInLink(db: D1Database, env: Bindings, page: {delivery: string; attempt: number; member: string; role: string; rule: string; address: string; open: string}, at: number) {
-  if (page.role !== 'responder' || !await db.prepare('SELECT 1 WHERE ' + linkOnly).bind(page.member, page.member).first()) return null
-  const pass: Pass = {delivery: page.delivery, attempt: page.attempt, member: page.member, rule: page.rule, scope: await consentScope(env, page.address), until: at + lifetime, open: page.open}
+ * Null keeps the ordinary link: administrators, viewers, anyone with a password or a company sign-in, and a mailbox nobody confirmed. */
+export async function pageSignInLink(db: D1Database, env: Bindings, page: {delivery: string; attempt: number; member: string; role: string; rule: string; revision: number; address: string; open: string}, at: number) {
+  const scope = await consentScope(env, page.address)
+  if (page.role !== 'responder' || !await db.prepare(`SELECT 1 FROM oc_page_consent WHERE member=? AND rule=? AND revision=? AND scope=? AND accepted IS NOT NULL AND ${linkOnly}`)
+    .bind(page.member, page.rule, page.revision, scope, page.member, page.member).first()) return null
+  const pass: Pass = {delivery: page.delivery, attempt: page.attempt, member: page.member, rule: page.rule, scope, until: at + lifetime, open: page.open}
   const payload = encode(JSON.stringify(pass)), link = new URL(path, env.AUTH_ORIGIN)
   link.hash = payload + '.' + await sign(env, payload)
   return link.href
@@ -49,8 +51,9 @@ export function installPageSignIn(api: ReturnType<typeof createApi>) {
     if (!revision) return invalid()
     const {person, address} = choiceTarget(state, pass.member, pass.rule, revision)
     // The same consent, Stop and mailbox checks that let the page be sent, made again now.
+    // The company's own mail service has no relay to ask: the confirmed mailbox below is the whole check.
     if (person.role !== 'responder' || pass.scope !== await consentScope(env, address)
-      || await businessRefusal(db, env, person.id, address, pass.rule, revision) || !await relayAllows(env, address)) return invalid()
+      || pagingMailMode(env) !== 'any' && (await businessRefusal(db, env, person.id, address, pass.rule, revision) || !await relayAllows(env, address))) return invalid()
     const authority = `EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?) AND NOT EXISTS(SELECT 1 FROM bs_settings WHERE stopped=1)
       AND EXISTS(SELECT 1 FROM oc_page_consent WHERE member=? AND rule=? AND revision=? AND accepted IS NOT NULL AND scope=?) AND ${linkOnly}`
     const held = [state.revision, person.id, pass.rule, revision, pass.scope, person.id, person.id]

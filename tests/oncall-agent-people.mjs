@@ -36,7 +36,7 @@ async function scenario(mode) {
     assert.ok([relayMail,resend].includes(request.url),'Only the mail edge may receive requests: '+request.url)
     const body=await request.json()
     if(body.text.includes('/email-choice#')){
-      assert.equal(body.to,'riley.second@example.invalid')
+      assert.deepEqual(asList(body.to),['riley.second@example.invalid'])
       for(const words of [body.text,body.html])assert.ok(words.includes('Pages come from the address that sent this email'),'The person learns which sender must make a sound')
       link=new URL(body.text.split('\n').at(-1))
     }else{
@@ -86,6 +86,9 @@ async function scenario(mode) {
     assert.equal(created.agreement.evidence,person.agreement.evidence)
     assert.equal(created.reach.ok,mode==='any')
     assert.match(created.ignored,/refused by name/)
+    // The answer says what is true for the mail service in use, and what to do about it.
+    assert.match(created.howToSignIn,mode==='any'?/cannot sign in to answer.*confirm their mailbox.*administrator sets a password/:/until they opt in from their own mailbox/)
+    assert.deepEqual(created.next,{tool:'oncall.policies.request_email_choice',arguments:{member:person.id,rule:'page-1',revision:1}})
     const door=(await rows('SELECT row FROM agent_door_audit')).map(r=>JSON.parse(r.row)).find(r=>r.ignored_arguments?.length&&r.tool==='oncall.responders.create')
     assert.deepEqual(door.ignored_arguments,['password','role','sms'])
     assert.equal(await credentials(),beforeCredentials,'No credential is created')
@@ -164,10 +167,26 @@ async function scenario(mode) {
       assert.equal(await credentials(),beforeCredentials)
       assert.equal(ledger.length,0)
       allowed=false
+    } else {
+      // The company's own mail service pages at once. The owner sees who that would wake without a way in, until the person confirms their mailbox.
+      const gaps=async()=>(await json('/api/paging/sign-in-gaps')).people
+      assert.deepEqual(await gaps(),[{member:person.id,name:person.name,confirm:{rule:'page-1',revision:1,asked:false}}])
+      const asked=await call(created.next.tool,created.next.arguments)
+      assert.equal(saved(asked).requested,true)
+      assert.ok(!JSON.stringify(asked.result).includes(link.hash.slice(1)),'The agent never sees the private link')
+      assert.equal((await gaps())[0].confirm.asked,true,'Asking alone lets nobody in')
+      const choice=await w.request(w.origin+link.pathname,{method:'POST',headers:{Origin:w.origin,'Content-Type':'application/json'},
+        body:JSON.stringify({token:link.hash.slice(1),choice:'on'})})
+      assert.equal(choice.status,200,await choice.clone().text());assert.equal(choice.headers.has('set-cookie'),false);await choice.body?.cancel()
+      assert.deepEqual(await gaps(),[])
+      assert.equal(await credentials(),beforeCredentials)
+      const again=await call(created.next.tool,{...created.next.arguments,revision:2})
+      refused(again,'email_choice_unavailable');assert.equal(reason(again),'already_on')
     }
     let rota=saved(await call('oncall.policies.save_rota',mode==='owner'?{...policy,acceptUnreachable:[person.id]}:policy))
     assert.deepEqual(rota.levels.map(level=>level.role),['primary','backup'])
     assert.deepEqual(rota.accepted,mode==='owner'?[person.id]:[])
+    assert.ok(rota.levels.flatMap(level=>level.people).every(p=>p.signIn),'Both levels can sign in to answer')
     assert.equal((await policies()).length,1)
     assert.deepEqual(saved(await call('oncall.policies.read_rota',{service:service.id})).policy,rota.policy)
     assert.equal((await rows("SELECT 1 FROM oc_audit WHERE json_extract(data,'$.kind')='paging-policy'")).length,1)
@@ -233,7 +252,7 @@ async function scenario(mode) {
       assert.ok(mail.text.startsWith('Synthetic checkout failure\n'),'The page keeps the sender’s title')
       assert.ok(mail.text.endsWith('\nEvidence: '+evidence)&&mail.html.includes('href="'+evidence.replace('&','&amp;')+'"'),'Each page carries the evidence link')
     }
-    if(mode==='owner'){
+    {
       // The person the agent added opens the link in their own page and can act on it, with a responder's rights only.
       const signIn=mail=>new URL(mail.text.match(/Sign in and open: (\S+)/)[1])
       const private_=signIn(ledger[2]),token=private_.hash.slice(1);pagePass=token;earlierPass=signIn(ledger[1]).hash.slice(1)
@@ -282,7 +301,7 @@ async function scenario(mode) {
     assert.equal(evidenceNow.escalation.step,2)
     assert.deepEqual(evidenceNow.pages.map(p=>[p.member,p.step,p.channel,p.handoff]).sort((a,b)=>a[1]-b[1]),[[owner.id,1,'email','accepted'],[person.id,2,'email','accepted']])
     assert.equal(evidenceNow.delivery.confirmed,0,'An accepted handoff is not a delivery')
-    if(mode==='owner') {
+    {
       // The page's sign-in link, as if never opened: it works while pages are on, and not once Business stops or the person turns them off.
       const enter=async token=>{const r=await w.request(w.origin+'/api/paging/sign-in',{method:'POST',headers:{Origin:w.origin,'Content-Type':'application/json'},body:JSON.stringify({token})});await r.body?.cancel();return r.status}
       const unopened=async(token=pagePass)=>{
@@ -317,18 +336,18 @@ async function scenario(mode) {
     const handle=held.result._meta['com.runeditrun/approval'];assert.ok(handle?.id)
     assert.equal((await rows('SELECT 1 FROM oc_members WHERE id=?','sam-third')).length,0,'Nothing exists before approval')
     const view=(await json('/agents/api/approvals/'+handle.id)).approval,text=JSON.stringify(view.summary)
-    for(const fact of ['responder','sam.third@example.invalid','Sam agreed by message on 17 December','no password'])assert.ok(text.includes(fact),fact)
+    for(const fact of ['responder','sam.third@example.invalid','Sam agreed by message on 17 December','no password',mode==='any'?'cannot sign in to answer a page until they confirm':'After they opt in'])assert.ok(text.includes(fact),fact)
     const approved=await json('/agents/api/approvals/'+handle.id+'/approve',{revision:view.revision,summary_sha256:view.summary_sha256})
     assert.equal(approved.approval.state,'executed')
     assert.equal((await rows('SELECT 1 FROM oc_members WHERE id=?','sam-third')).length,1)
-    const heldPolicySave=await call('oncall.policies.save_rota',{...policy,revision:rota.policy.revision,scheduleId:'checkout-rota',primaryWaitSeconds:90,...(mode==='owner'?{acceptUnreachable:[person.id]}:{})})
+    const heldPolicySave=await call('oncall.policies.save_rota',{...policy,revision:rota.policy.revision,scheduleId:'checkout-rota',primaryWaitSeconds:90,acceptUnreachable:[person.id]})
     const policyView=(await json('/agents/api/approvals/'+heldPolicySave.result._meta['com.runeditrun/approval'].id)).approval,policyText=JSON.stringify(policyView.summary)
-    assert.ok(policyText.includes('Riley Second')&&policyText.includes(mode==='owner'?'cannot be paged':'reachable'),'The approval lists each level and whether it can be reached')
+    assert.ok(policyText.includes('Riley Second')&&policyText.includes('cannot be paged')&&policyText.includes('reachable (email)'),'The approval lists each level and whether it can be reached')
     assert.equal((await policies())[0].primaryWaitSeconds,60,'A held save changes nothing until approved')
     assert.equal((await w.adopt()).status,200)
     assert.equal((await w.outboundRequests()).every(r=>r.url===relayMail||r.url===resend||r.url===reach),true)
     console.log('PROBE ONCALL-PEOPLE '+mode+': agent creates a no-password Responder with recorded agreement, a service and a two-level rota escalation; '+
-      (mode==='owner'?'the Business relay requires a mailbox opt-in, rechecks both levels and pages both':'any-recipient mail saves and mails the second person')+
+      (mode==='owner'?'the Business relay requires a mailbox opt-in, rechecks both levels and pages both':'the company’s own mail service pages the second person, who signs in from the page after confirming their mailbox')+
       '; held approvals show agreement evidence and who each level reaches')
   } finally { await w.close() }
 }

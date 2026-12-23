@@ -11,6 +11,7 @@ import {Field, Form} from '../forms';
 import {TeamsPanel} from '../teams/TeamsPanel';
 import {UnreachableNotice} from '../paging/UnreachableNotice';
 import {MemberRow} from './MemberRow';
+import {SignInGaps} from './SignInGaps';
 import {TeamSignIn} from './TeamSignIn';
 import './team-section.css';
 export function TeamSection() {
@@ -31,6 +32,7 @@ export function TeamSection() {
   }, [adding, page]);
   if (page !== 'team') return null;
   return <div className="team-section">
+    {admin && <SignInGaps revision={s.revision}/>}
     <section className="panel padded">{admin && <div className="team-title"><button type="button" aria-expanded={adding} onClick={() => {setAdding(value => !value); setCreated('');}}>Add member</button></div>}
       {!admin && <p>Admins can change roles and access.</p>}
       {admin && adding && <section ref={addForm} className="team-add" aria-label="Add member"><h3>Add member</h3><Form busy={w.busy} label="Create member" onSubmit={async data => {const result=await w.run('/api/members',data);if(result){w.setNotice('');setCreated(String(data.name??''));}return result;}}>

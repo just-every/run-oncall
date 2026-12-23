@@ -1,5 +1,5 @@
 import type {Bindings} from '../../../auth.server'
-import {ownerAddress} from '../../../mail.server.mjs'
+import {ownerAddress, pagingMailMode, relayAllows} from '../../../mail.server.mjs'
 import {normalizeEmail} from '../../../modules/operator-auth/index.mjs'
 import {changeHmac} from '../../../changes/credentials'
 import {activeOwner} from './eligibility'
@@ -10,10 +10,11 @@ export function mailbox(value: unknown) {
 
 export {relayAllows, relayAnswer} from '../../../mail.server.mjs'
 
-// A replacement sender, installation or mailbox needs a new choice.
+// On Business mail a replacement sender, installation or mailbox needs a new choice.
+// With the company's own mail service the choice proves only who reads the mailbox, so a new key or sender keeps it.
 export function consentScope(env: Bindings, address: string) {
-  return changeHmac(env.SESSION_SECRET, JSON.stringify(['oncall-email',env.AUTH_ORIGIN,env.MAIL_RELAY_URL,
-    env.MAIL_API_KEY,ownerAddress(env),address]))
+  return changeHmac(env.SESSION_SECRET, JSON.stringify(pagingMailMode(env)==='any' ? ['oncall-own-email',env.AUTH_ORIGIN,address]
+    : ['oncall-email',env.AUTH_ORIGIN,env.MAIL_RELAY_URL,env.MAIL_API_KEY,ownerAddress(env),address]))
 }
 
 export async function businessRecipient(db: D1Database, env: Bindings, member: string, to: string) {
@@ -23,6 +24,16 @@ export async function businessRecipient(db: D1Database, env: Bindings, member: s
   if (!owner) return null
   if (owner === member) return address === to ? 'owner' : null
   return address !== to ? 'team' : null
+}
+
+/** Whether this person may be asked to confirm this mailbox, and whether their answer counts, on the sender in use.
+ * Null means yes. Stop is part of every write that follows. */
+export async function choiceRefusal(db: D1Database, env: Bindings, member: string, to: string) {
+  const mode = pagingMailMode(env)
+  if (mode === 'any') return null
+  if (mode !== 'team') return 'no_choice_needed'
+  if (await businessRecipient(db, env, member, to) !== 'team') return 'not_a_team_recipient'
+  return await relayAllows(env, to) ? null : 'address_not_confirmed_in_business'
 }
 
 // Grants belong to a specific native revision. The migration retires them on

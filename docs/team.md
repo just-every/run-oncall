@@ -24,6 +24,8 @@ Under **Settings → Team**, an admin chooses **Add member**, fills in the perso
 
 **Add member** opens the form above the member list and puts the cursor in **Name**. The owner can change their own name with **Edit name** on their card in **Settings → Team**, then **Save name**. Use **Member actions** on a card to revoke or restore access or reset a password; resetting ends that person's current sessions. The only active admin must make someone else an admin before changing their own role or revoking access. A refused change explains why and leaves the saved access in place; only an interrupted save keeps **Retry**. — Run Edit Run fleet, 17 November 2026.
 
+**Paged but cannot sign in** lists each person a page would reach who has no password, no company sign-in and no [confirmed mailbox](paging.md#sign-in-from-a-page-with-your-own-mail-service). Administrators see it here and on **On call**. It disappears once everybody can get in.
+
 Being on the team does not put anyone on call: that is the [schedule's](schedules.md) job.
 
 Stakeholders are a separate, admin-assigned local member role. They can read only the internal status panel and subscribe themselves to a business service whose explicit audience includes them; all incident, alert, runbook, contact, schedule, audit and archive doors refuse their session. Admins and active communications owners can subscribe eligible users. SSO/SCIM assignment and private-team scope are not implemented. Restoring an archive keeps stakeholder identities inactive until an admin explicitly reauthorizes them.
