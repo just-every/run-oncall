@@ -140,7 +140,7 @@ function outageLines(down: Outage, now: number, update: 'paged' | 'answered' | n
   if (down.length < 2) return update === 'paged' ? {lead: 'This belongs to the outage you were already paged for. It is not a new page.', names: [], close: ''} : null;
   const [own, ...others] = down;
   return {
-    lead: update === 'answered' ? 'This joined the outage you answered. Nobody is paged for it.' : update === 'paged' ? 'This joined the outage you were already paged for. It is not a new page.' : '',
+    lead: update === 'answered' ? 'This belongs to the outage you answered. Nobody else is paged for it.' : update === 'paged' ? 'This joined the outage you were already paged for. It is not a new page.' : '',
     names: down.slice(0, listed).map(row => `${oneLine(row.title)} (${row.levelAt(now).severity})`).concat(down.length > listed ? [`and ${down.length - listed} more`] : []),
     close: update === 'answered' || others.some(row => worse(row.levelAt(now), own.levelAt(now))) ? '' : 'Answer this alert and you have answered them all.',
   };
@@ -162,6 +162,7 @@ function pageMessage(env: Bindings, id: string, to: string, title: string, servi
 }
 
 const unanswered = 'The mail service did not answer. Asked again each minute while this alert waits for someone';
+export const earlierCopy = unknown.email + ': the mail service already holds an earlier copy of this page';
 export const refused = 'Refused by the mail service';
 export const notAllowed = 'Business email permission unavailable';
 
@@ -198,7 +199,7 @@ export async function sendClaimedEmailPage(db: D1Database, env: Bindings, mail: 
     return {came: 'sent'};
   }
   if (result?.status === 'rejected') {
-    await settle(env, attempt, 'failed', result.code === 'idempotency_conflict' ? unknown.email + ': the mail service already holds an earlier copy of this page'
+    await settle(env, attempt, 'failed', result.code === 'idempotency_conflict' ? earlierCopy
       : `${refused} (HTTP ${http}): the address, the sender or the mail key was not accepted`);
     return {came: 'refused'};
   }

@@ -1,7 +1,7 @@
 import {available,directPolicies,type DirectPolicy} from '../../../schedule-coordination/direct.ts'
 import {fail,type State,type Alert} from '../domain.ts'
 import type {OnCallRun,OnCallRecord} from './model.ts'
-import {recordBase} from './epoch.ts'
+import {stepBase} from './epoch.ts'
 import {outageOf,outages} from '../../../orchestration/outage.ts'
 
 export type DirectTiming={
@@ -73,7 +73,7 @@ export function enterLevel(state:State,alert:Alert,run:OnCallRun,row:DirectPolic
       recordedAt:new Date(now).toISOString(),state:'recorded' as const,sender:'none' as const,outcome:'Responder unavailable'
     }]
     for(const r of rows){
-      r.id=recordBase(run)+':'+run.step+':'+position+':'+(r.rule?.id??'')
+      r.id=stepBase(alert,run,run.step)+position+':'+(r.rule?.id??'')
       if(row.data.texting===false&&r.contact?.type==='sms'){
         r.state='stopped'
         r.outcome='Texting disabled for this policy'

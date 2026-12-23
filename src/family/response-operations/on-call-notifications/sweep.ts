@@ -8,7 +8,8 @@ import {closeInterruptedPages, refusedPages, resumePages, waitingPages} from './
 import {dispatchPages, type Attempt, type Isolated} from './dispatch';
 import {claimTextPages, sendClaimedTextPage} from './text';
 import {tellOwnerMailIsSilent} from './mail-silent';
-import {advanceOnCall, endStepWait, startOnCall, type DuePage} from './model';
+import {answersToCheck, checkAnswers} from './answered';
+import {advanceOnCall, endStepWait, startOnCall, telling, type DuePage} from './model';
 import {handOver} from './handover';
 import {lapseQuiets} from '../../../quiet/model';
 import {holdDue} from '../../../hold-due';
@@ -62,9 +63,13 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
     const channels = {email: !!mail, text: !!relay};
     startOnCall(state, snapshot.archive.policies, snapshot.archive.schedules, at, channels);
     for (const page of refused) endStepWait(state, page, at);
+    const looks = await answersToCheck(db, state, new Set([...due, ...refused.map(page => page.alert)]), at);
+    const undecided = await checkAnswers(db, env, state, looks, snapshot.archive, at, channels);
     const next = advanceOnCall(state, snapshot.archive.schedules, at, channels);
     const handover = handOver(state, new Set(due), snapshot.archive.policies, snapshot.archive.schedules, at, channels), pages = [...next, ...handover.pages];
-    wakes = handover.wakes;
+    // What becomes of an update is known after this sweep has sent it.
+    const told = next.filter(({run}) => telling(run) && run.state === 'running').map(({alert}) => alert.id);
+    wakes = [...handover.wakes, ...[...undecided, ...told].map(alert => ({alert, at: new Date(at + 30_000).toISOString()}))];
     if (before !== JSON.stringify(state.alerts)) {
       const token = crypto.randomUUID();
       const writes = workspaceWrite(db, state, revision, {sql: 'EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)', values: [snapshot.revision]}, token, true);

@@ -621,8 +621,37 @@ async function exercise(w) {
   await advance(300)
   await advance(300)
   assert.equal(receipts.length,quiet,'one answer ends every page of the outage')
-  await api('command',{type:'service',id:service,field:'pageTogether',from:(await api('state')).services.find(row=>row.id===service).pageTogether.minutes,to:null})
   console.log('PASS ten alerts held through twenty minutes without mail send each person one page, and one answer ends them all')
+
+  // An alert that joins after the answer is told to the person who answered. When their address refuses it, the backup is paged.
+  await advance(3600)
+  await trigger('Answered')
+  await tick()
+  await ack('Answered')
+  await trigger('Joined and told')
+  await advance(60)
+  const told=receipts.at(-1)
+  assert.deepEqual([told.address,told.text.includes('This belongs to the outage you answered. Nobody else is paged for it.')],[addresses[0],true])
+  await advance(60)
+  const joinedTold=await inspect('Joined and told')
+  assert.deepEqual([receipts.at(-1),joinedTold.incident.state,joinedTold.runs.find(run=>run.alert===joinedTold.alert.id).state],[told,'acknowledged','completed'])
+  receivers.get(addresses[0]).next={status:403,accepted:false}
+  await trigger('Joined and refused')
+  await advance(60)
+  assert.deepEqual([receipts.at(-1).address,receipts.at(-1).status],[addresses[0],403])
+  await advance(60)
+  const passed=receipts.at(-1)
+  assert.deepEqual([passed.address,passed.text.startsWith('Joined and refused'),passed.text.includes('press Acknowledge')],[addresses[1],true,true])
+  const {alerts,incidents}=await api('state'),open=alerts.find(alert=>alert.key==='Joined and refused')
+  assert.deepEqual([incidents.some(row=>row.alerts.includes(open.id)),open.coordination.state,open.onCall.state],[false,'open','running'],'the answer no longer covers it')
+  const taken=await w.request('/api/triage/bulk',{action:'acknowledge',items:[{kind:'alert',id:open.id,revision:open.revision}],confirmedCount:1,reason:'Taking it',evidence:'',operationId:randomUUID()},w.cookie)
+  assert.equal(ok(taken).results[0].ok,true,JSON.stringify(taken.value))
+  const settled=receipts.length
+  await advance(300)
+  await advance(300)
+  assert.equal(receipts.length,settled,'its own answer ends its pages')
+  await api('command',{type:'service',id:service,field:'pageTogether',from:(await api('state')).services.find(row=>row.id===service).pageTogether.minutes,to:null})
+  console.log('PASS an alert that joins an answered outage is told to the person who answered, or pages the backup when that mail is refused')
 
   // A refusal does not change with waiting, so the backup hears the next minute instead of after 300 seconds.
   receivers.get(addresses[0]).next={status:403,accepted:false}

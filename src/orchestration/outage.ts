@@ -128,30 +128,44 @@ export function answers(state: State, outage: Outage): Answer[] {
 /** The answer that covers this alert too: one given for something at least as bad. */
 export const covering = (given: Answer[], down: Down, now: number) => given.find(answer => !worse(down.levelAt(now), answer.level));
 
-/** Whether mail can tell the person at work of this alert. */
-const mailed = (state: State, {atWork}: Answer, alert: Alert) => {
-  const {contacts, rules} = memberNotificationRules(state, atWork);
+/** An alert that left the answer of its outage, because it became worse or its person could not be told of it, waits for a later one. */
+export const leftAnswer = ({coordination}: Alert) => coordination?.state === 'open' ? coordination.history.findLast(isShared)?.at ?? null : null;
+const stillCounts = (alert: Alert, answer: Answer) => !(answer.at <= Date.parse(leftAnswer(alert) ?? ''));
+
+/** Whether this person has an email rule for the alert, so that mail can tell them of it. */
+export const mailed = (state: State, member: string, alert: Alert) => {
+  const {contacts, rules} = memberNotificationRules(state, member);
   return rules.some(rule => rule.urgency === (alert.urgency ?? 'high') && contacts.find(contact => contact.id === rule.contact)?.type === 'email');
 };
 /** An answer covers an alert somebody was paged for before it was given, and a later one only if the person at work hears
- * of it. Otherwise that alert would be answered while nobody knows of it, so it pages. */
-const heard = (state: State, alert: Alert, answer: Answer) => alert.onCall?.state !== 'running' || mailed(state, answer, alert)
+ * of it. Otherwise that alert would be answered while nobody knows of it, so it pages. That its escalation has ended since
+ * makes no difference. */
+const heard = (state: State, alert: Alert, answer: Answer) => !alert.onCall || alert.onCall.state === 'stopped' || mailed(state, answer.atWork, alert)
   || alert.onCall.records.some(({state, contact, recordedAt}) => state === 'recorded' && contact && contact.type !== 'phone' && Date.parse(recordedAt!) <= answer.at);
+
+const newlyAnswered = new WeakMap<State, Set<string>>();
+/** Alerts that this request gave an answer after they had been escalated. The next sweep looks whether anybody was told of them. */
+export const answeredNow = (state: State) => [...newlyAnswered.get(state) ?? []];
+export function markAnswered(state: State, alert: Alert) {
+  if (!newlyAnswered.has(state)) newlyAnswered.set(state, new Set());
+  newlyAnswered.get(state)!.add(alert.id);
+}
 
 const inIncident = (state: State, alert: Alert) => state.incidents.some(incident => incident.alerts.includes(alert.id));
 
 /** One answer for one outage. Every workspace write gives it to the outage's other open alerts, including one that joined
- * since, and returns the alerts it covers. A worse alert, and one in an unanswered incident of its own, keeps paging. */
-export function shareAnswers(state: State, now: number): {alert: Alert; answer: Answer}[] {
-  const covered: {alert: Alert; answer: Answer}[] = [];
+ * since, and returns the alerts it covers; `given` marks those it covers from now on. A worse alert, and one in an
+ * unanswered incident of its own, keeps paging. */
+export function shareAnswers(state: State, now: number): {alert: Alert; answer: Answer; given: boolean}[] {
+  const covered: ReturnType<typeof shareAnswers> = [];
   for (const outage of outages(state)) {
     if (outage.length < 2 || outage.every(down => down.ended !== null)) continue;
     const given = answers(state, outage);
     if (given.length) for (const down of outage) {
-      const {alert} = down, answer = covering(given.filter(answer => answer.alert.id === alert.id || inIncident(state, alert) || heard(state, alert, answer)), down, now);
+      const {alert} = down, answer = covering(given.filter(answer => answer.alert.id === alert.id || stillCounts(alert, answer) && (inIncident(state, alert) || heard(state, alert, answer))), down, now);
       if (down.ended !== null || !answer || answer.alert.id === alert.id) continue;
       if (inIncident(state, alert)) {
-        if (answer.incident?.alerts.includes(alert.id)) covered.push({alert, answer});
+        if (answer.incident?.alerts.includes(alert.id)) covered.push({alert, answer, given: false});
         continue;
       }
       const held = alert.coordination ??= {state: 'open', assignee: alert.owner, snoozeDue: null, history: []};
@@ -159,7 +173,7 @@ export function shareAnswers(state: State, now: number): {alert: Alert; answer: 
       Object.assign(held, {state: 'acknowledged', assignee: answer.atWork, snoozeDue: null});
       held.history.push({id: crypto.randomUUID(), at: new Date(now).toISOString(), actor: answer.member, kind: 'bulk-acknowledge',
         operationId: shared + answer.alert.id, text: `Answered together with “${answer.title}”, as one outage`});
-      covered.push({alert, answer});
+      covered.push({alert, answer, given: true});
     }
   }
   return covered;
@@ -173,7 +187,7 @@ export function sharedIncident(state: State, alert: Alert, now: number): Inciden
   const others = outage.filter(down => down !== own && down.ended === null).map(down => down.alert.id);
   const open = state.incidents.filter(incident => incident.state !== 'resolved' && !incident.mergedInto && !incident.sourceRecovery && !incident.manualPage &&
     incident.service === alert.service && incident.timeline.length < 10000 && incident.alerts.some(id => others.includes(id)));
-  const answer = answers(state, outage).find(row => row.incident && open.includes(row.incident) && !worse(own.levelAt(now), row.level) && mailed(state, row, alert));
+  const answer = answers(state, outage).find(row => row.incident && open.includes(row.incident) && stillCounts(alert, row) && !worse(own.levelAt(now), row.level) && mailed(state, row.atWork, alert));
   return answer?.incident ?? open.find(incident => incident.state === 'declared') ?? null;
 }
 export const joinedKind = 'alert-joined';
@@ -182,21 +196,35 @@ export const joinedId = (alert: Alert) => joinedKind + ':' + alert.id;
 const released = new WeakMap<State, Set<string>>();
 /** Whether this request took the alert out of a shared answer, so its raise may page. */
 export const wasReleased = (state: State, alert: Alert) => !!released.get(state)?.has(alert.id);
-/** A later trigger made an alert worse than what was answered for it. The shared answer no longer covers it. */
-export function releaseWorse(state: State, alert: Alert, at: string) {
-  const outage = outageOf(outages(state), alert), own = outage?.find(down => down.alert === alert);
-  if (!outage || !own || covering(answers(state, outage), own, Date.parse(at))) return;
-  const incident = state.incidents.find(row => !row.mergedInto && row.alerts.includes(alert.id));
+/** Takes an alert out of the answer of its outage. Null when it has none, or an answer of its own. */
+function leaveAnswer(state: State, alert: Alert, at: string, why: string): {incident: Incident | null} | null {
+  const incident = state.incidents.find(row => !row.mergedInto && row.alerts.includes(alert.id)) ?? null;
   if (incident) {
     // Only an alert that joined by itself leaves again; one a person linked stays with their incident.
-    if (incident.state === 'declared' || !incident.timeline.some(entry => entry.id === joinedId(alert))) return;
+    if (incident.state === 'declared' || !incident.timeline.some(entry => entry.id === joinedId(alert))) return null;
     incident.alerts = incident.alerts.filter(id => id !== alert.id);
     incident.revision++;
   } else if (answeredWith(alert)) alert.coordination!.state = 'open';
-  else return;
-  state.audit.push({id: crypto.randomUUID(), at, actor: 'system:on-call', kind: 'alert-answer-ended', text: `Alert ${alert.id} (${alert.key}) became worse than the alert it was answered with and pages again`});
+  else return null;
+  state.audit.push({id: crypto.randomUUID(), at, actor: 'system:on-call', kind: 'alert-answer-ended', text: `Alert ${alert.id} (${alert.key}) ${why} and pages again`});
+  return {incident};
+}
+/** A later trigger made an alert worse than what was answered for it. The shared answer no longer covers it. */
+export function releaseWorse(state: State, alert: Alert, at: string) {
+  const outage = outageOf(outages(state), alert), own = outage?.find(down => down.alert === alert);
+  if (!outage || !own || covering(answers(state, outage), own, Date.parse(at)) || !leaveAnswer(state, alert, at, 'became worse than the alert it was answered with')) return;
   if (!released.has(state)) released.set(state, new Set());
   released.get(state)!.add(alert.id);
+}
+/** Whoever answered the outage could not be told of this alert, and nobody else was. Only an answer from now on covers it. */
+export function releaseUntold(state: State, alert: Alert, member: string, at: string): boolean {
+  const left = leaveAnswer(state, alert, at, 'could not be told to the person who answered its outage');
+  if (!left) return false;
+  const held = alert.coordination ??= {state: 'open', assignee: null, snoozeDue: null, history: []};
+  held.assignee = null;
+  if (left.incident) held.history.push({id: crypto.randomUUID(), at, actor: member, kind: 'bulk-acknowledge', operationId: shared + left.incident.alerts[0],
+    text: `Joined “${left.incident.title}”, which was already answered`});
+  return true;
 }
 
 /** Alerts of a service without the setting that would have been one outage under the suggested one. */
