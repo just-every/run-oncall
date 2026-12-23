@@ -123,6 +123,8 @@ export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt,
         text: row.held.flapping ? `Left silent as a flapping repeat${earlier ? ` of ${caseLink(row.held.first!)}` : ''}.` : 'Left silent by a rule on this service.',
         note: row.held.flapping ? answered ? known ? 'Somebody did answer this repeat in the old service.' : 'Nobody had been paged about it, and somebody did answer it in the old service.' : undefined : `The rule says: ${row.held.reason}`};
     }
+    if (row.sharedCase !== null && rows[row.sharedCase].pages.some(page => sendable(page).ok))
+      return {...told, outcome: 'joined', better: 'new', text: `Belongs to the same outage as ${caseLink(row.sharedCase)}: one page and one answer for both.`};
     if (row.admission === 'joined') {
       const joined = `Joined ${caseLink(row.alertCase!)}, `;
       if (row.joined === 'answered') return {...told, outcome: 'joined', better: first ? 'new' : null, text: `${joined}which somebody had already answered, so it would have started no pages of its own.`};
@@ -194,7 +196,7 @@ function measures(rows: Judged[]): DryRunAnswer['measures'] {
   const since = (row: Judged, time: number) => time - Date.parse(row.row.event.at);
   const paged = rows.filter(row => row.outcome === 'paged'), answers = rows.filter(row => row.row.event.acknowledged_at), named = answers.filter(row => row.row.event.acknowledged_by);
   const lost = answers.filter(row => row.better === 'old' && row.outcome !== 'paged').length, unmatched = count(rows, 'no-service');
-  const separate = rows.filter(row => row.row.admission === 'opened' && row.outcome !== 'held').length;
+  const separate = rows.filter(row => row.row.admission === 'opened' && row.outcome !== 'held' && row.outcome !== 'joined').length;
   // Both sides count the same events: the ones whose old numbers are known, or all of them when none is.
   const known = (field: 'pages' | 'escalations') => {
     const having = rows.filter(row => row.row.event[field] !== undefined), some = having.length > 0;

@@ -4,6 +4,7 @@ import { validatePolicy } from '../family/response-operations/escalation.ts';
 import { validateSchedule } from '../family/response-operations/schedules.ts';
 import { notificationRulesKind, validateNotificationRules } from '../family/response-operations/on-call-notifications/rules.ts';
 import { localDate, nextBackup } from '../on-call/rotation.ts';
+import { suggestedMinutes } from '../orchestration/outage.ts';
 import { firstServices } from '../first-services.mjs';
 
 type Owner = {id: string; email: string; name: string; confirmed: number};
@@ -62,7 +63,7 @@ export async function applyFirstRota({DB: db}: Pick<Bindings, 'DB'>, content: Re
   const name = text(content.name ?? 'Operations', 'company name', 120);
   const explicit = content.services !== undefined;
   const services: Service[] = (explicit ? firstServices({services: content.services}) : [{name, environment: 'production', runbook: []}])
-    .map(service => ({...service, id: crypto.randomUUID(), owner: owner.id, pager: ''}));
+    .map(service => ({...service, id: crypto.randomUUID(), owner: owner.id, pager: '', pageTogether: {minutes: suggestedMinutes, since: now.toISOString()}}));
   if (explicit) await validateWorkspace?.({members, services});
   const ids = members.map(member => member.id);
   // A weekly handoff at the current minute could hit a spring clock gap.

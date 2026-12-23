@@ -1,5 +1,7 @@
 import {startAcknowledgmentDeadline} from '../incident-deadlines/model.ts';
-import {markOnCallStart} from '../family/response-operations/on-call-notifications/model.ts';
+import {markOnCallStart, onCallActor} from '../family/response-operations/on-call-notifications/model.ts';
+import {incidentUrgency} from '../family/response-operations/incident-controls.ts';
+import {joinedId, joinedKind, releaseWorse, sharedIncident} from '../orchestration/outage.ts';
 import {launchRuleWorkflow} from '../orchestration/workflows.ts';
 import { instantiateIncidentTemplate } from '../incident-workflows/template.ts';
 import { recordAlertObligation } from '../alert-obligation.ts';
@@ -50,6 +52,22 @@ const raisedHigh = (state: State, alert: Alert, event: Event) => alert.events[0]
 export const automaticDeclarationText = (event: Event, policyVersion: number, rule: string | null) =>
   `Automatically declared from alert: ${event.title}. Response policy ${policyVersion}; rule ${rule ?? 'default'}. No human acknowledgment has been recorded.`;
 
+/** An alert of an outage that already has an incident joins it. Nobody has to answer or resolve one outage twice. */
+function joinIncident(state: State, alert: Alert, event: Event, at: string): boolean {
+  const incident = sharedIncident(state, alert, Date.parse(at));
+  if (!incident) return false;
+  incident.alerts = [...incident.alerts, alert.id];
+  const severity = event.decision.transformation?.severity ?? event.severity, before = {severity: incident.severity, urgency: incidentUrgency(incident)};
+  if (incident.state === 'declared') {
+    if (severity === 'critical' || severity === 'warning' && incident.severity === 'info') incident.severity = severity;
+    incident.urgency = before.urgency === 'high' || alert.urgency !== 'low' ? 'high' : 'low';
+  }
+  incident.revision++;
+  incident.timeline.push({id: joinedId(alert), at, actor: onCallActor, kind: joinedKind,
+    text: `${event.title} joined this incident: one outage${incident.severity !== before.severity ? `; severity ${before.severity} → ${incident.severity}` : ''}${incident.urgency !== before.urgency ? `; urgency ${before.urgency} → ${incident.urgency}` : ''}`});
+  return true;
+}
+
 /** Called once admission has its final urgency and its durable receipt. No paging or timer is executed here. */
 export function finishResponseAdmission(state: State, alert: Alert, event: Event | null, receiptId: string, automatic = true) {
   recordAlertObligation(alert);
@@ -60,6 +78,7 @@ export function finishResponseAdmission(state: State, alert: Alert, event: Event
     obligation.policy = decideResponse(policy, first ? responseAdmissionUrgency(state, alert, first) : 'high', first?.decision.transformation?.severity ?? first?.severity ?? 'critical', first?.decision.policy ?? null);
   }
   if (!event) return;
+  if (event.intent === 'trigger' && raisedHigh(state, alert, event) && !alert.suppressed && automatic) releaseWorse(state, alert, event.acceptedAt);
   if (event.intent === 'trigger' && (openingEvent(state, alert)?.id === event.id || raisedHigh(state, alert, event)) && !alert.suppressed && automatic) markOnCallStart(state,alert,event);
   if (alert.state === 'recovered') {
     const recovered = state.events.find(e => alert.events.includes(e.id) && e.intent === 'recover');
@@ -83,7 +102,7 @@ export function finishResponseAdmission(state: State, alert: Alert, event: Event
 /** Where the service's response policy asks for it, an alert nobody declared yet becomes an incident. */
 export function declareFromAlert(state: State, alert: Alert, event: Event, receiptId: string, at: string) {
   const obligation = alert.obligation;
-  if (obligation?.policy?.mode !== 'incident' || state.incidents.some(i => i.alerts.includes(alert.id))) return;
+  if (obligation?.policy?.mode !== 'incident' || state.incidents.some(i => i.alerts.includes(alert.id)) || joinIncident(state, alert, event, at)) return;
   const service = state.services.find(s => s.id === alert.service);
   const policy = service?.responsePolicies?.find(p => p.version === obligation.policy!.version);
   if (!service || !policy) fail('Missing automatic declaration policy');

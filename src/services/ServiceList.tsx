@@ -1,6 +1,8 @@
 import {useRef, useState} from 'react';
 import {Field, Form} from '../forms';
 import type {State} from '../family/response-operations/domain';
+import {suggestedMinutes} from '../orchestration/outage';
+import {togetherOptions} from './PageTogether';
 import './services.css';
 
 export const servicePath = (id: string) => '/settings/services/' + encodeURIComponent(id);
@@ -31,13 +33,14 @@ export function ServiceList({state, admin, busy, selected, command, open}: Props
       <h3>Add service</h3>
       <Form busy={busy} label="Create service" onSubmit={async data => {
         const runbook = data.runbook.split('\n').map((step: string) => step.trim()).filter(Boolean);
-        const service = await command({...data, type: 'service', runbook, pager: data.pager.trim()});
+        const service = await command({...data, type: 'service', runbook, pager: data.pager.trim(), pageTogether: data.pageTogether ? Number(data.pageTogether) : null});
         if (service) {setAdding(false); open(servicePath(service.id));}
         return !!service;
       }}>
         <Field name="name" label="Service name"/>
         <Field name="environment" label="Environment" value="production"/>
         <Field name="owner" label="Service owner" required={false}><option value="">Unassigned</option>{state.members.filter(member => member.active && ['admin', 'responder'].includes(member.role)).map(member => <option key={member.id} value={member.id}>{member.name}</option>)}</Field>
+        <Field name="pageTogether" label="Alerts that page once" required={false} value={String(suggestedMinutes)} help="Checks that fail together are one outage: one page, one answer.">{togetherOptions}</Field>
         <Field name="runbook" label="Runbook steps (one per line)" type="textarea" required={false}/>
         <Field name="pager" label="Existing pager link" type="url" required={false}/>
       </Form>

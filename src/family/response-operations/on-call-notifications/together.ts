@@ -1,0 +1,65 @@
+import type {Alert, State} from '../domain.ts';
+import {byLevel, worse, worstOf} from '../../../orchestration/level.ts';
+import {outageOf, outages, type Outage} from '../../../orchestration/outage.ts';
+import {pageChannel, telling, type DuePage} from './model.ts';
+
+/** One message a provider took for one alert: a page, or only the news that an outage grew. */
+export type Sent = {alert: string; member: string | null; channel: 'email' | 'text'; step: number; rule: string | null; urgency: 'high' | 'low'; told: boolean; at: number};
+/** Page the person; tell them by mail that their outage grew; or send nothing, because they already know. */
+export type Choice = {send: 'page'} | {send: 'tell' | 'nothing'; with: string | null};
+
+export const toldDetail = 'Told by mail; not paged again';
+export const togetherDetail = 'Paged once for this outage, through another of its alerts';
+const recent = 5 * 60_000;
+// An alert accepted just before a sweep may have been stored just after that sweep read its alerts.
+const margin = 10_000;
+
+/** Decided when a message is due, from what was really sent. Only an accepted page that already showed something at least
+ * as bad, at this step, spares a person another one. A page that failed, or an escalation that ended, spares nobody. */
+export function choose(outage: Outage, {alert, run, record}: DuePage, sent: Sent[], now: number): Choice {
+  const own = outage.find(down => down.alert.id === alert.id)!, level = own.levelAt(now), channel = pageChannel(record.contact);
+  const same = sent.filter(row => row.alert !== alert.id && row.member === record.member && row.channel === channel);
+  const page = telling(run) ? undefined : same.findLast(row => {
+    if (row.told || row.step < record.step || row.step === record.step && row.rule !== record.rule?.id && !(row.urgency === 'high' && run.urgency === 'low')) return false;
+    if (now - row.at >= recent && outage.find(down => down.alert.id === row.alert)?.alert.onCall?.state !== 'running') return false;
+    // Once everything that page named is over, what is still down is news.
+    const shown = outage.filter(down => down.opened <= row.at);
+    return shown.some(down => down.ended === null) && !worse(level, worstOf(shown.map(down => down.levelAt(row.at))));
+  });
+  if (!telling(run) && !page) return {send: 'page'};
+  if (channel === 'text') return {send: 'nothing', with: page!.alert};
+  const named = same.findLast(row => row.at === now || own.opened + margin <= row.at);
+  return named ? {send: 'nothing', with: named.alert} : {send: 'tell', with: page?.alert ?? null};
+}
+
+/** The due pages in the order they are sent: one queue for each outage, its worst alert first. */
+export function queues<T extends {page: DuePage}>(state: State, attempts: T[], now: number): {outage: Outage | null; attempts: T[]}[] {
+  const all = outages(state), found = new Map<unknown, {outage: Outage | null; attempts: T[]}>();
+  for (const attempt of attempts) {
+    const outage = outageOf(all, attempt.page.alert) ?? null, key = outage ?? attempt.page.alert.id;
+    if (!found.has(key)) found.set(key, {outage, attempts: []});
+    found.get(key)!.attempts.push(attempt);
+  }
+  for (const {outage, attempts} of found.values()) {
+    const level = ({alert}: DuePage) => outage?.find(down => down.alert.id === alert.id)?.levelAt(now);
+    // Stable sorting retains saved rule order within a channel. A tied email goes first.
+    attempts.sort((a, b) => {
+      const left = level(a.page), right = level(b.page);
+      return (left && right ? byLevel(left, right) : 0) || a.page.record.dueAt.localeCompare(b.page.record.dueAt);
+    });
+  }
+  return [...found.values()];
+}
+
+const channels = {email: 'email', sms: 'text'} as const;
+/** What the providers have taken for an outage so far. */
+export async function sentFor(db: D1Database, outage: Outage): Promise<Sent[]> {
+  const alerts = new Map<string, Alert>(outage.map(({alert}) => [alert.id, alert]));
+  const {results} = await db.prepare(`SELECT id,alert,member,step,detail,created_at AS at FROM oc_page_deliveries
+    WHERE status='sent' AND alert IN (SELECT value FROM json_each(?)) ORDER BY created_at,rowid`).bind(JSON.stringify([...alerts.keys()]))
+    .all<{id: string; alert: string; member: string | null; step: number; detail: string | null; at: number}>();
+  return results.flatMap(({id, detail, ...row}): Sent[] => {
+    const split = id.indexOf(':'), record = alerts.get(row.alert)!.onCall?.records.find(record => record.id === id.slice(split + 1));
+    return record ? [{...row, channel: channels[id.slice(0, split) as keyof typeof channels], rule: record.rule?.id ?? null, urgency: record.rule?.urgency ?? 'high', told: detail === toldDetail}] : [];
+  });
+}

@@ -26,6 +26,12 @@
 .alert-runbook li { margin: 10px 0; }
 .alert-page input,.alert-page select,.alert-page textarea { min-height: 44px; }
 .alert-page small { font-size: 13px; }
+.alert-together { margin: 24px 0; padding: 16px 20px; border: 1px solid var(--oc-line); border-radius: var(--oc-radius-card); background: var(--oc-paper); }
+.alert-together h3 { margin: 0 0 8px; font-size: 18px; }
+.alert-together ul { padding: 0; margin: 0; list-style: none; }
+.alert-together li { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0 16px; padding: 8px 0; }
+.alert-together li span { font-size: 13px; color: var(--oc-ink-soft); }
+.alert-together p { margin: 8px 0 0; }
 .alert-notifications { margin: 24px 0; }
 .alert-notifications h3 { margin: 0 0 12px; font-size: 18px; }
 .alert-notifications p { margin: 6px 0; }

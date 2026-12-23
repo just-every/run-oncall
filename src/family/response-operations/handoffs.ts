@@ -131,8 +131,8 @@ function source(input: unknown): HandoffSource {
   if (i.service !== v.id) fail("Handoff source incident/service mismatch");
   return structuredClone(s);
 }
-// Live agent authority is never part of a reviewed service copy.
-function handoffService({checklistStanding, templateDelegation, groupingDelegation, ...service}: Service) { return service; }
+// Live agent authority and paging settings are never part of a reviewed service copy.
+function handoffService({checklistStanding, templateDelegation, groupingDelegation, pageTogether, ...service}: Service) { return service; }
 
 export async function sourceSnapshot(state: State, incidentId: string): Promise<{ source: HandoffSource; sourceHash: string; serviceHash: string }> {
   const incident = state.incidents.find(i => i.id === incidentId);
