@@ -7,14 +7,15 @@ import {writeFileSync} from 'node:fs'
 import {createHash, randomBytes, randomUUID} from 'node:crypto'
 import {agentRuntime} from './agent-door-runtime.mjs'
 
-const start = Date.parse('2027-01-18T15:00:00Z'), minute = 60_000, trace = [], ledger = []
+const start = Date.parse('2027-01-18T15:00:00Z'), minute = 60_000, trace = [], ledger = [], relay = 'https://relay.example.test/api/managed-mail/'
 let now = start
 async function scenario(bindings, run) {
   now = start; ledger.length = 0
   const w = await agentRuntime({clock:now, pagingRecorder:{bindings, async fetch(request) {
     const {to} = await request.json()
+    if (request.url === relay + 'reach') return Response.json({reachable:true})
     ledger.push({at:now, to:[to].flat()[0]})
-    return Response.json({id:'receipt-' + ledger.length})
+    return request.url === relay + 'send' ? Response.json({accepted:true, queued:true, messageId:`<${ledger.length}@relay.example.test>`}, {status:202}) : Response.json({id:'receipt-' + ledger.length})
   }}})
   const ask = async (name, args = {}, refusal) => {
     const reply = await w.tool(name, args), error = reply.result?._meta?.['com.runeditrun/error'] ?? reply.body?.error
@@ -107,6 +108,29 @@ try {
     const sentAt = now
     for (let at = now + minute; at <= sentAt + 15 * minute; at += minute) await to(at)
     assert.deepEqual(ledger, [{at:sentAt + minute, to:'tom@example.invalid'}], 'One page, to the person named, on the next scheduled minute')
+  })
+
+  // The first person has only a text rule, and texts go to the owner alone. Their page is refused, so the answer names the next person at once, and so it happens.
+  await scenario({MAIL_PROVIDER:'rer', MAIL_RECIPIENTS:'owner', MAIL_API_KEY:randomBytes(32).toString('hex'), MAIL_FROM:'Oncall <oncall@example.test>', MAIL_RELAY_URL:relay + 'send', TEXT_RELAY_URL:relay + 'text'}, async ({w, ask, act, to, owner}) => {
+    const address = w.context.person.email, side = member => ({anchorLocal:'2027-01-13T09:00', periodDays:7, members:[member], ambiguity:'earlier'})
+    await act('oncall.responders.create', {id:'tom', name:'Tom Reed', email:'tom@example.invalid', revision:0, agreement:{confirmed:true, evidence:'Tom agreed on 17 January 2027'}})
+    for (const [member, revision, type, to] of [[owner.id, 0, 'email', address], ['tom', 1, 'sms', '']]) {
+      const saved = await w.http('/api/members/' + member + '/notification-rules', {revision, contacts:[{id:'c', type, label:'Work', address:to, countryCode:null}], rules:[{id:'page', contact:'c', urgency:'high', delayMinutes:0}]})
+      assert.equal(saved.status, 200, await saved.text())
+    }
+    await act('oncall.schedules.create', {schedule:{id:'booking-rota', name:'Booking rota', service:'booking', revision:0, timezone:'Europe/London', validFrom:'2027-01-13T09:00:00.000Z', validUntil:null,
+      primary:side('tom'), backup:side(owner.id), overrides:[]}})
+    await act('oncall.policies.save_rota', {service:'booking', scheduleId:'booking-rota', revision:0, secondStep:'backup', primaryWaitSeconds:900, backupWaitSeconds:300, retrySeconds:60, maxAttempts:3, acceptUnreachable:['tom']})
+    const {message, people} = reach(await ask('oncall.policies.read_rota', {service:'booking'}), 'critical')
+    assert.deepEqual(people.map(row => [row.member, row.paged, row.afterSeconds < 5]), [['tom', false, true], [owner.id, true, true]])
+    assert.match(message, /pages .+ \(backup\) by email at once, until someone acknowledges\. Not paged: Tom Reed \(primary\)/)
+    const key = randomBytes(32).toString('hex'), {endpoint} = await act('oncall.integrations.create_source', {id:'real', service:'booking', credential:{sha256:createHash('sha256').update(key).digest('hex')}, revision:0})
+    const posted = await w.request(endpoint, {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer ' + key},
+      body:JSON.stringify({source:'real', eventId:'down', service:'booking', environment:'production', key:'down', generation:'down-1', intent:'trigger', severity:'critical', title:'Booking API down', observedAt:new Date(now).toISOString(), evidence:''})})
+    assert.equal(posted.status, 201, await posted.text())
+    const sentAt = now
+    for (let at = now + minute; at <= sentAt + 25 * minute; at += minute) await to(at)
+    assert.deepEqual(ledger, [{at:sentAt + 2 * minute, to:address}], 'The next person is mailed in the minute after the refusal')
   })
 
   // The same service on an installation with no sender: the rota names Alex, and nobody can be paged.
