@@ -46,6 +46,18 @@ export async function pagerDutyWorkspace() {
     assert.ok(gaps.some(g=>g.id==='PRT0002'&&g.reason.includes('final coverage differs')))
     assert.ok(gaps.some(g=>g.id==='PRT0003'&&g.reason.includes('minute precision')))
     ok(await call('discard',{planId:unsafe.planId}))
+    // The night half of a follow-the-sun rota runs past local midnight.
+    const night=structuredClone(source),nights=night.schedules[2].schedule
+    nights.schedule_layers[1].restrictions=[{type:'weekly_restriction',start_day_of_week:1,start_time_of_day:'21:00:00',duration_seconds:43200}]
+    const [first,second]=nights.final_schedule.rendered_schedule_entries.filter((_,i)=>i!==1)
+    nights.final_schedule.rendered_schedule_entries=[{...first,end:'2026-11-03T02:00:00Z'},
+      {start:'2026-11-03T02:00:00Z',end:'2026-11-03T14:00:00Z',user:nights.schedule_layers[1].users[0].user},
+      {...second,start:'2026-11-03T14:00:00Z'},nights.final_schedule.rendered_schedule_entries[3]]
+    const overnight=ok(await door.preview('pagerduty',Buffer.from(JSON.stringify(night))))
+    const carried=ok(await call('account-preview',{planId:overnight.planId,reviewedFingerprint:overnight.fingerprint}))
+    assert.deepEqual(carried.differences.filter(d=>d.id==='PRT0002'&&d.kind==='schedules'&&d.field==='*'),[])
+    assert.equal(carried.applied.schedules,4)
+    ok(await call('discard',{planId:overnight.planId}))
     const plan=ok(await door.preview('pagerduty',bytes)),base={planId:plan.planId,reviewedFingerprint:plan.fingerprint}
     const unmatched=ok(await call('account-preview',base))
     const linked=ok(await call('account-preview',{...base,peopleLinks}))
