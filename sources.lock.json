@@ -8072,7 +8072,7 @@
       "executable": false
     },
     "tests/direct-escalation.mjs": {
-      "sha256": "8c0a1fcb6a97f2584cfedb9f5e49431f40e0accb86d9e91be0b2d03e215e667d",
+      "sha256": "710bd8603e976e649a0c47f55e1539764f71f71a494f08b1113319830c986e68",
       "executable": false
     },
     "tests/email-fixtures.mjs": {
