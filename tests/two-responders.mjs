@@ -465,9 +465,18 @@ async function exercise(w) {
   await advance(300)
   await advance(180)
   await check('Long outage',[[1,0,'retry',0],[2,1,'retry',0]])
+  // An agent reads why nobody was paged. With no text sender, readiness says that nobody else is told.
+  assert.equal((await w.adopt()).status, 200)
+  const {pages:owed}=await reader.check('Long outage','team',{retry:2})
+  for(const {reason} of owed)assert.match(reason,/mail service/i)
+  const waitingPages=async()=>(await api('readiness')).signals.find(row=>row.id==='waiting-pages')
+  const waits=await waitingPages()
+  assert.deepEqual([waits.state,waits.values.waiting,waits.values.ownerToldByText],['failing',2,false])
+  assert.match(waits.reason,/nobody is told/)
   unavailable=false
   await advance(60)
   await check('Long outage',[primary,[2,1,'sent']])
+  assert.equal((await waitingPages()).state,'degraded','The gap is known before mail stops')
   const late=receipts.filter(r=>r.text.startsWith('Long outage'))
   assert.ok(late.length&&late.every(r=>r.text.includes('Paging began: '+beganAt.slice(0,16).replace('T',' ')+' UTC')),'A late page says when it was due')
   console.log('PASS a relay outage longer than the whole rota escalation loses no page')

@@ -39,6 +39,7 @@ export function incidentReader(w, inspect, secrets) {
     assert.deepEqual(listed.acknowledged, answer ? {by:answer.actor, at:answer.at} : null, 'The alert list names who answered')
     assert.deepEqual((await inspect(name)).runs, runs, 'Read changed the run or page log')
     for (const page of evidence.pages) {
+      assert.equal(typeof page.reason, page.handoff === 'accepted' ? 'undefined' : 'string', 'A page that was not accepted says why')
       assert.equal(page.alert, alert.id)
       assert.equal(page.channel, 'email')
       assert.equal(page.delivery, page.handoff === 'skipped' ? 'not_applicable' : 'unknown')

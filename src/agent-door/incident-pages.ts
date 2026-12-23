@@ -2,14 +2,15 @@ import type { Bindings } from '../auth.server'
 import type { Alert } from '../family/response-operations/domain'
 import { handoffOf, type Delivery } from '../paging/deliveries'
 import { toldDetail } from '../family/response-operations/on-call-notifications/together'
+import { missingOwnerPhone } from '../paging/text-relay'
 import { ToolRefusal, type ToolContext } from '../modules/agent-door/index'
 import { nativeAccess } from './native'
 import { pagingConfiguration, visibleIncidents } from './incident-list'
 
-export type Page = Pick<Delivery, 'alert' | 'member' | 'step' | 'status' | 'attempts' | 'nextAttempt' | 'updatedAt'> &
+export type Page = Pick<Delivery, 'alert' | 'member' | 'step' | 'status' | 'attempts' | 'nextAttempt' | 'updatedAt' | 'detail'> &
   { channel: 'email' | 'sms'; uncertain: number }
 
-export const pageColumns = `alert, member, step, status, attempts, next_attempt AS nextAttempt, updated_at AS updatedAt,
+export const pageColumns = `alert, member, step, status, attempts, next_attempt AS nextAttempt, updated_at AS updatedAt, detail,
         CASE WHEN id GLOB 'email:*' THEN 'email' ELSE 'sms' END AS channel,
         detail IN ('Mail provider outcome unknown', 'Text relay outcome unknown') AS uncertain`
 
@@ -32,13 +33,15 @@ function summarize(rows: Page[], limit = 50) {
     if (outcome === 'accepted' && row.member) members.add(row.member)
   }
   // Bound the wire result independently of the totals. Never return rule IDs
-  // (embedded in page IDs), destinations, provider references or raw details.
+  // (embedded in page IDs), destinations or provider references. A reason is Oncall's own sentence, never the provider's.
   const pages = rows.slice(0, limit).map(row => {
     const outcome = handoff(row)
+    const reason = outcome === 'accepted' ? null : row.detail?.startsWith(missingOwnerPhone) ? missingOwnerPhone : row.detail
     return {
       alert: row.alert, member: row.member, step: row.step, channel: row.channel, attempts: row.attempts,
       handoff: outcome, delivery: outcome === 'skipped' ? 'not_applicable' : 'unknown',
       updatedAt: new Date(row.updatedAt).toISOString(),
+      ...(reason ? { reason } : {}),
       ...(outcome === 'retry' ? { retryAt: new Date(row.nextAttempt).toISOString() } : {}),
     }
   })

@@ -24,7 +24,8 @@ function pagingRow(row:MatrixRow,channels:PagingChannels):MatrixRow {
 
 /** Native readiness projection; each door retains its own current authority and read audit. */
 export async function assembleReadiness(env:Bindings,now=Date.now(),ownerSignedIn=false):Promise<Readiness> {
-  const [release,signals,mail,channels]=await Promise.all([readinessMatrix(env.DB),readinessSignals(env.DB,now),observeSignInMail(env),readPagingChannels(env.DB,env)]);
+  const channels=await readPagingChannels(env.DB,env);
+  const [release,signals,mail]=await Promise.all([readinessMatrix(env.DB),readinessSignals(env.DB,now,channels),observeSignInMail(env)]);
   const matrix=release.map(row=>row.id==='paging'?pagingRow(row,channels):row);
   const complete=mail.state!=='unavailable'&&!signals.some(row=>row.state==='unavailable')&&!matrix.some(row=>row.observation?.state==='unavailable');
   return {observedAt:new Date(now).toISOString(),complete,

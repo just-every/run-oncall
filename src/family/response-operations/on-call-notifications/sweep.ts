@@ -5,6 +5,7 @@ import {pagingSnapshot} from '../../../paging-store';
 import {workspaceWrite} from '../../../workspace-store';
 import {claimEmailPages, closeInterruptedEmailPages, heldEmailPages, holdEmailPages, resumeEmailPages, sendClaimedEmailPage, skipPages, type Outcome} from './email';
 import {claimTextPages, closeInterruptedTextPages, dueTextRetries, retryTextPages, sendClaimedTextPage} from './text';
+import {tellOwnerMailIsSilent} from './mail-silent';
 import {advanceOnCall, startOnCall, type DuePage} from './model';
 import {lapseQuiets, problemQuiets} from '../../../quiet/model';
 import {holdDue} from '../../../hold-due';
@@ -110,5 +111,6 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
       .bind(JSON.stringify(idle), new Date(at).toISOString()).run();
   }
   await retryTextPages(db, env, relay, state, retries, at, isolated);
+  if (mail && relay) await isolated(() => tellOwnerMailIsSilent(db, env, relay, state, at));
   if (failures.length) throw new AggregateError(failures, 'On-call page settlement failed');
 }
