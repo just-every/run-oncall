@@ -107,7 +107,7 @@ What waits for one person about one alert, or about [one outage](#one-page-for-a
 
 Waiting pages stop at once when the alert is acknowledged, closed or recovered, when its pages are put on hold (the end of the hold pages again) or its urgency changes, or when the person may no longer be paged. Oncall gives up after 24 hours. An earlier version of Oncall gives most of them up: see [what to do before you put one back](going-back.md#put-back-an-earlier-version-of-oncall).
 
-During an outage Oncall asks with one waiting page each minute and sends the others as soon as the mail service answers. Every try counts towards the limit of 500 email pages an hour. Waiting pages can use at most 400 of them, so a new alarm is not held back. One page for an outage counts as one.
+During an outage Oncall asks with one waiting page each minute and, as soon as the mail service answers, sends the others whose time to be tried again has come. Every try counts towards the limit of 500 email pages an hour. Waiting pages can use at most 400 of them, so a new alarm is not held back. One page for an outage counts as one.
 
 The alert page names each person who is not paged yet, or not paged at all, and the page log says why. Every page email says when paging began. If the text relay is connected, the installation owner gets one text when a page has waited for more than a minute or the mail service refused it, at most once an hour. Without the text relay nobody can be told, and **Settings → Readiness** says so beforehand.
 
