@@ -1,3 +1,75 @@
+# 0.5.91 · 2026-12-23
+
+When something is down, Oncall now keeps trying until somebody answers, and an outage no longer has to bury people in copies.
+
+**A page that did not go out**
+
+- **It is sent again until somebody answers**, for up to 24 hours. That holds for every mail service, and when the mail service breaks off after it was asked. 0.5.90 tried such a page once.
+- **A refused address passes the page on.** When the mail service will not take a person's address, the next person is paged the next minute instead of after the full wait.
+- **Whoever comes on call is told.** When the rota changes hands while an alert is unanswered, the person who is first on call from then on is paged once.
+- **More than 500 page emails in an hour:** the rest wait for the next hour. Before, they were dropped.
+- **Oncall names who was not reached**, on the alert page and in the page log. With the text relay connected, the owner gets a text when mail is not working.
+
+**One page for an outage, if you want it**
+
+- Set **Alerts that page together** on a service. Alerts that open within the chosen minutes of the first one page a person once, name everything that is down, and are answered once. Something worse pages again.
+- It is off for the services you have, and 15 minutes for a service you add in the app.
+
+**A third person, if you want one**
+
+- Under **Paging policy** on a rota, choose who is paged when neither the first person nor the backup has answered.
+
+**Also new**
+
+- Someone without a password who confirmed their mailbox gets a sign-in link in each page, also when Oncall uses your own mail service.
+- A full history no longer stops an agent's acknowledgement or a page asked for by hand.
+- The line at the top that says who wakes people names the services for which you still need your other pager.
+- A recovery reported by the monitor counts as evidence when you close an incident.
+
+Limits:
+
+- When the mail service gives no answer, Oncall cannot know whether the mail arrived and sends it again after 1 minute, then 2, then every 5. Somebody can get the same page more than once.
+- After a long silence of the mail service, a page can leave up to 5 minutes after it is back.
+- With one page for an outage, an alert that joins after the answer goes to the person who answered as an **Oncall update** by email. If that email is refused, nobody else is paged for that alert; its page log shows it.
+- A text is tried once, and once more only when the relay asks for it. Give everybody on call an email rule too.
+- In a full history, declaring a new incident is still refused until you make room.
+- Pages that 0.5.90 already gave up are not sent afterwards. Look at your open alerts once after the upgrade.
+- Oncall sends email and texts. It cannot make phone calls. A copy on your own computer pages nobody.
+
+### Upgrade from 0.5.90
+
+Upgrade from v0.5.90, best when no escalation is running and no page waits. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session, and check the serving installation database directly in one fresh read:
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+Two zero counts mean that nothing is under way. If they are not zero, let paging finish and check again. If mail is failing now, do not wait: this version is the cure. The upgrade itself pages nobody. In a rehearsal with an open alert, a held one and a waiting page, the waiting page went out when the mail service was back, and nothing else was sent.
+
+No new migration. Keep 0189 to 0194, the same stores and bindings, a protected archive, the project pin at rer 0.2.279 and the installed launcher at 0.2.279 or later. For hosted D1, record a Time Travel bookmark and serving Worker version immediately before upgrade. Keep PagerDuty primary until your own rehearsal has paged each person.
+
+After the upgrade:
+
+1. Refresh tool discovery.
+2. Look at the open alerts whose page log shows a failed page. 0.5.90 gave those up and nobody is paged for them now; acknowledge them or page somebody.
+3. Read status `retry` as a page that Oncall will send again by itself. Do not page the same person again for it.
+4. Offer the owner the two new choices, and change neither without them: **Alerts that page together** on a service, and a third person in the rota's paging policy (`thirdStep` in `oncall.policies.save_rota`).
+5. Give everybody on a rota an email rule without delay for high urgency, also people who get texts, and have each person confirm their mailbox. Then send one test alarm per service: let the first person leave it unanswered once, so that the backup and the third person are paged.
+
+### Return to 0.5.90
+
+Use the same stores and bindings. No migration needs reversing. An administrator does these four things first, in this order; skipping one can lose a page or send one for every alert.
+
+1. **Choose Nobody else as the third person on every rota.** 0.5.90 never pages that person, and refuses to export its paging records while one is named.
+2. **Turn Alerts that page together off on every service.** 0.5.90 pages once for every alert and refuses to prepare a handoff while the setting is on.
+3. **Wait until no page is waiting and no open alert is still being escalated.** Repeat the two zero counts above. 0.5.90 gives up a page whose first try failed. If you cannot wait, tell those people yourself and acknowledge the alerts.
+4. **Get people's records under 1 MB**, as **Settings → Readiness** shows under **Room for people’s records**. Above it, 0.5.90 refuses more than this version does.
+
+The guide `docs/going-back.md` says the same with where to click. Neither going back nor coming forward again pages anybody by itself. Keep incidents, pages, approvals and receipts. Never rewind the store, replay work or resend a page.
+
 # 0.5.90 · 2026-12-23
 
 Two faults that could lose a page are gone: one when your Business's mail service did not answer for a moment, and one when the history in Oncall was full.
