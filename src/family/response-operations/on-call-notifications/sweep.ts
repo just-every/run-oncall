@@ -3,9 +3,9 @@ import {pagingMail} from '../../../mail.server.mjs';
 import {textRelay} from '../../../paging/text-relay';
 import {pagingSnapshot} from '../../../paging-store';
 import {workspaceWrite} from '../../../workspace-store';
-import {claimEmailPages, closeInterruptedEmailPages, dueEmailChecks, recheckEmailPages, sendClaimedEmailPage} from './email';
+import {claimEmailPages, closeInterruptedEmailPages, dueEmailChecks, recheckEmailPages, refusedEmailPages, sendClaimedEmailPage} from './email';
 import {claimTextPages, closeInterruptedTextPages, dueTextRetries, retryTextPages, sendClaimedTextPage} from './text';
-import {advanceOnCall, startOnCall, type DuePage} from './model';
+import {advanceOnCall, endStepWait, startOnCall, type DuePage} from './model';
 import {lapseQuiets, problemQuiets} from '../../../quiet/model';
 import {holdDue} from '../../../hold-due';
 import {heldByWindow} from '../imported-window';
@@ -17,12 +17,13 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
   const at = Date.now(), mail = pagingMail(env), relay = textRelay(env);
   if (mail) await closeInterruptedEmailPages(db, at);
   if (relay) await closeInterruptedTextPages(db, at);
-  const [due, retries, checks] = await Promise.all([
+  const [due, retries, checks, refused] = await Promise.all([
     db.prepare('SELECT alert FROM oc_on_call_due WHERE due_at<=julianday(?)').bind(new Date(at).toISOString()).all<{alert: string}>().then(read => read.results.map(row => row.alert)),
     dueTextRetries(db, at),
     mail ? dueEmailChecks(db, at) : [],
+    mail ? refusedEmailPages(db, at) : [],
   ]);
-  if (!due.length && !retries.length && !checks.length) return;
+  if (!due.length && !retries.length && !checks.length && !refused.length) return;
   await expirePageBudgets(db, at);
 
   const snapshot = await pagingSnapshot(db), state = snapshot.workspace;
@@ -33,13 +34,14 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
     try {await work();} catch (error) {failures.push(error);}
   };
   let saved = true;
-  if (due.length) {
+  if (due.length || refused.length) {
     const before = JSON.stringify(state.alerts), revision = state.revision;
     // An alert still open when its maintenance or quiet time ends pages now, before its due rules are collected.
     lapseWindows(state, new Set(due), at);
     lapseQuiets(state, new Set(due), at);
     const channels = {email: !!mail, text: !!relay};
     startOnCall(state, snapshot.archive.policies, snapshot.archive.schedules, at, channels);
+    for (const page of refused) endStepWait(state, page, at);
     const pages = advanceOnCall(state, snapshot.archive.schedules, at, channels);
     if (before !== JSON.stringify(state.alerts)) {
       const token = crypto.randomUUID();

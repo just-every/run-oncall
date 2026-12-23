@@ -1,6 +1,6 @@
 import {directPolicies,type DirectPolicy} from '../../../schedule-coordination/direct.ts'
 import {boundary,currentDirect,enterLevel,totalSteps,type DirectTiming} from './direct.ts'
-import {epochKeys,raisedText,recordBase,runs,type OnCallAfter,type OnCallEpoch,type OnCallRaise} from './epoch.ts';
+import {currentRecord,epochKeys,raisedText,recordBase,runs,type OnCallAfter,type OnCallEpoch,type OnCallRaise} from './epoch.ts';
 import {liveQuiet,quietEnd,type Quiet} from '../../../quiet/model.ts';
 import {coverage,scheduleServices,type Schedule} from '../schedules.ts';
 import {servicePolicy,type EscalationPolicy} from '../escalation.ts';
@@ -287,6 +287,30 @@ export function stopOnCall(state:State,now:number) {
     const reason = stopReason(state,alert);if(!reason)continue;
     end(run,'stopped',now,reason);
   }
+}
+/** The mail service refused a page for good and nobody else was told in its step. Waiting any longer reaches nobody,
+ * so the step's wait ends now and the next person is due. A rule still to come in the step keeps its time. */
+export function endStepWait(state:State,{alert:id,record:recordId}:{alert:string;record:string},now:number) {
+  const run = state.alerts.find(alert=>alert.id===id)?.onCall;
+  if(run?.state!=='running')return;
+  const policy = run.policy, refused = run.records.find(r=>r.id===recordId);
+  const step = run.records.filter(r=>r.step===run.step&&currentRecord(run,r));
+  if(!refused||!step.includes(refused)||step.some(r=>r.state==='pending'))return;
+  const from = policy.secondStep==='direct' ? boundary(run.startedAt,policy,run.step-1) : Date.parse(run.startedAt);
+  const last = Math.max(...step.map(r=>Date.parse(r.dueAt)))-from;
+  if(policy.secondStep==='direct') {
+    // Later passes reuse the level's wait, so only the first pass may shorten it.
+    const wait = Math.max(1,Math.floor((now-from)/60000),last/60000+1);
+    if(run.step>policy.waits.length||run.step===totalSteps(policy)||wait>=policy.waits[run.step-1])return;
+    policy.waits[run.step-1] = wait;
+    run.secondStepAt = iso(boundary(run.startedAt,policy,1));run.endsAt = iso(boundary(run.startedAt,policy,run.step));
+  } else {
+    const wait = Math.max(1,Math.floor((now-from)/1000),last/1000+1);
+    if(run.step!==1||policy.secondStep!=='backup'||wait>=policy.primaryWaitSeconds)return;
+    policy.primaryWaitSeconds = wait;
+    run.secondStepAt = iso(from+wait*1000);run.endsAt = iso(from+(wait+policy.backupWaitSeconds)*1000);
+  }
+  refused.outcome = 'Refused by the mail service; the next step began without waiting';
 }
 /** Record due rules and hand page attempts to the scheduled sender. A rule for a channel that is off says so in its record. */
 export function advanceOnCall(state:State,schedules:Schedule[],now:number,channels:EnabledChannels) {

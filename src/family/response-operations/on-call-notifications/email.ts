@@ -1,3 +1,4 @@
+import {unknownOutcome} from '../../../paging/deliveries';
 import {pageStarts} from '../../../paging/page-starts';
 import type {Bindings} from '../../../auth.server';
 import {ownerAddress, pagingMail} from '../../../mail.server.mjs';
@@ -145,7 +146,7 @@ export async function sendClaimedEmailPage(db: D1Database, env: Bindings, mail: 
   }
   if (!answer) {
     await pageStarts(env.DB).settlement().prepare("UPDATE oc_page_deliveries SET status='skipped',attempts=attempts-1,detail=?,updated_at=? WHERE id=? AND status='sending' AND attempts=?")
-      .bind('Business email permission unavailable', Date.now(), id, attempt.attempt).run();
+      .bind(notAllowed, Date.now(), id, attempt.attempt).run();
     return 'answered';
   }
   // Which HTTP answer came back tells a service in trouble from one that may have taken the mail.
@@ -203,7 +204,8 @@ async function notHanded(env: Bindings, {id, attempt}: Attempt, detail: string) 
 
 const unanswered = 'The mail service did not answer. Asked again each minute while this alert waits for someone';
 const unknown = 'Mail provider outcome unknown';
-export const refused = 'Refused by the mail service';
+const refused = 'Refused by the mail service';
+const notAllowed = 'Business email permission unavailable';
 /** A page nobody answered in a day is no longer news, and the longest a provider here remembers its delivery ID. */
 const owedFor = 86_400_000;
 
@@ -212,6 +214,15 @@ type Waiting = {id: string; alert: string; attempts: number; made: number};
 export async function dueEmailChecks(db: D1Database, at: number) {
   return (await db.prepare(`SELECT id,alert,attempts,created_at AS made FROM oc_page_deliveries WHERE id GLOB 'email:*' AND status='retry'
     AND next_attempt<=? ORDER BY next_attempt,id LIMIT 50`).bind(at).all<Waiting>()).results;
+}
+
+/** Pages of running escalations that the mail service refused in the last minutes, where nobody else in the step can have been told. */
+export async function refusedEmailPages(db: D1Database, at: number) {
+  return (await db.prepare(`SELECT d.alert,substr(d.id,7) AS record FROM oc_page_deliveries d
+    WHERE d.id GLOB 'email:*' AND d.status IN ('failed','skipped') AND d.next_attempt>=? AND (d.detail GLOB ? OR d.detail=?)
+    AND EXISTS(SELECT 1 FROM oc_on_call_due q WHERE q.alert=d.alert)
+    AND NOT EXISTS(SELECT 1 FROM oc_page_deliveries WHERE alert=d.alert AND step=d.step AND (status IN ('sending','sent','retry') OR ${unknownOutcome}))`)
+    .bind(at - 600_000, refused + '*', notAllowed).all<{alert: string; record: string}>()).results;
 }
 
 // Whoever waits through a second page of the same alert gets that one, not both at once.
