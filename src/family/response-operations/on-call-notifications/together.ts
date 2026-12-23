@@ -28,7 +28,9 @@ export function choose(outage: Outage, {alert, run, record}: DuePage, sent: Sent
     return shown.some(down => down.ended === null) && !worse(level, worstOf(shown.map(down => down.levelAt(row.at))));
   });
   if (!telling(run) && !page) return {send: 'page'};
-  if (channel === 'text') return {send: 'nothing', with: page!.alert};
+  // A text cannot say that it is only news, so an alert that no message to this person has named yet is texted like a page.
+  if (channel === 'text') return sent.some(row => row.member === record.member && (row.alert === alert.id || row.at === now || own.opened + margin <= row.at))
+    ? {send: 'nothing', with: page!.alert} : {send: 'page'};
   const named = same.findLast(row => row.at === now || own.opened + margin <= row.at);
   return named ? {send: 'nothing', with: named.alert} : {send: 'tell', with: page?.alert ?? null};
 }
