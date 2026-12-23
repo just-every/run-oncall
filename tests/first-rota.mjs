@@ -89,7 +89,7 @@ try {
   assert.equal(firstPage.member, rota.now.primary.id);
   assert.equal(firstPage.contact.address, email);
   assert.equal(firstPage.sender, 'none');
-  assert.equal(firstPage.outcome, 'Notification recorded');
+  assert.match(firstPage.outcome, /^Not sent/, 'With no sender the record says that nobody was reached');
   assert.deepEqual(await w.outboundRequests(), []);
   const seeded = await snapshot();
   await apply();

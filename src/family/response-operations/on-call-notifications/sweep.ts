@@ -37,8 +37,9 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
     // An alert still open when its maintenance or quiet time ends pages now, before its due rules are collected.
     lapseWindows(state, new Set(due), at);
     lapseQuiets(state, new Set(due), at);
-    startOnCall(state, snapshot.archive.policies, snapshot.archive.schedules, at, {email: !!mail, text: !!relay});
-    const pages = advanceOnCall(state, snapshot.archive.schedules, at);
+    const channels = {email: !!mail, text: !!relay};
+    startOnCall(state, snapshot.archive.policies, snapshot.archive.schedules, at, channels);
+    const pages = advanceOnCall(state, snapshot.archive.schedules, at, channels);
     if (before !== JSON.stringify(state.alerts)) {
       const token = crypto.randomUUID();
       const writes = workspaceWrite(db, state, revision, {sql: 'EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)', values: [snapshot.revision]}, token);

@@ -1,5 +1,6 @@
 import type { Alert, Event, Incident, State } from '../family/response-operations/domain'
 import { firstAnswer } from '../family/response-operations/on-call-notifications/answer'
+import { isUnsent, recordOutcome } from '../family/response-operations/on-call-notifications/unsent'
 import { visibleIncidents } from './incident-list'
 import type { IntakeReceipt } from '../intake/model'
 import { ToolRefusal, type ToolContext } from '../modules/agent-door/index.ts'
@@ -57,8 +58,13 @@ export function projectAlert(state: Pick<State, 'events' | 'intakeReceipts'>, al
 function alertPaging(alert: Alert) {
   const run = alert.onCall
   if (!run) return null
-  const people = [...new Set(run.records.filter(record => record.step === run.step).flatMap(record => record.member ?? []))]
-  return { state: run.state, step: run.step, people, startedAt: run.startedAt, outcome: run.outcome ?? null }
+  const step = run.records.filter(record => record.step === run.step), unsent = step.filter(isUnsent)
+  const ids = (records: typeof step) => [...new Set(records.flatMap(record => record.member ?? []))]
+  const people = ids(step.filter(record => !unsent.includes(record)))
+  // Somebody whose only rules cannot send was never paged, however far the run has gone.
+  const notSent = ids(unsent).filter(member => !people.includes(member))
+    .map(member => ({ member, reason: recordOutcome(unsent.find(record => record.member === member)!) }))
+  return { state: run.state, step: run.step, people, ...notSent.length ? { notSent } : {}, startedAt: run.startedAt, outcome: run.outcome ?? null }
 }
 
 // A whole merge can touch the entire service. Index the input once while

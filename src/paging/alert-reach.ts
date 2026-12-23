@@ -55,7 +55,7 @@ async function simulate(env: Bindings, snapshot: PagingSnapshot, serviceId: stri
   // The scheduled job runs inside a step and again at its end. Repeats of a direct escalation reach the same levels.
   while (run.state === 'running' && run.step <= steps) {
     const end = Date.parse(!direct && run.step === 1 ? run.secondStepAt : run.endsAt);
-    for (const tick of [end - 1, end]) for (const page of advanceOnCall(state, schedules, tick)) due.add(page.record);
+    for (const tick of [end - 1, end]) for (const page of advanceOnCall(state, schedules, tick, channels)) due.add(page.record);
   }
   const people = await Promise.all(run.records.filter(record => record.step <= steps).map(async (record): Promise<Person> => {
     const role = direct ? 'responder' : record.step === 1 ? first : run.policy.secondStep === 'primary' ? 'primary' : 'backup';

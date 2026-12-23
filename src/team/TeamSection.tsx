@@ -9,6 +9,7 @@ import {failureMessage} from '../app/FailureLine';
 import {HttpFailure, request} from '../useWorkspace';
 import {Field, Form} from '../forms';
 import {TeamsPanel} from '../teams/TeamsPanel';
+import {UnreachableNotice} from '../paging/UnreachableNotice';
 import {MemberRow} from './MemberRow';
 import {TeamSignIn} from './TeamSignIn';
 import './team-section.css';
@@ -38,6 +39,7 @@ export function TeamSection() {
         <Field name="password" label="Password" type="password"/>
       </Form></section>}
       {admin && (adding || created) && <TeamSignIn name={created || undefined}/>}
+      {actor.role !== 'stakeholder' && <UnreachableNotice revision={s.revision} onTeam/>}
       <div className="team-members">{s.members.filter(member => !member.machine).map(member => admin && !member.erased ? <MemberEditor key={member.id} member={member} state={s} admin={admin} refresh={w.refresh} ownName={owner && member.id === actor.id}/> : <MemberRow key={member.id} member={member} nameEditor={owner && member.id === actor.id && <OwnName member={member} refresh={w.refresh}/>} admin={false} role={member.role} roleChanged={() => {}} accessAction={() => {}} resetAction={() => {}}/>)}</div>
     </section>
     <TeamsPanel state={s} actor={actor} refresh={w.refresh}/>

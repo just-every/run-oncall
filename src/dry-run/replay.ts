@@ -101,7 +101,7 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
     // Entering a step can move its round-robin turn, so this looks ahead on copies of all it can change.
     const copy = {...state, audit: [], alerts: [structuredClone(alert)], incidents: structuredClone(state.incidents.filter(row => row.alerts.includes(alert.id))),
       scheduleRecords: state.scheduleRecords?.map(row => row.kind === 'direct-escalation' ? structuredClone(row) : row)};
-    return advanceOnCall(copy, schedules, at).map(due => planned(due, at));
+    return advanceOnCall(copy, schedules, at, channels).map(due => planned(due, at));
   };
   // The live engine advances pages once a minute.
   const advance = (until: number) => {
@@ -114,7 +114,7 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
         lapseWindows(state, over, at);
         startOnCall(state, archive.policies, schedules, at, channels);
       }
-      for (const due of advanceOnCall(state, schedules, at)) sent.set(due.alert.id, [...(sent.get(due.alert.id) ?? []), planned(due, at)]);
+      for (const due of advanceOnCall(state, schedules, at, channels)) sent.set(due.alert.id, [...(sent.get(due.alert.id) ?? []), planned(due, at)]);
       clock = at;
     }
     clock = Math.max(clock, until === Infinity ? clock : until);

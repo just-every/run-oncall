@@ -7,7 +7,7 @@ Oncall pages from a [hosted installation](getting-started.md#host-for-your-team)
 Oncall does not watch your site itself. You need a monitor that notices a fault and [sends Oncall an alert](incidents.md#send-an-alert-event).
 
 1. Host Oncall with a mail sender. SendGrid, Resend and Cloudflare can page everyone on the rota. With `MAIL_RECIPIENTS=owner` only the owner is paged.
-2. In **Settings → Team**, give each person an email contact and a high-urgency rule with zero delay.
+2. In **Settings → Team**, give each person an email contact and a high-urgency rule with zero delay. Oncall cannot make phone calls: a phone rule is kept but sends nothing. Saving a rule says when it cannot send, and **On call** and **Settings → Team** name everyone on a rota, or with a rule of their own, who cannot be paged today.
 3. On the rota page, open **Paging policy**. Set in seconds how long Oncall waits for the first person, then choose **Page the backup after these waits**. Until you save them, the backup is never paged.
 4. Rehearse with a **critical** event: a warning has low urgency and does not use a high-urgency rule. Watch the mail arrive on each phone, open its link there and sign in. Let the first person stay silent once, so you see the backup's page too.
 
@@ -67,6 +67,7 @@ A healthy `GET /health` confirms storage availability. To check delivery, find t
 
 | Observation | What to check |
 | --- | --- |
+| A rule record says **Not sent** | Nothing here could send it, and the record says why: a phone rule, or no mail or text sender. Add an email rule in **Settings → Team**, or connect a sender. |
 | No run or no matching rule | Check the active service binding, assignment, urgency and each member's enabled rules. Adoption leaves direct policies paused. Imported rules stay held until the member enables them. |
 | Two rule records, no pages | Check for `sender: none`, future due times, a missed direct level or a stopped run. A rule record alone cannot confirm a handoff. |
 | One page, second member skipped with zero attempts | Read the refusal detail. Check the responder’s opt-in, current rule, address and Business permission. |

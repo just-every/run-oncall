@@ -48,13 +48,14 @@ export async function alertNotificationRunBrowser(page,context,{worker,setTime})
  };
  try {
   await send('two-rules');const alert=await find('two-rules'),recorded=structuredClone(alert.onCall);
-  let view=await read(alert);assert.equal(view.assignedTo.id,primary.id);assert.deepEqual(view.records.map(r=>r.rule.id),['first','later']);assert.deepEqual(view.records.map(r=>r.status),['due','waiting']);assert.deepEqual(view.records.map(r=>r.waitSeconds),[120,180]);
+  let view=await read(alert);assert.equal(view.assignedTo.id,primary.id);assert.deepEqual(view.records.map(r=>r.rule.id),['first','later']);assert.deepEqual(view.records.map(r=>r.status),['unsent','waiting']);assert.deepEqual(view.records.map(r=>r.waitSeconds),[120,180]);
   const anonymous=await worker.request('/api/on-call/notifications?alert='+alert.id);assert.equal(anonymous.status,401);
   let section=await open(alert),rows=section.getByRole('listitem');
   await expect(section.getByText(primary.name,{exact:true})).toBeVisible();await expect(section.getByText(backup.name,{exact:true})).toBeVisible();
   await expect(rows).toHaveCount(view.records.length);
   for(const [index,record] of view.records.entries()){await expect(rows.nth(index)).toContainText(record.contact.address);await expect(rows.nth(index)).toContainText('Step '+record.step);}
-  await expect(rows.nth(0)).toContainText('Due');await expect(rows.nth(1)).toContainText('Waiting');
+  await expect(rows.nth(0)).toContainText('Not sent');await expect(rows.nth(1)).toContainText('Waiting');
+  await expect(section.getByText('Nobody has been paged for this alert.')).toBeVisible();
   await proof('two-rules');
   // Changing today's settings never rewrites this alert's recorded recipients or rules.
   await request('/api/members/'+primary.id+'/notification-rules',{revision:1,contacts:[{...contacts[0],address:'synthetic-changed@example.test'}],rules:[]});

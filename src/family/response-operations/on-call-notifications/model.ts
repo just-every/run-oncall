@@ -7,6 +7,7 @@ import {servicePolicy,type EscalationPolicy} from '../escalation.ts';
 import {fail,updateAdmissionDecision,type Alert,type Event,type State} from '../domain.ts';
 import {isPageAlert} from '../../../manual-pages/page-alert.ts';
 import {heldByWindow,openingEvent} from '../imported-window.ts';
+import {unsentOutcome} from './unsent.ts';
 import {memberNotificationRules,type Contact,type NotificationRule} from './rules.ts';
 
 /** The alert retains the recipients, rules and times held for each step of its notification run. */
@@ -74,21 +75,22 @@ function stepRecords(state:State,run:OnCallRun,step:number,member:string|null,fr
   });
 }
 export type DuePage = {alert: Alert; run: OnCallRun; record: OnCallRecord};
-type EnabledChannels = {email:boolean;text:boolean};
+export type EnabledChannels = {email:boolean;text:boolean};
 export function pageChannel(contact: Contact | null) {
   return contact?.type==='email' ? 'email' : contact?.type==='sms' ? 'text' : null;
 }
-function recordDue(alert:Alert,run:OnCallRun,at:number,limit:number,options:{due:DuePage[]}|{defer:EnabledChannels}) {
+function recordDue(alert:Alert,run:OnCallRun,at:number,limit:number,options:{due:DuePage[];channels:EnabledChannels}|{defer:EnabledChannels}) {
+  const channels = 'defer' in options ? options.defer : options.channels;
   for(const record of run.records) {
     const recordedAt=Math.min(at,limit);
     if(record.state!=='pending'||Date.parse(record.dueAt)>recordedAt)continue;
     const channel=pageChannel(record.contact);
     if(channel) {
       // Admission leaves configured delivery channels pending for the scheduled sender.
-      if('defer' in options && options.defer[channel])continue;
+      if('defer' in options && channels[channel])continue;
       if('due' in options)options.due.push({alert,run,record});
     }
-    record.state='recorded';record.recordedAt=iso(recordedAt);record.outcome='Notification recorded';
+    record.state='recorded';record.recordedAt=iso(recordedAt);record.outcome=unsentOutcome(record.contact,channels)??'Notification recorded';
   }
 }
 function end(run:OnCallRun,state:'stopped'|'completed',at:number,outcome:string) {
@@ -286,8 +288,8 @@ export function stopOnCall(state:State,now:number) {
     end(run,'stopped',now,reason);
   }
 }
-/** Record due rules and hand page attempts to the scheduled sender. */
-export function advanceOnCall(state:State,schedules:Schedule[],now:number) {
+/** Record due rules and hand page attempts to the scheduled sender. A rule for a channel that is off says so in its record. */
+export function advanceOnCall(state:State,schedules:Schedule[],now:number,channels:EnabledChannels) {
   stopOnCall(state,now);
   const due:DuePage[] = [];
   for(const alert of state.alerts) {
@@ -303,19 +305,19 @@ export function advanceOnCall(state:State,schedules:Schedule[],now:number) {
         run.endsAt=iso(boundary(run.startedAt,run.policy,run.step));
         enterLevel(state,alert,run,row,next,now,stepRecords);
       }
-      if(run.state==='running')recordDue(alert,run,now,Date.parse(run.endsAt)-1,{due});
+      if(run.state==='running')recordDue(alert,run,now,Date.parse(run.endsAt)-1,{due,channels});
       continue;
     }
     const second = Date.parse(run.secondStepAt), ends = Date.parse(run.endsAt);
-    if(run.policy.secondStep==='none'&&now>=ends){recordDue(alert,run,now,ends-1,{due});end(run,'completed',now,'Escalation ended after step 1; no repeat');continue;}
+    if(run.policy.secondStep==='none'&&now>=ends){recordDue(alert,run,now,ends-1,{due,channels});end(run,'completed',now,'Escalation ended after step 1; no repeat');continue;}
     if(run.step===1&&now>=second&&run.policy.secondStep!=='none') {
-      recordDue(alert,run,now,second-1,{due});
+      recordDue(alert,run,now,second-1,{due,channels});
       for(const r of run.records)if(r.state==='pending'){r.state='stopped';r.outcome='Step 1 wait ended';}
       const schedule = schedules.find(s=>s.id===run.policy.scheduleId), held = schedule ? coverage(schedule,state.members,second) : null;
       run.records.push(...stepRecords(state,run,2,held?.[run.policy.secondStep]??null,second,now));
       run.step = 2;run.outcome = `Step 2 (${run.policy.secondStep} on call) recorded`;
     }
-    recordDue(alert,run,now,ends-1,{due});
+    recordDue(alert,run,now,ends-1,{due,channels});
     if(now>=ends)end(run,'completed',now,'Escalation ended after step 2; no repeat');
   }
   return due;

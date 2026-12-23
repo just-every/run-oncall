@@ -6,6 +6,7 @@ import {setAuditSubject} from '../../../audit-store.ts';
 import {notificationRulesView,writeNotificationRules} from './rules.ts';
 import {onCallNotifications} from './read.ts';
 import {pagingInputs, readPagingChannels} from '../../../paging/channels';
+import {ruleDelivery, unreachable} from './reach';
 import {withPages} from '../../../paging/run-pages.ts';
 
 type Dependencies = {
@@ -14,7 +15,7 @@ type Dependencies = {
   save: (db: D1Database, state: State, revision: number, guard: {sql: string; values: (string | number | null)[]}) => Promise<void>;
   guard: (c: any) => {sql: string; values: (string | number | null)[]};
 };
-async function ruleResponse(c: any, view: ReturnType<typeof notificationRulesView>) {
+async function ruleResponse(c: any, state: State, view: ReturnType<typeof notificationRulesView>) {
   const {email,text} = pagingInputs(c.env);
   let emailChoices:Record<string,boolean>|undefined;
   if (view.active && pagingMailMode(c.env)==='team' &&
@@ -29,7 +30,7 @@ async function ruleResponse(c: any, view: ReturnType<typeof notificationRulesVie
       emailChoices[r.id]=grants.results.some((g:{rule:string;scope:string})=>g.rule===r.id && g.scope===scope);
     }
   }
-  return c.json({...view, emailChoices, paging:email||text?'ON':'OFF', label:email||text?'Paging notification rules':'Recorded destinations only: never verified and never used for delivery'});
+  return c.json({...view, emailChoices, delivery: await ruleDelivery(c.env.DB, c.env, state, view.member), paging:email||text?'ON':'OFF', label:email||text?'Paging notification rules':'Recorded destinations only: never verified and never used for delivery'});
 }
 
 /** Contacts, notification rules and the provider outcomes held for each run. */
@@ -37,18 +38,24 @@ export function installOnCallNotifications(api: any, deps: Dependencies) {
   api.get('/api/members/:id/notification-rules', async (c: any) => {
     const state = await deps.state(c);
     if (!state.members.some(m => m.id === c.req.param('id') && !m.erased)) fail('Unknown member', 404);
-    return ruleResponse(c, notificationRulesView(state, c.req.param('id')));
+    return ruleResponse(c, state, notificationRulesView(state, c.req.param('id')));
   });
   api.post('/api/members/:id/notification-rules', async (c: any) => {
     const input = await deps.body(c), state = await deps.state(c), revision = state.revision;
     setAuditSubject(c.env.DB, 'member', c.req.param('id'));
     const result = writeNotificationRules(state, c.get('actor'), c.req.param('id'), input, new Date().toISOString());
     await deps.save(c.env.DB, state, revision, deps.guard(c));
-    return ruleResponse(c, result);
+    return ruleResponse(c, state, result);
   });
   api.get('/api/paging/channels', async (c: any) => {
     if (c.get('actor').role === 'stakeholder') fail('Current workspace member required', 403);
     return c.json(await readPagingChannels(c.env.DB, c.env));
+  });
+  // Who would be missed tonight, said while there is still time to mend it.
+  api.get('/api/paging/unreachable', async (c: any) => {
+    if (c.get('actor').role === 'stakeholder') fail('Current workspace member required', 403);
+    const state = await deps.state(c), {results} = await c.env.DB.prepare('SELECT data FROM paging_schedules').all();
+    return c.json({people: await unreachable(c.env.DB, c.env, state, results.map((row: {data: string}) => JSON.parse(row.data)), Date.now())});
   });
   api.get('/api/on-call/notifications', async (c: any) => {
     const state = await deps.state(c);

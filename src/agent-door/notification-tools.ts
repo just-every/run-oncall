@@ -1,5 +1,6 @@
 import type { Bindings } from '../auth.server'
 import {notificationRulesView,validateNotificationRules,type Contact,type NotificationRule} from '../family/response-operations/on-call-notifications/rules'
+import {ruleDelivery} from '../family/response-operations/on-call-notifications/reach'
 import {collisions} from '../family/response-operations/on-call-notifications/destinations'
 import {ToolRefusal,type ToolContext,type ToolDefinition} from '../modules/agent-door/index'
 import {nativeAccess,nativeActor,nativeAudit,nativeCall,persistNative,type NativeAccess} from './native'
@@ -47,6 +48,12 @@ function plan(env:Bindings,row:ReturnType<typeof current>,args:Args) {
   return {all,delta,conflicts:collisions(row,all,false)}
 }
 
+/** For each rule this call would add: null when it can send today, otherwise what stands in the way. */
+async function proposedDelivery(env:Bindings,access:NativeAccess,member:string,{all,delta}:ReturnType<typeof plan>) {
+  const every=await ruleDelivery(env.DB,env,access.state,member,all)
+  return Object.fromEntries(delta.rules.flatMap(r=>r.id in every?[[r.id,every[r.id]]]:[]))
+}
+
 export function notificationTools(env:Bindings):ToolDefinition[] {
   const base={clauses:['OC-027','OC-038'],untrusted:true,outputSchema:{type:'object' as const}}
   const load=async(args:Args,ctx:ToolContext,scope=write)=>current(await nativeAccess(env,ctx,scope,undefined,true),args)
@@ -58,7 +65,7 @@ export function notificationTools(env:Bindings):ToolDefinition[] {
   }
   return [{
     ...base,name:'oncall.policies.read_notifications',title:'Read member notification rules',
-    description:'Read rules, outstanding work and your unchanged additions. Optionally preview a revision-bound append and collisions. Addresses are omitted.',
+    description:'Read rules, outstanding work and your unchanged additions. Optionally preview a revision-bound append and collisions. Addresses are omitted. delivery names, for each rule that is on, why it cannot send today, or null.',
     scope:read,readOnly:true,classes:['standard','sensitive'],inputSchema:input({member:string,preview:input(proposal,Object.keys(proposal))},['member']),
     classify:async(args,ctx)=>{await load(args,ctx,read);return [...standard,...peopleFacts]},
     run:(args,ctx)=>nativeCall(async()=>{
@@ -67,16 +74,18 @@ export function notificationTools(env:Bindings):ToolDefinition[] {
       const preview=args.preview?plan(env,row,args.preview as Args):null
       if(!await env.DB.prepare('SELECT 1 WHERE '+access.guard.sql+' AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?)').bind(...access.guard.values,access.state.revision).first())
         throw new ToolRefusal('revision_conflict')
-      return {result:{...view(row),additions:receipts,outstanding:work,...preview?{preview:{revision:row.revision,
-        rules:preview.delta.rules,contacts:preview.delta.contacts.map(c=>c.id),conflicts:preview.conflicts}}:{}}}
+      return {result:{...view(row),delivery:await ruleDelivery(env.DB,env,access.state,row.member),additions:receipts,outstanding:work,...preview?{preview:{revision:row.revision,
+        rules:preview.delta.rules,contacts:preview.delta.contacts.map(c=>c.id),conflicts:preview.conflicts,
+          delivery:await proposedDelivery(env,access,row.member,preview)}}:{}}}
     }),
   },{
     ...base,...mutation,name:'oncall.policies.add_notifications',title:'Add member notification rules',
-    description:'Append rules at the current revision. Set enabled false on each rule to stage it. Business email must be staged for recipient opt-in. Other rules default to on. Editing the set retires prior Business email choices. No test page is sent.',
+    description:'Append rules at the current revision. Set enabled false on each rule to stage it. Business email must be staged for recipient opt-in. Other rules default to on. Editing the set retires prior Business email choices. No test page is sent. delivery in the answer says which rules cannot send, such as a phone rule.',
     inputSchema:input({member:string,...proposal,enabled:false},['member',...Object.keys(proposal)]),
     summary:async(args,ctx)=>{
       const access=await nativeAccess(env,ctx,write,undefined,true),row=current(access,args)
-      const {delta:{contacts:added,rules}}=plan(env,row,args)
+      const planned=plan(env,row,args),{delta:{contacts:added,rules}}=planned
+      const blocked=Object.entries(await proposedDelivery(env,access,row.member,planned)).filter(([,why])=>why)
       const contacts=[...row.contacts,...added]
       return {target:{id:row.member,name:memberName(access,row.member)},items:[
         'Adds '+rules.length+' rules at revision '+args.revision+' (current '+row.revision+'): '+rules.filter(r=>r.enabled===false).length+' OFF, '+rules.filter(r=>r.enabled!==false).length+' ON',
@@ -84,6 +93,7 @@ export function notificationTools(env:Bindings):ToolDefinition[] {
         'Texting '+(args.texting?'allowed':'off'),
         ...rules.map(r=>ruleText(r,contacts)),
         ...added.filter(c=>!rules.some(r=>r.contact===c.id)).map(c=>'Contact '+c.id+' added unused: '+destination(c)),
+        ...blocked.map(([id,why])=>'Rule '+id+' cannot send now: '+why),
         'Unchanged: '+row.rules.length+' existing rules ('+row.rules.filter(r=>r.enabled!==false).length+' ON)']}
     },
     committedResult:(args,ctx)=>committed(env,ctx,'oncall.policies.add_notifications',args),
@@ -95,7 +105,7 @@ export function notificationTools(env:Bindings):ToolDefinition[] {
         'Notification destinations conflict',{conflicts})
       const {stored,addition}=await append(env,access,ctx,row.member,delta,all,
         done=>receipt(env,ctx,'oncall.policies.add_notifications',args,{...view(done.stored),addition:done.addition}))
-      return {result:{...view(stored),addition},undo:{addition:addition.id}}
+      return {result:{...view(stored),addition,delivery:await ruleDelivery(env.DB,env,access.state,row.member)},undo:{addition:addition.id}}
     }),
     undo:reviewUndo(env),undoAvailable:reviewUndoAvailable(env),
   },{
