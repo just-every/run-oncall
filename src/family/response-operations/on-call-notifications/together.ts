@@ -1,6 +1,6 @@
 import type {Alert, State} from '../domain.ts';
 import {byLevel, worse, worstOf} from '../../../orchestration/level.ts';
-import {outageOf, outages, type Outage} from '../../../orchestration/outage.ts';
+import {leftAnswer, outageOf, outages, type Outage} from '../../../orchestration/outage.ts';
 import {pageChannel, telling, type DuePage} from './model.ts';
 
 /** One message a provider took for one alert: a page, or only the news that an outage grew. */
@@ -12,14 +12,16 @@ export const toldDetail = 'Told by mail; not paged again';
 export const togetherDetail = 'Paged once for this outage, through another of its alerts';
 const recent = 5 * 60_000;
 // An alert accepted just before a sweep may have been stored just after that sweep read its alerts.
-const margin = 10_000;
+export const margin = 10_000;
 
 /** Decided when a message is due, from what was really sent. Only an accepted page that already showed something at least
  * as bad, at this step, spares a person another one. A page that failed spares nobody. Once the escalation that sent it
  * has ended, it spares only the alerts that waited for somebody then: one that opens later is news. */
 export function choose(outage: Outage, {alert, run, record}: DuePage, sent: Sent[], now: number): Choice {
   const own = outage.find(down => down.alert.id === alert.id)!, level = own.levelAt(now), channel = pageChannel(record.contact);
-  const same = sent.filter(row => row.alert !== alert.id && row.member === record.member && row.channel === channel);
+  // What was sent before this alert left the answer of its outage was answered with the outage. This alert was not.
+  const left = Date.parse(leftAnswer(alert) ?? '') || 0;
+  const same = sent.filter(row => row.alert !== alert.id && row.member === record.member && row.channel === channel && row.at >= left);
   const page = telling(run) ? undefined : same.findLast(row => {
     if (row.told || row.step < record.step || row.step === record.step && row.rule !== record.rule?.id && !(row.urgency === 'high' && run.urgency === 'low')) return false;
     if (now - row.at >= recent && row.at < Math.max(own.opened, Date.parse(run.startedAt)) && outage.find(down => down.alert.id === row.alert)?.alert.onCall?.state !== 'running') return false;

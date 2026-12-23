@@ -1,7 +1,7 @@
 import {available,directPolicies,type DirectPolicy} from '../../../schedule-coordination/direct.ts'
 import {boundary,currentDirect,enterLevel,totalSteps,type DirectTiming,type RotaTiming} from './direct.ts'
-import {shareAnswers,wasReleased} from '../../../orchestration/outage.ts';
-import {currentRecord,epochKeys,raisedText,recordBase,runs,type OnCallAfter,type OnCallEpoch,type OnCallRaise} from './epoch.ts';
+import {markAnswered,shareAnswers,wasReleased} from '../../../orchestration/outage.ts';
+import {currentRecord,epochKeys,raisedText,runs,stepBase,toldId,type OnCallAfter,type OnCallEpoch,type OnCallRaise} from './epoch.ts';
 import {liveQuiet,quietEnd,type Quiet} from '../../../quiet/model.ts';
 import {coverage,scheduleServices,type Schedule} from '../schedules.ts';
 import {servicePolicy,type EscalationPolicy} from '../escalation.ts';
@@ -62,16 +62,16 @@ export async function beginOnCall(db:D1Database,state:State,channels:()=>Enabled
 }
 
 export function stepRecords(state:State,run:OnCallRun,step:number,member:string|null,from:number,at:number):OnCallRecord[] {
-  const base = {step,member,contact:null,rule:null,dueAt:iso(from),recordedAt:iso(at),state:'recorded' as const,sender:'none' as const},id = recordBase(run);
-  if(member===null)return [{id:`${id}:${step}:no-one-on-call`,...base,outcome:`No one on call at step ${step}; operator action required`}];
+  const base = {step,member,contact:null,rule:null,dueAt:iso(from),recordedAt:iso(at),state:'recorded' as const,sender:'none' as const},id = stepBase(state.alerts.find(alert=>'on-call:'+alert.id===run.id),run,step);
+  if(member===null)return [{id:`${id}no-one-on-call`,...base,outcome:`No one on call at step ${step}; operator action required`}];
   const {contacts,rules} = memberNotificationRules(state,member);
   const matching = rules.filter(rule=>rule.urgency===run.urgency&&(run.policy.revision!==0||contacts.some(contact=>contact.id===rule.contact&&pageChannel(contact))));
-  if(!matching.length)return [{id:`${id}:${step}:${member}:no-rule`,...base,outcome:`No ${run.urgency}-urgency notification rule for this person`}];
+  if(!matching.length)return [{id:`${id}${member}:no-rule`,...base,outcome:`No ${run.urgency}-urgency notification rule for this person`}];
   return matching.map(rule=>{
     const contact=structuredClone(contacts.find(c=>c.id===rule.contact)!);
     // A saved SMS number has no sending role and need not follow each alert.
     if(contact.type==='sms'){contact.address='';contact.countryCode=null;}
-    return {id:`${id}:${step}:${rule.id}`,step,member,contact,rule:structuredClone(rule),
+    return {id:id+rule.id,step,member,contact,rule:structuredClone(rule),
       dueAt:iso(from+rule.delayMinutes*60000),recordedAt:null,state:'pending',sender:'none',outcome:'Awaiting due time'};
   });
 }
@@ -143,7 +143,7 @@ function assignRotaPrimary(state:State,alert:Alert,first:Event,schedules:Schedul
 }
 
 // Without a saved escalation policy the assignee's email and text rules have one step.
-function rulePolicy(state:State,service:string,member:string|null,urgency:OnCallRun['urgency'],channels:EnabledChannels):RotaTiming|undefined {
+export function rulePolicy(state:State,service:string,member:string|null,urgency:OnCallRun['urgency'],channels:EnabledChannels):RotaTiming|undefined {
   if(!member)return;
   const {contacts,rules} = memberNotificationRules(state,member);
   const delays = rules.filter(rule=>{
@@ -154,9 +154,9 @@ function rulePolicy(state:State,service:string,member:string|null,urgency:OnCall
   return {service,scheduleId:'',revision:0,secondStep:'none',primaryWaitSeconds:(Math.max(...delays)+1)*60,backupWaitSeconds:1,retrySeconds:1,maxAttempts:1};
 }
 
-type Escalation = {direct:DirectPolicy} | {direct?:undefined;policy:RotaTiming;target:string|null};
+export type Escalation = {direct:DirectPolicy} | {direct?:undefined;policy:RotaTiming;target:string|null};
 // The saved configuration now. Only an opening admission may assign the rota primary.
-function chooseEscalation(state:State,alert:Alert,policies:EscalationPolicy[],schedules:Schedule[],t0:number,urgency:OnCallRun['urgency'],channels:EnabledChannels,first:Event|null):Escalation|undefined {
+export function chooseEscalation(state:State,alert:Alert,policies:EscalationPolicy[],schedules:Schedule[],t0:number,urgency:OnCallRun['urgency'],channels:EnabledChannels,first:Event|null):Escalation|undefined {
   const saved = servicePolicy(policies,alert.service!);
   const direct=directPolicies(state).find(p=>p.active&&p.data.services.includes(alert.service!));
   if(direct&&!saved&&!alert.coordination?.assignee&&!alert.owner)return {direct};
@@ -174,7 +174,7 @@ function keptEscalation(state:State,alert:Alert,policy:OnCallRun['policy'],polic
   const waits = saved?.revision===policy.revision&&saved.scheduleId===policy.scheduleId ? saved : {...policy,backupWaitSeconds:policy.thirdWaitSeconds??policy.backupWaitSeconds};
   return {policy:{...waits,secondStep:policy.secondStep},target:alert.coordination?.assignee ?? alert.owner ?? (schedule ? coverage(schedule,state.members,t0).primary : null)};
 }
-function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,now:number,urgency:OnCallRun['urgency'],channels:EnabledChannels,origin:Pick<OnCallRun,'raise'|'after'>={}) {
+export function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,now:number,urgency:OnCallRun['urgency'],channels:EnabledChannels,origin:Pick<OnCallRun,'raise'|'after'>={}) {
   const {raise} = origin;
   const {direct} = escalation;
   if(direct){
@@ -292,22 +292,39 @@ function answerReason(state:State,alert:Alert):string|null {
 export function stopReason(state:State,alert:Alert):string|null {
   return endReason(state,alert) ?? (alert.onCall&&telling(alert.onCall) ? null : answerReason(state,alert));
 }
-/** An alert covered by an answer before any message named it: its run now only mails the person who answered. */
-function tellOnCall(state:State,alert:Alert,member:string,now:number) {
-  const run = alert.onCall;
-  if(run?.state!=='running'||telling(run)||run.records.some(r=>r.state==='recorded'&&pageChannel(r.contact)))return;
-  const policy = rulePolicy(state,alert.service!,member,run.urgency,{email:true,text:false});
-  if(!policy)return;
-  const from = Date.parse(run.startedAt), ends = iso(from+policy.primaryWaitSeconds*1000);
-  const told:OnCallRun = {...run,policy,assignee:member,secondStepAt:ends,endsAt:ends,step:1,outcome:tellingText,records:[]};
-  // One message for each address, however many reminders the rules hold.
-  const mails = stepRecords(state,told,1,member,from,now).filter(r=>pageChannel(r.contact)==='email').sort((a,b)=>a.dueAt.localeCompare(b.dueAt));
-  told.records = [...run.records.filter(r=>!currentRecord(run,r)),...mails.filter((r,index)=>mails.findIndex(other=>other.contact!.id===r.contact!.id)===index)];
+/** How long the service gives its first person. An update that has waited as long for the mail service as a page waits for
+ * an answer has failed: from then on somebody else would hear of the alert sooner. */
+const firstWait = ({policy}:OnCallRun) => policy.revision===0?300:policy.secondStep==='direct'?policy.waits[0]*60:policy.primaryWaitSeconds;
+/** What a run without a saved escalation may keep of an earlier one: the pages its first step made. */
+export const firstPages = (run:OnCallRun) => run.records.filter(r=>!currentRecord(run,r)||r.step===1&&r.state!=='pending'&&pageChannel(r.contact));
+/** One message for each address, however many reminders the rules hold. */
+export const oncePerAddress = (records:OnCallRecord[]) => [...records].sort((a,b)=>a.dueAt.localeCompare(b.dueAt))
+  .filter((r,index,all)=>all.findIndex(other=>other.member===r.member&&other.contact!.id===r.contact!.id)===index);
+/** The run of an alert now only mails the person who answered its outage. False when that person has no email rule for it. */
+export function tellOnCall(state:State,alert:Alert,member:string,now:number):boolean {
+  const run = alert.onCall!,policy = rulePolicy(state,alert.service!,member,run.urgency,{email:true,text:false});
+  if(!policy)return false;
+  const from = Date.parse(run.startedAt);
+  policy.primaryWaitSeconds = Math.min(86_460,Math.max(policy.primaryWaitSeconds,Math.ceil((now-from)/1000)+firstWait(run)));
+  const ends = iso(from+policy.primaryWaitSeconds*1000);
+  const told:OnCallRun = {...run,state:'running',endedAt:null,policy,assignee:member,secondStepAt:ends,endsAt:ends,step:1,outcome:tellingText,records:[]};
+  const mails = oncePerAddress(stepRecords(state,told,1,member,from,now).filter(r=>pageChannel(r.contact)==='email'));
+  told.records = [...firstPages(run),...mails.map(r=>({...r,id:toldId(told,r.rule!.id,now)}))];
   alert.onCall = told;
+  return true;
 }
+// An incident is acknowledged as a whole, in the request that this write belongs to.
+const justNow = 10_000;
 /** Every workspace write: acknowledgment, resolution or recovery ends later records (records already due stay recorded). */
 export function stopOnCall(state:State,now:number) {
-  for(const {alert,answer} of shareAnswers(state,now))tellOnCall(state,alert,answer.atWork,now);
+  for(const {alert,answer,given} of shareAnswers(state,now)) {
+    const run = alert.onCall;
+    if(!run||run.state==='stopped'||telling(run))continue;
+    // An alert that nobody was paged for yet: the person who answered is told of it by mail.
+    if(run.state==='running'&&!run.records.some(r=>r.state==='recorded'&&pageChannel(r.contact))&&tellOnCall(state,alert,answer.atWork,now))continue;
+    // Its pages may not have gone out.
+    if(given||now-answer.at<justNow)markAnswered(state,alert);
+  }
   for(const alert of state.alerts) {
     const run = alert.onCall;if(run?.state!=='running')continue;
     const reason = stopReason(state,alert);if(!reason)continue;
