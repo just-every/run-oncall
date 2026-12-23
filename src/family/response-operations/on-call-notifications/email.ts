@@ -14,12 +14,15 @@ import {memberNotificationRules, notificationRulesRecord} from './rules';
 import {heldByWindow, openingEvent} from '../imported-window';
 import {handoff} from './handoff';
 import {pageSignInLink} from './page-sign-in';
-import {budgetRefusal} from './budget';
-import {eligible, type Claim} from './eligibility';
+import {isUnknown, unknown} from '../../../paging/deliveries';
+import {notHanded, notStarted, settle, tryAgain, type Outcome} from './settle';
+import type {Claim} from './eligibility';
 
 export type Mail = NonNullable<ReturnType<typeof pagingMail>>;
 /** `update` replaces the page when this person already has one for the same outage. */
-export type Attempt = Claim & {statement: D1PreparedStatement; message: MailMessage | null; update: MailMessage | null};
+export type Attempt = Claim & {message: MailMessage | null; update: MailMessage | null};
+/** A page this sweep takes on, with the write that does so. */
+type Claimed = Attempt & {statement: D1PreparedStatement};
 
 // Owner-only non-relay providers require local proof.
 export async function verifiedOwner(db: D1Database, env: Bindings) {
@@ -76,10 +79,10 @@ export async function emailComposer(db: D1Database, env: Bindings, mail: Mail, s
   };
 }
 
-export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail, state: State, due: DuePage[], token: string, at: number): Promise<Attempt[]> {
+export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail, state: State, due: DuePage[], token: string, at: number): Promise<Claimed[]> {
   if (!due.length) return [];
   const compose = await emailComposer(db, env, mail, state, at);
-  return Promise.all(due.map(async (page): Promise<Attempt> => {
+  return Promise.all(due.map(async (page): Promise<Claimed> => {
     const {alert, run, record} = page, {id, refusal, messages} = await compose(page);
     const {message, update} = refusal ? {message: null, update: null} : await messages();
     // A run advance and its mail claim share the workspace revision fence.
@@ -158,16 +161,12 @@ function pageMessage(env: Bindings, id: string, to: string, title: string, servi
   };
 }
 
-/** What came of one try. `silent`: the page may not have left and waits until the time given. `refused`: the mail service
- * answered, and will not take it. `stopped`: it ended here first. `busy`: another sweep has it. */
-export type Outcome = {came: 'sent' | 'refused' | 'stopped' | 'busy'} | {came: 'silent'; until: number};
 const unanswered = 'The mail service did not answer. Asked again each minute while this alert waits for someone';
-export const unknown = 'Mail provider outcome unknown';
 export const refused = 'Refused by the mail service';
 export const notAllowed = 'Business email permission unavailable';
 
 export async function sendClaimedEmailPage(db: D1Database, env: Bindings, mail: Mail, attempt: Attempt, tell: boolean): Promise<Outcome> {
-  const {id} = attempt, message = tell ? attempt.update : attempt.message;
+  const message = tell ? attempt.update : attempt.message;
   if (!message) return {came: 'stopped'};
   // The relay check is read-only. Handoff rechecks local authority after
   // the network wait and fences concurrent writes right up to invocation.
@@ -175,7 +174,7 @@ export async function sendClaimedEmailPage(db: D1Database, env: Bindings, mail: 
   if (answer === null) return notHanded(env, attempt, unanswered);
   if (!answer) {
     await pageStarts(env.DB).settlement().prepare("UPDATE oc_page_deliveries SET status='skipped',attempts=attempts-1,detail=?,updated_at=? WHERE id=? AND status='sending' AND attempts=?")
-      .bind(notAllowed, Date.now(), id, attempt.attempt).run();
+      .bind(notAllowed, Date.now(), attempt.id, attempt.attempt).run();
     return {came: 'refused'};
   }
   // Which HTTP answer came back tells a service in trouble from one that may have taken the mail.
@@ -187,46 +186,22 @@ export async function sendClaimedEmailPage(db: D1Database, env: Bindings, mail: 
       http = response.status;
       return response;
     })!.sender.send(message));
-  // The time of the sweep stays in next_attempt: it says when this page told somebody.
-  const settle = (status: string, detail: string | null, ref: string | null = null) => pageStarts(env.DB).settlement()
-    .prepare("UPDATE oc_page_deliveries SET status=?,provider_ref=?,detail=?,updated_at=? WHERE id=? AND status='sending' AND attempts=?")
-    .bind(status, ref, detail, Date.now(), id, attempt.attempt).run();
-  if ('detail' in outcome && outcome.detail !== unknown) {
-    // Not handed over. A page that only ran out of local time, or of the mails this
-    // hour allows, is still owed and goes out in a later hour. Any other stop is final.
-    const spent = outcome.detail === budgetRefusal('email');
-    if (asked && (spent || await eligible(db, env, 'email', {...attempt, waiting: true}) && await stillEligible(db, env, mail, attempt)))
-      return notHanded(env, attempt, spent ? outcome.detail : 'Oncall could not start this mail in time. Tried again while this alert waits for someone');
-    await settle(outcome.status, outcome.detail);
+  if ('detail' in outcome && !isUnknown(outcome.detail)) {
+    if (asked) return notStarted(db, env, 'email', attempt, outcome, () => stillEligible(db, env, mail, attempt));
+    await settle(env, attempt, outcome.status, outcome.detail);
     return {came: 'stopped'};
   }
   const result = 'result' in outcome ? outcome.result : null;
   // A Business 202 without the required receipt cannot establish either acceptance or refusal.
   if (result?.status === 'accepted' && (mail.mode !== 'team' || result.providerMessageId)) {
-    await settle('sent', tell ? toldDetail : null, result.providerMessageId);
+    await settle(env, attempt, 'sent', tell ? toldDetail : null, {ref: result.providerMessageId});
     return {came: 'sent'};
   }
   if (result?.status === 'rejected') {
-    await settle('failed', result.code === 'idempotency_conflict' ? unknown + ': the mail service already holds an earlier copy of this page'
+    await settle(env, attempt, 'failed', result.code === 'idempotency_conflict' ? unknown.email + ': the mail service already holds an earlier copy of this page'
       : `${refused} (HTTP ${http}): the address, the sender or the mail key was not accepted`);
     return {came: 'refused'};
   }
-  // An error answer is asked again the next minute. Without one the mail may have left, so the waits grow
-  // to five minutes: a second copy is a smaller harm than nobody hearing, but not one every minute.
-  const error = http >= 400, wait = error ? 20_000 : [20_000, 80_000][attempt.attempt - 1] ?? 260_000, now = Date.now();
-  await pageStarts(env.DB).settlement().prepare(`UPDATE oc_page_deliveries SET status=CASE WHEN revoked=1 THEN 'failed' ELSE 'retry' END,
-    detail=?,next_attempt=?,updated_at=? WHERE id=? AND status='sending' AND attempts=?`)
-    .bind(result?.status === 'rate_limited' ? 'The mail service takes no more mail for now (HTTP 429)' : error ? `${unknown} (HTTP ${http})` : unknown,
-      now + wait, now, id, attempt.attempt).run();
-  return {came: 'silent', until: now + wait};
-}
-
-// Nothing was handed over, so asking again cannot send this page twice, and the try does not count.
-// An acknowledgment meanwhile has marked the row revoked: it is not owed.
-async function notHanded(env: Bindings, {id, attempt}: Attempt, detail: string): Promise<Outcome> {
-  const now = Date.now(), until = now + 20_000;
-  await pageStarts(env.DB).settlement().prepare(`UPDATE oc_page_deliveries SET status=CASE WHEN revoked=0 THEN 'retry' WHEN attempts=1 THEN 'skipped' ELSE 'failed' END,
-    attempts=attempts-1,detail=CASE WHEN attempts=1 THEN ? ELSE detail END,next_attempt=?,updated_at=? WHERE id=? AND status='sending' AND attempts=?`)
-    .bind(detail, until, now, id, attempt).run();
-  return {came: 'silent', until};
+  const answered = http >= 400;
+  return tryAgain(env, attempt, result?.status === 'rate_limited' ? 'The mail service takes no more mail for now (HTTP 429)' : answered ? `${unknown.email} (HTTP ${http})` : unknown.email, {answered});
 }

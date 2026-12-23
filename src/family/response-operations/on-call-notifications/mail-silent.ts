@@ -39,7 +39,7 @@ export async function tellOwnerMailIsSilent(db: D1Database, env: Bindings, relay
   const eligible = async () => !!await db.prepare(`SELECT 1 WHERE ${allowed} AND EXISTS(${unsent})
     AND EXISTS(SELECT 1 FROM oc_page_deliveries WHERE id=? AND status='sending' AND revoked=0)`).bind(owner, ...since, id).first();
   let started = false;
-  const result = reserved.meta.changes ? await relayText(relay, text, 2, async (input, init) => {
+  const result = reserved.meta.changes ? await relayText(relay, text, async (input, init) => {
     const request = await starts.invoke(eligible, () => true, () => {
       started = true;
       return fetch(input, {...init, signal: AbortSignal.timeout(relayWindow)});
@@ -50,6 +50,6 @@ export async function tellOwnerMailIsSilent(db: D1Database, env: Bindings, relay
   // A text that never left gives its place in the hourly budget back.
   await starts.settlement().prepare(`UPDATE oc_page_deliveries SET status=?,detail=?,to_hint=?,provider_ref=?,updated_at=?,
     reserved_hour=CASE WHEN ? THEN reserved_hour END WHERE id=? AND status='sending'`)
-    .bind(started ? result!.status : 'skipped', started ? result!.detail : 'Owner not told: no page waits any more, or the text budget is spent',
+    .bind(!started ? 'skipped' : result!.status === 'sent' ? 'sent' : 'failed', started ? result!.detail : 'Owner not told: no page waits any more, or the text budget is spent',
       result?.lastFour ?? null, result?.ref ?? null, Date.now(), Number(started), id).run();
 }

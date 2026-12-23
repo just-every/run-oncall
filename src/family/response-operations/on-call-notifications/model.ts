@@ -314,7 +314,7 @@ export function stopOnCall(state:State,now:number) {
     end(run,'stopped',now,reason);
   }
 }
-/** The mail service refused a page for good and nobody else was told in its step. Waiting any longer reaches nobody,
+/** The mail service or the text relay refused a page for good and nobody else was told in its step. Waiting any longer reaches nobody,
  * so the step's wait ends now and the next person is due. A rule still to come in the step keeps its time. */
 export function endStepWait(state:State,{alert:id,record:recordId}:{alert:string;record:string},now:number) {
   const run = state.alerts.find(alert=>alert.id===id)?.onCall;
@@ -339,7 +339,7 @@ export function endStepWait(state:State,{alert:id,record:recordId}:{alert:string
     policy[waits] = wait;
     run.secondStepAt = iso(boundary(run.startedAt,policy,1));run.endsAt = iso(boundary(run.startedAt,policy,2));
   }
-  refused.outcome = 'Refused by the mail service; the next step began without waiting';
+  refused.outcome = `Refused by the ${pageChannel(refused.contact)==='text' ? 'text relay' : 'mail service'}; the next step began without waiting`;
 }
 /** Record due rules and hand page attempts to the scheduled sender. A rule for a channel that is off says so in its record. */
 export function advanceOnCall(state:State,schedules:Schedule[],now:number,channels:EnabledChannels) {

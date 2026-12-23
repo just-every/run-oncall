@@ -22,11 +22,10 @@ export async function reservePage(db: D1Database, env: Bindings, channel: PageCh
   return result === claim.id;
 }
 
-/** An email page may still be owed after an unused start, so only a text is ended with it. */
-export async function releaseUnused(db: D1Database, channel: PageChannel, claim: Claim) {
-  await db.prepare(`UPDATE oc_page_deliveries SET revoked=max(revoked,?),reserved_hour=NULL
-    WHERE id=? AND attempts=? AND status='sending' AND (revoked=0 OR reserved_hour IS NOT NULL)`)
-    .bind(Number(channel === 'sms'), claim.id, claim.attempt).run();
+/** A page may still be owed after an unused start. */
+export async function releaseUnused(db: D1Database, claim: Claim) {
+  await db.prepare(`UPDATE oc_page_deliveries SET reserved_hour=NULL WHERE id=? AND attempts=? AND status='sending' AND reserved_hour IS NOT NULL`)
+    .bind(claim.id, claim.attempt).run();
 }
 
 export const budgetRefusal = (channel: PageChannel) =>

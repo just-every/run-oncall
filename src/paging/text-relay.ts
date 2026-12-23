@@ -1,8 +1,12 @@
 import type {Bindings} from '../auth.server';
+import {unknown} from './deliveries';
 
 export const queuedText = 'Queued via relay';
 export const missingOwnerPhone = 'Owner has not confirmed a mobile';
 export const unavailableTexts = 'Texts not set up on the platform yet';
+const refusedRecipient = 'Relay refused the recipient', refusedText = 'Text relay could not accept this page';
+/** How the details of a text begin that the relay will not take however often it is asked. */
+export const refusedTexts = [missingOwnerPhone, refusedRecipient, refusedText];
 
 export function textRelay(env: Bindings) {
   if (!env.TEXT_RELAY_URL || !env.MAIL_API_KEY?.trim() || env.RER_DEMO === '1') return null;
@@ -17,7 +21,8 @@ export function textRelay(env: Bindings) {
 }
 
 export type TextRelay = NonNullable<ReturnType<typeof textRelay>>;
-type TextResult = {status: 'sent' | 'failed' | 'retry'; detail: string; lastFour?: string; ref?: string; retryAt?: number};
+/** `later`: the relay answered and did not take the text now. `unknown`: it gave no answer, so the text may have left. */
+type TextResult = {status: 'sent' | 'refused' | 'later' | 'unknown'; detail: string; lastFour?: string; ref?: string; at?: number};
 
 function retryTime(value: string | null, now: number) {
   if (!value) return null;
@@ -38,7 +43,7 @@ function retryTime(value: string | null, now: number) {
 export const relayWindow = 8000;
 
 /** `fetchPage` must bound the request by relayWindow from its own invocation. */
-export async function relayText(relay: TextRelay, text: string, attempt: number, fetchPage: typeof fetch): Promise<TextResult> {
+export async function relayText(relay: TextRelay, text: string, fetchPage: typeof fetch): Promise<TextResult> {
   let response: Response;
   try {
     response = await fetchPage(relay.url, {
@@ -48,7 +53,7 @@ export async function relayText(relay: TextRelay, text: string, attempt: number,
       redirect: 'manual',
     });
   } catch {
-    return {status: 'failed', detail: 'Text relay outcome unknown'};
+    return {status: 'unknown', detail: unknown.sms};
   }
   const body = await response.json().catch(() => null) as {accepted?: boolean; queued?: boolean; to?: string; textId?: string; code?: string} | null;
   if (response.status === 202 && body?.accepted === true && body.queued === true) {
@@ -56,18 +61,15 @@ export async function relayText(relay: TextRelay, text: string, attempt: number,
     const ref = typeof body.textId === 'string' && /^text-[a-z0-9-]{1,64}$/i.test(body.textId) ? body.textId : undefined;
     return {status: 'sent', detail: queuedText, lastFour: hint, ref};
   }
-  if (response.status === 202) return {status: 'failed', detail: 'Text relay outcome unknown'};
+  if (response.ok) return {status: 'unknown', detail: unknown.sms};
   if (response.status === 409 && body?.code === 'business_text_owner_phone_required')
-    return {status: 'failed', detail: `${missingOwnerPhone}: add it at ${relay.confirmAt}`};
-  if (response.status === 403) return {status: 'failed', detail: 'Relay refused the recipient'};
-  if (response.status === 503 && body?.code === 'managed_text_unavailable') return {status: 'failed', detail: unavailableTexts};
-  if (response.status === 429 && body?.code === 'managed_text_limited') {
-    const retryAt = retryTime(response.headers.get('Retry-After'), Date.now());
-    if (retryAt !== null) {
-      const detail = `Limited until ${new Date(retryAt).toISOString()}`;
-      return attempt === 1 ? {status: 'retry', detail, retryAt} : {status: 'failed', detail: detail + '; retry exhausted'};
-    }
-    return {status: 'failed', detail: 'Text relay rate limit reached'};
+    return {status: 'refused', detail: `${missingOwnerPhone}: add it at ${relay.confirmAt}`};
+  if (response.status === 403) return {status: 'refused', detail: refusedRecipient};
+  if (response.status === 503 && body?.code === 'managed_text_unavailable') return {status: 'later', detail: unavailableTexts};
+  if (response.status === 429) {
+    const at = retryTime(response.headers.get('Retry-After'), Date.now());
+    return at === null ? {status: 'later', detail: 'The text relay takes no more texts for now (HTTP 429)'} : {status: 'later', detail: `Limited until ${new Date(at).toISOString()}`, at};
   }
-  return {status: 'failed', detail: `Text relay could not accept this page (HTTP ${response.status})`};
+  if (response.status === 408 || response.status >= 500) return {status: 'later', detail: `The text relay answered with an error (HTTP ${response.status})`};
+  return {status: 'refused', detail: `${refusedText} (HTTP ${response.status})`};
 }
