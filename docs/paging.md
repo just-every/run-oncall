@@ -112,7 +112,7 @@ Waiting pages stop at once when the alert is acknowledged, closed or recovered, 
 
 During an outage Oncall asks the mail service with one waiting page each minute and, as soon as it answers, sends the others whose time to be tried again has come. It asks the text relay in the same way. Every try counts towards the limit of 500 email pages and 100 texts an hour. Waiting pages can use at most 400 and 80 of them, so a new alarm is not held back. A page that finds the hour used up waits too, and goes out when the next hour begins. One page for an outage counts as one.
 
-The alert page names each person who is not paged yet, or not paged at all, and the page log says why. Every page email says when paging began. If the text relay is connected, the installation owner gets one text when a page has waited for more than a minute or the mail service refused it, at most once an hour. Without the text relay nobody can be told, and **Settings → Readiness** says so beforehand.
+The alert page names each person who is not paged yet, or not paged at all, and the page log says why. Every page email says when paging began. If the text relay is connected, the installation owner gets one text when an email page has waited for more than a minute or the mail service refused it, at most once an hour. Another text, also at most once an hour, tells the owner when [nobody could be told of an alert](#when-nobody-could-be-told). Without the text relay the owner is not told, and **Settings → Readiness** says so beforehand.
 
 Every try of an email carries the same delivery ID. What that does about a double depends on the mail service:
 
@@ -125,7 +125,13 @@ Every try of an email carries the same delivery ID. What that does about a doubl
 
 When a page carries a private sign-in link, each try brings a new one. The newest link works even if an earlier one was used, and using it ends the earlier ones.
 
-When an escalation ends, its alert still waits for somebody and no sender took a page, the **Alerts** list and the alert say that nobody was reached. They also say whether Oncall still tries. An agent reads the same words in `nobodyReached`.
+### When nobody could be told
+
+A rule that comes later than the wait of its step is normally left out, because the next person has been asked by then. An escalation that has reached nobody does not end while the people it asked have such a rule: its last step goes on until that rule has been used.
+
+When an escalation has ended, its alert still waits for somebody and no message named it to anybody, the **Alerts** list and the alert say that nobody was reached. They also say whether Oncall still tries. An agent reads the same words in `nobodyReached`. This happens when every address is refused or not [confirmed](#business-email-and-consent), nobody on the escalation has a rule for the alert's urgency, or nobody is on call.
+
+If the text relay is connected, the installation owner then gets a text that says so, with the number of alerts and a link to the first. It covers what ended in the last two hours, and what ends within an hour of such a text waits for the next one. Oncall leaves out a low-urgency alert that nobody has a rule for, an alert on hold and one that somebody has answered. The owner needs a [confirmed mobile](#text-message-paging), but no text rule.
 
 ### Page about an incident no check caught
 

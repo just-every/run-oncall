@@ -371,6 +371,33 @@ async function exercise(w, recipients) {
   await tick(at + 121_000);
   await assertCalls();
 
+  // Nobody has an address that takes a page. The alert says so once its escalation ended, and the owner gets one text an hour.
+  at += 3_600_000;
+  await saveRules(admin, 4, [contact.other], [rule('elsewhere', contact.other, 0)]);
+  const pass = async (from, to) => {for (let second = from; second <= to; second += 60) await tick(at + second * 1_000);};
+  const lost = await start('nobody'), ended = at;
+  await pass(1, 541);
+  const [plain] = await assertCalls('sms');
+  assert.match(plain.text, /^Nobody was reached about 1 open alert, and Oncall sends no more pages\. First: Checkout timeout nobody\n/);
+  assert.equal((await run(lost)).nobodyReached, 'Nobody was reached. The escalation ended, and Oncall sends no more pages.');
+  await acknowledge(lost);
+  await read('/v2/enqueue', {routing_key: intakeKey, event_action: 'resolve', dedup_key: 'nobody'}, 202);
+  const next = await start('nobody-next');
+  await pass(1, 541);
+  await assertCalls();
+  await tick(ended + 4_200_000);
+  assert.match((await assertCalls('sms'))[0].text, /First: Checkout timeout nobody-next\n/);
+  await acknowledge(next);
+  at = ended + 7_200_000;
+  // A rule that comes after the wait of its step is still kept when the escalation has reached nobody.
+  await saveRules(admin, 5, [contact.other, contact.email], [rule('elsewhere', contact.other, 0), rule('late', contact.email, 20)]);
+  const late = await start('late');
+  await pass(1, 1_141);
+  await assertCalls();
+  await pass(1_201, 1_741);
+  await assertCalls('email');
+  assert.deepEqual([(await run(late)).state, (await run(late)).nobodyReached], ['completed', null]);
+
   assert.deepEqual(await w.outboundRequests(), []);
 }
 
