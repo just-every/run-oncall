@@ -40,7 +40,7 @@ export async function resumeEmailPages(db: D1Database, env: Bindings, mail: Mail
     const page = {alert, run, record};
     return [{id, page, waiting: {next, tries, busy: status === 'sending'}, send: async (tell): Promise<Outcome> => {
       // A hold ends the wait: its own end pages again when nobody has answered by then.
-      const quiet = liveQuiet(state, alert, at), {refusal, messages} = await compose(page, tries ? made : at);
+      const quiet = liveQuiet(state, alert, at), {refusal, messages} = await compose(page, tries ? made : at, tries + 1);
       const ended = quiet?.mode === 'hold' ? `Stopped before sending: pages held until ${quiet.until}`
         : refusal ?? (made <= at - owedFor ? 'Stopped before sending: nobody answered for a day' : null);
       if (!ended) {

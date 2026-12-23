@@ -83,6 +83,8 @@ Every try carries the same delivery ID. What that does about a double depends on
 | `cloudflare` | Two mails. |
 | `rer` | Two mails. |
 
+When a page carries a private sign-in link, each try brings a new one. The newest link works even if an earlier one was used, and using it ends the earlier ones.
+
 Text messages keep their own rule: one retry, only when the relay asks for it.
 
 ### Page about an incident no check caught

@@ -45,7 +45,8 @@ export async function emailComposer(db: D1Database, env: Bindings, mail: Mail, s
   const events = new Map(state.events.map(event => [event.id, event]));
   const together = outages(state);
   // A page that may have left already keeps the evidence it had when it was `made`, so a provider can tell a true double.
-  return async (page: DuePage, made = at) => {
+  // Its private sign-in link is new with each `attempt`.
+  return async (page: DuePage, made = at, attempt = 1) => {
     const {alert, run, record} = page;
     const id = 'email:' + record.id;
     const member = members.get(record.member!);
@@ -62,7 +63,7 @@ export async function emailComposer(db: D1Database, env: Bindings, mail: Mail, s
     const messages = async () => {
       const opens = pageLink(alert, run);
       const signIn = mail.mode !== 'team' ? null
-        : await pageSignInLink(db, env, {delivery: id, member: member!.id, role: member!.role, rule: record.rule!.id, address: address!, open: opens.path}, at);
+        : await pageSignInLink(db, env, {delivery: id, attempt, member: member!.id, role: member!.role, rule: record.rule!.id, address: address!, open: opens.path}, at);
       const outage = outageOf(together, alert), down = outage ? stillDown(outage, alert, at) : [];
       const compose = (update: boolean) => pageMessage(env, id, address!, events.get(alert.events[0])!.title, services.get(run.policy.service) ?? run.policy.service, run.urgency,
         run.startedAt.slice(0, 16).replace('T', ' ') + ' UTC', opens, signIn,

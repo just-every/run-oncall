@@ -21,7 +21,8 @@ export async function peopleJourney() {
 }
 
 async function scenario(mode) {
-  let allowed=false, link, pagePass
+  // The relay takes the second person's first page and its receipt gets lost, so that page is sent again.
+  let allowed=false, link, pagePass, earlierPass, receiptLost=mode==='owner'
   const ledger=[],stamp=Date.now(),key=randomBytes(32).toString('hex')
   const bindings=mode==='owner'
     ?{MAIL_PROVIDER:'rer',MAIL_RECIPIENTS:'owner',MAIL_API_KEY:key,MAIL_FROM:'Oncall <oncall@example.test>',MAIL_RELAY_URL:relayMail,TEXT_RELAY_URL:relayText}
@@ -38,7 +39,10 @@ async function scenario(mode) {
       assert.equal(body.to,'riley.second@example.invalid')
       for(const words of [body.text,body.html])assert.ok(words.includes('Pages come from the address that sent this email'),'The person learns which sender must make a sound')
       link=new URL(body.text.split('\n').at(-1))
-    }else ledger.push({url:request.url,to:asList(body.to),text:body.text,html:body.html})
+    }else{
+      ledger.push({url:request.url,to:asList(body.to),text:body.text,html:body.html})
+      if(receiptLost&&body.to==='riley.second@example.invalid'){receiptLost=false;return Response.json({},{status:202})}
+    }
     return request.url===resend?Response.json({id:'synthetic-resend-id'}):Response.json({accepted:true,queued:true,messageId:'<test@relay.example.test>'},{status:202})
   }}})
   try {
@@ -212,13 +216,14 @@ async function scenario(mode) {
     assert.equal((await send({eventId:'checkout-failing-link',intent:'trigger',evidence},201)).evidenceOmitted,undefined)
     const cron=async at=>{await w.time(at);const r=await w.request(w.origin+'/cdn-cgi/local/scheduled');assert.equal(r.status,200);await r.text()}
     await cron(stamp+1000);await cron(stamp+70_000);await cron(stamp+75_000)
+    if(mode==='owner'){await cron(stamp+130_000);assert.equal((await w.adopt()).status,200)}
     const run=(await json('/api/on-call/notifications')).runs[0]
     assert.ok(run.records.some(r=>r.step===1&&r.person.id===owner.id),'Level one is the owner')
     const second=run.records.filter(r=>r.step===2&&r.person.id===person.id)
     assert.ok(second.length,'The second person has a page record at the backup step')
     const page=(run.pages??[]).find(p=>p.member===person.id)
-    assert.deepEqual(ledger.map(m=>m.to),[[ownerEmail],[person.email]])
-    assert.equal(page?.status,'sent')
+    assert.deepEqual(ledger.map(m=>m.to),[[ownerEmail],[person.email],...(mode==='owner'?[[person.email]]:[])])
+    assert.deepEqual([page?.status,page?.attempts],['sent',mode==='owner'?2:1])
     // The period report names the same two people the mail edge saw.
     const paged=saved(await call('oncall.analytics.read',{view:'pages',service:service.id})).data
     assert.deepEqual(paged.alerts[0].pages.map(p=>[p.member,p.handoff]),[[owner.id,'accepted'],[person.id,'accepted']])
@@ -230,7 +235,8 @@ async function scenario(mode) {
     }
     if(mode==='owner'){
       // The person the agent added opens the link in their own page and can act on it, with a responder's rights only.
-      const private_=new URL(ledger[1].text.match(/Sign in and open: (\S+)/)[1]),token=private_.hash.slice(1);pagePass=token
+      const signIn=mail=>new URL(mail.text.match(/Sign in and open: (\S+)/)[1])
+      const private_=signIn(ledger[2]),token=private_.hash.slice(1);pagePass=token;earlierPass=signIn(ledger[1]).hash.slice(1)
       assert.equal(private_.pathname,'/api/paging/sign-in')
       assert.ok(!ledger[0].text.includes('/api/paging/sign-in'),'An administrator signs in as before')
       const post=(path,body,cookie)=>w.request(w.origin+path,{method:'POST',headers:{Origin:w.origin,'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},body:JSON.stringify(body)})
@@ -239,6 +245,7 @@ async function scenario(mode) {
       const changed=await post(private_.pathname,{token:token.slice(0,-1)+(token.endsWith('0')?'1':'0')});assert.equal(changed.status,401);await changed.body?.cancel()
       const both=await Promise.all([post(private_.pathname,{token}),post(private_.pathname,{token})])
       assert.deepEqual(both.map(r=>r.status).sort(),[200,401],'One link opens one session')
+      const late=await post(private_.pathname,{token:earlierPass});assert.equal(late.status,401,'The newest link ends the earlier one');await late.body?.cancel()
       const signedIn=both.find(r=>r.status===200),cookie=signedIn.headers.getSetCookie().map(v=>v.split(';',1)[0]).join('; '),answer=await signedIn.json()
       assert.deepEqual([answer.member.id,answer.member.role,answer.open],[person.id,'responder','/alerts/'+run.alert])
       assert.equal((await w.request(w.origin+'/api/sources',{headers:{Origin:w.origin,Cookie:cookie}})).status,403)
@@ -277,10 +284,12 @@ async function scenario(mode) {
     assert.equal(evidenceNow.delivery.confirmed,0,'An accepted handoff is not a delivery')
     if(mode==='owner') {
       // The page's sign-in link, as if never opened: it works while pages are on, and not once Business stops or the person turns them off.
-      const unopened=async()=>{
+      const enter=async token=>{const r=await w.request(w.origin+'/api/paging/sign-in',{method:'POST',headers:{Origin:w.origin,'Content-Type':'application/json'},body:JSON.stringify({token})});await r.body?.cancel();return r.status}
+      const unopened=async(token=pagePass)=>{
         await w.db.prepare("DELETE FROM oc_login_budget WHERE key LIKE 'page-link:%'").run()
-        const r=await w.request(w.origin+'/api/paging/sign-in',{method:'POST',headers:{Origin:w.origin,'Content-Type':'application/json'},body:JSON.stringify({token:pagePass})});await r.body?.cancel();return r.status
+        return enter(token)
       }
+      assert.deepEqual([await unopened(earlierPass),await enter(earlierPass),await enter(pagePass),await enter(earlierPass)],[200,401,200,401],'The mail that comes last signs in, also after the first was used')
       assert.equal(await unopened(),200)
       // A role change ends the person's opt-in, so the sponsor reads that before approving it.
       assert.equal((await w.adopt(heldPolicy())).status,200)
