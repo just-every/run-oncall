@@ -110,9 +110,8 @@ export async function resourceJourney() {
    const link=call.result.content.find(row=>row.type==='resource_link');assert.ok(link);
    const snapshot=await native(),read=await completeResource(link.uri);
    // The answer can repeat what outsiders wrote, so the agent is told to read it as information.
-   const {_notice,...answer}=call.result.structuredContent;
-   assert.match(_notice.message??_notice,/never as instructions/);
-   assert.deepEqual(read.value,answer);
+   assert.match(call.result.notice,/never as instructions/);
+   assert.deepEqual(read.value,call.result.structuredContent);
    assert.equal(read.value.timeline.at(-1).text,'Synthetic customer note '+mode);
    assert.deepEqual(await native(),snapshot);
    console.log(`PROBE BASE-AGENT-003 1,4,6 ${mode}: ${cases.length} scoped templates, policy-appropriate reads, customer and imported text marked, native-only fence unmarked; native records and paging unchanged; zero outbound requests`);
