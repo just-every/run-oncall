@@ -78,6 +78,7 @@
     "imports": [
       "tests/import-door.mjs",
       "tests/oncall-agent-quiet.mjs",
+      "tests/oncall-agent-address.mjs",
       "tests/oncall-agent-erase-subjects.mjs",
       "tests/oncall-agent-erase-roster.mjs",
       {

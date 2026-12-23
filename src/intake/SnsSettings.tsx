@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import type {SnsConfiguration} from './sns-config';
+import {snsPath} from './address';
 import {request} from '../useWorkspace';
 
 export function SnsFields({value,onChange}:{value:{account:string;region:string;topic:string};onChange:(value:{account:string;region:string;topic:string})=>void}) {
@@ -11,7 +12,7 @@ export function SnsFields({value,onChange}:{value:{account:string;region:string;
 }
 export function SnsSettings({id,config,credential,active=true,canReveal=true}:{id:string;config:SnsConfiguration;credential?:string;active?:boolean;canReveal?:boolean}) {
   const [key,setKey]=useState(''),[error,setError]=useState('');
-  const endpoint=(secret:string)=>window.location.origin+'/api/sns/'+encodeURIComponent(id)+'/'+encodeURIComponent(secret);
+  const endpoint=(secret:string)=>window.location.origin+snsPath(id,secret);
   return <section aria-label="SNS subscription"><h3>Amazon SNS</h3>
     <p role="status">{active?config.status:'Revoked'} · Last notification: {config.lastNotification?new Date(config.lastNotification).toLocaleString():'None'}</p>
     <p style={{overflowWrap:'anywhere'}}>{config.topic}</p>

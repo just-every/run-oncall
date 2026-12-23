@@ -1,5 +1,6 @@
 import {throttleNoticeText} from '../integrations/key-refusals';
 import {DecisionExplanation} from './DecisionExplanation';
+import {KeyHistory} from './KeyHistory';
 import {AllowanceForm} from '../intake-rate/AllowanceForm';
 import { useEffect, useId, useState } from 'react';
 import { Form } from '../forms';
@@ -56,6 +57,7 @@ function RoutingKey({state,admin,busy,run,source}:Props&{source:RoutingSource}) 
     <section className="panel padded" aria-label="Routing rules">
       <div className="routing-heading"><div><h2>{source.name}</h2><p>Route events to the right service using ordered rules and a clear catch-all.</p></div><span className="tag">Published v{current.version} · {!source.active?'Inactive':''}</span></div>
       <p>{source.routing!.team?(state.teams?.find(t=>t.id===source.routing!.team)?.name??'Team unavailable')+' · ':''}{state.members.find(m=>m.id===source.routing!.owner)?.name??'Owner unavailable'} · {services.map(s=>s.name).join(', ')}{!source.active?' · Inactive':''}</p>
+      <KeyHistory state={state} source={source}/>
       {error&&<p role="alert" className="error">{error}</p>}
       {pending&&<p role="status">Prepared receiver. It stays inactive and accepts no events until its reviewed request activates it.</p>}
       {base!==current.version&&<p role="alert">This draft is based on v{base}; v{current.version} is now published. Publishing this stale draft will be refused. <button type="button" onClick={()=>{draft.useMine();changed();}}>Use mine</button></p>}
