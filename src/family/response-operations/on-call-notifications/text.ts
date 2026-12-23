@@ -7,31 +7,48 @@ import type {DuePage} from './model';
 import {activeOwner, eligibility, inWindow, type Claim} from './eligibility';
 import {handoff} from './handoff';
 import {pageLink} from './email';
+import {choose, sentFor, togetherDetail} from './together';
+import {outageOf, outages, stillDown, type Outage} from '../../../orchestration/outage';
 
 type TextAttempt = Claim & {statement: D1PreparedStatement; message: string | null};
 const textId = (page: DuePage) => 'sms:' + page.record.id;
 
-function pageMessage(env: Bindings, state: State, {alert, run}: DuePage) {
+const clean = (value: string) => value.replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
+const fit = (value: string, max: number) => value.length <= max ? value : value.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/u, '') + '…';
+
+/** Names everything that is down. Long titles are shortened before any is left to the count at the end. */
+function names(titles: string[], budget: number) {
+  const start = `${titles.length} down: `, shortest = 16;
+  for (let shown = titles.length; ; shown--) {
+    const end = shown < titles.length ? `, +${titles.length - shown} more` : '', room = budget - start.length - end.length - 2 * (shown - 1);
+    const row = titles.slice(0, shown);
+    let longest = Math.max(...row.map(title => title.length));
+    while (longest > shortest && row.reduce((sum, title) => sum + Math.min(title.length, longest), 0) > room) longest--;
+    if (row.reduce((sum, title) => sum + Math.min(title.length, longest), 0) <= room) return start + row.map(title => fit(title, longest)).join(', ') + end;
+    if (shown === 1) return fit(titles[0], budget);
+  }
+}
+
+function pageMessage(env: Bindings, state: State, {alert, run}: DuePage, outage: Outage | undefined, at: number) {
   const title = state.events.find(event => event.id === alert.events[0])?.title ?? 'Alert';
+  const down = outage ? stillDown(outage, alert, at).map(down => clean(down.title) || 'Alert') : [];
   const service = state.services.find(service => service.id === run.policy.service)?.name ?? run.policy.service;
   const link = new URL(pageLink(alert, run).path, env.AUTH_ORIGIN).href;
-  const clean = (value: string) => value.replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
   const tail = ` · ${run.urgency} urgency\n${link}`;
   const budget = 300 - tail.length - 3;
   if (budget < 2) return null;
-  const fit = (value: string, max: number) => value.length <= max ? value : value.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/u, '') + '…';
-  const serviceName = fit(clean(service) || 'Service', Math.min(70, Math.floor(budget / 2)));
-  return `${fit(clean(title) || 'Alert', budget - serviceName.length)} · ${serviceName}${tail}`;
+  const serviceName = fit(clean(service) || 'Service', Math.min(70, Math.floor(budget / 2))), room = budget - serviceName.length;
+  return `${down.length > 1 ? names(down, room) : fit(clean(title) || 'Alert', room)} · ${serviceName}${tail}`;
 }
 
 export async function claimTextPages(db: D1Database, env: Bindings, state: State, due: DuePage[], token: string, at: number): Promise<TextAttempt[]> {
   if (!due.length) return [];
-  const owner = await db.prepare(activeOwner).bind(ownerAddress(env) ?? '').first<string>('member_id');
+  const owner = await db.prepare(activeOwner).bind(ownerAddress(env) ?? '').first<string>('member_id'), together = outages(state);
   return due.map(page => {
     const {alert, run, record} = page, id = textId(page);
     // The local SMS contact selects a channel only. A number saved here has no relay authority.
     const isOwner = owner !== null && record.member === owner;
-    const message = isOwner ? pageMessage(env, state, page) : null;
+    const message = isOwner ? pageMessage(env, state, page, outageOf(together, alert), at) : null;
     const refusal = message ? null : isOwner ? 'Alert link does not fit in a text page' : 'Text paging is for the installation owner';
     const statement = db.prepare(`INSERT OR IGNORE INTO oc_page_deliveries
       (id,alert,step,schedule,member,status,attempts,next_attempt,detail,created_at,updated_at)
@@ -76,14 +93,20 @@ export async function dueTextRetries(db: D1Database, at: number) {
 
 export async function retryTextPages(db: D1Database, env: Bindings, relay: TextRelay | null, state: State,
   pending: Awaited<ReturnType<typeof dueTextRetries>>, at: number, isolated: (work: () => Promise<void>) => Promise<void>) {
+  const together = pending.length ? outages(state) : [];
   for (const {id, alert: alertId} of pending) await isolated(async () => {
     const alert = state.alerts.find(alert => alert.id === alertId), run = alert?.onCall;
     const record = run?.records.find(record => 'sms:' + record.id === id);
     const page = alert && run && record ? {alert, run, record} : null;
-    const message = relay && page ? pageMessage(env, state, page) : null;
+    const outage = page ? outageOf(together, page.alert) : undefined;
+    const message = relay && page ? pageMessage(env, state, page, outage, at) : null;
     if (!relay || !page || !message) {
       await db.prepare("UPDATE oc_page_deliveries SET status='failed',detail=?,updated_at=? WHERE id=? AND status='retry' AND attempts=1")
         .bind('Stopped before retry: rule or relay no longer available', at, id).run();
+      return;
+    }
+    if (outage && choose(outage, page, await sentFor(db, outage), at).send === 'nothing') {
+      await db.prepare("UPDATE oc_page_deliveries SET status='skipped',detail=?,updated_at=? WHERE id=? AND status='retry' AND attempts=1").bind(togetherDetail, at, id).run();
       return;
     }
     const retry = {id, page, attempt: 2 as const}, guard = eligibility(env, 'sms', retry);

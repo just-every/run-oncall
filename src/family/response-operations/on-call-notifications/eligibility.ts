@@ -2,7 +2,7 @@ import type {Bindings} from '../../../auth.server';
 import {ownerAddress} from '../../../mail.server.mjs';
 import type {PageChannel} from './budget';
 import {boundary} from './direct';
-import type {DuePage} from './model';
+import {telling, type DuePage} from './model';
 import {currentRecord} from './epoch';
 import {pageAuthority} from '../../../manual-pages/page-authority';
 
@@ -43,9 +43,9 @@ export function eligibility(env: Bindings, channel: PageChannel, claim: Claim) {
       AND json_extract(a.data,'$.onCall.policy')=? AND json_extract(a.data,'$.onCall.urgency')=?
       AND json_extract(a.data,'$.onCall.secondStepAt')=? AND json_extract(a.data,'$.onCall.endsAt')=?
       AND r.value=? AND json_extract(r.value,'$.state')='recorded' AND json_extract(r.value,'$.contact.type')=?
-      AND COALESCE(json_extract(a.data,'$.coordination.state'),'') NOT IN ('acknowledged','closed')
+      AND COALESCE(json_extract(a.data,'$.coordination.state'),'') NOT IN (${telling(run) ? "'closed'" : "'acknowledged','closed'"})
       AND NOT EXISTS(SELECT 1 FROM oc_incidents i, json_each(i.data,'$.alerts') linked
-        WHERE linked.value=a.id AND json_extract(i.data,'$.state')<>'declared')
+        WHERE linked.value=a.id AND json_extract(i.data,'$.state')${telling(run) ? "='resolved'" : "<>'declared'"})
       AND json_extract(m.data,'$.active')=1 AND COALESCE(json_extract(m.data,'$.erased'),0)=0
       ${authority ? 'AND ' + authority.sql : ''}
       ${current ? "AND json_extract(a.data,'$.onCall.state')='running' AND json_extract(a.data,'$.onCall.step')=d.step" : ''}

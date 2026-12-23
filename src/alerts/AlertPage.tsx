@@ -11,6 +11,7 @@ import {QuietNotice} from '../quiet/QuietNotice';
 import {alertDisplay} from './alert-display';
 import {AlertAnswer} from './AlertAnswer';
 import {AlertNotificationRun} from './AlertNotificationRun';
+import {DownTogether, declaredWith} from './DownTogether';
 import type {OnCall} from '../on-call/read';
 export function AlertPage({alert, state, canEdit, busy, run, name, onDeclare, onOpenIncident,onSaved,draftScope,onCall}: {alert: Alert; state: State; canEdit: boolean; busy: boolean; run: IntakeRun; name: (id: string | null) => string; onDeclare: (data: unknown) => Promise<void>; onOpenIncident: (id: string) => void;onSaved:(alert:Alert)=>void;draftScope:string;onCall:OnCall|null}) {
   const {events, triggers, severity, title, service, incidents, unmatchedReason, inUnmatchedQueue} = alertDisplay(alert, state);
@@ -27,13 +28,14 @@ export function AlertPage({alert, state, canEdit, busy, run, name, onDeclare, on
     <h2>{title}</h2><p className="alert-meta"><span className={'priority sev-' + severity}>{severity}</span> · {service?.name ?? 'Integration unrouted queue'} · {alert.environment} · {alert.state}{recovery && <> <time dateTime={recovery.observedAt}>{shortTime(recovery.observedAt)}</time></>}</p>
     {incidents.map(incident => <div key={incident.id}><AcknowledgmentStatus incident={incident} state={state}/><p><a href={'/incidents/' + encodeURIComponent(incident.id)} onClick={event => {event.preventDefault(); onOpenIncident(incident.id);}}>In incident {incident.title}</a></p></div>)}
     <AlertAnswer alert={alert} incidents={incidents} name={name} canEdit={canEdit} busy={busy} run={run} />
+    <DownTogether alert={alert} state={state} name={name} />
     <AlertNotificationRun alert={alert} state={state} onCall={onCall} unmatched={inUnmatchedQueue && triggers[0]?.decision.policy === null} />
     <QuietNotice alert={alert} state={state} canEdit={canEdit} onSaved={onSaved} />
     <AlertUrgency storageKey={'alert-urgency:'+draftScope+':'+alert.id} onSaved={onSaved} alert={alert} state={state} canEdit={canEdit && alert.service !== null} busy={busy} run={run} />
     <section className="alert-runbook"><h3>Runbook</h3>{service?.runbook.length ? <ol>{service.runbook.map((step, index) => <li key={index}>{step}</li>)}</ol> : <p>No service runbook is configured.</p>}</section>
     {canEdit && !incidents.length && <>
       {alert.service === null && <label className="field">Incident service<select aria-label="Incident service" value={chosenService} onChange={event => setChosenService(event.target.value)}><option value="">Choose a service</option>{scopedServices.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select></label>}
-      <button disabled={busy || !severity || !incidentService || alert.service === null && !scopedServices.some(service => service.id === incidentService)} onClick={() => onDeclare({type: 'declare', service: incidentService, title, severity, summary: 'Declared from alert; impact requires responder review', alerts: [alert.id]})}>Declare incident from alert</button>
+      <button disabled={busy || !severity || !incidentService || alert.service === null && !scopedServices.some(service => service.id === incidentService)} onClick={() => onDeclare({type: 'declare', service: incidentService, title, summary: 'Declared from alert; impact requires responder review', ...declaredWith(alert, state, severity!)})}>Declare incident from alert</button>
     </>}
     {alert.service !== null && <RecentChanges service={alert.service} at={triggers[0]?.observedAt ?? events[0]?.observedAt} revision={state.revision} windowChoices />}
     <details><summary>Event context</summary><p>{events.length} retained events · {alert.suppressed ? 'Suppressed · Owner: '+name(alert.owner) : name(alert.owner)}{alert.priority ? ' · Priority: ' + alert.priority : ''}</p>

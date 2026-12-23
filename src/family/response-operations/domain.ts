@@ -42,6 +42,7 @@ import type { AlertUrgencyEntry, Urgency, UrgencyDecision, UrgencyRule } from '.
 import { admitAlertUrgency, declarationUrgency, serviceUrgency } from '../../urgency/model.ts';
 import { validateUrgencyArchive } from '../../urgency/archive.ts';
 import { admitUnderQuiet, validateQuiet } from '../../quiet/model.ts';
+import { pageTogether, validatePageTogether, type PageTogether } from '../../orchestration/outage.ts';
 export type Role = "admin" | "responder" | "viewer" | "stakeholder";
 export type AgentAttribution = {agent:{id:string;name:string};for:{id:string;name:string};label:string;sponsor:string;client?:string;clientRevision?:number;approvers?:{id:string;name:string}[]};
 export type Member = { id: string; name: string; role: Role; active: boolean; erased?:true; machine?: true; agent?:AgentAttribution };
@@ -63,6 +64,7 @@ export type Service = {
   groupingDelegation?: string;
   userAssignments?: AssignmentRule[];
   ackTimeouts?: AckTimeout[];
+  pageTogether?: PageTogether;
 };
 export type Policy = {
   workflow?:ApprovedWorkflow;
@@ -549,6 +551,17 @@ function applyCommand(
   if (input.type === "service" && input.field !== undefined) {
     const service = state.services.find(row => row.id === input.id);
     if (!service) fail("Unknown service", 404);
+    if (input.field === 'pageTogether') {
+      if (actor.machine) fail('An administrator chooses which alerts page together', 403);
+      const saved = service.pageTogether?.minutes ?? null;
+      if (saved !== input.from) fail("This value changed. Review the saved value before applying your edit.", 409);
+      const next = pageTogether(input.to, at);
+      if (saved === (next?.minutes ?? null)) return {changed: false, message: 'Nothing to change'};
+      if (next) service.pageTogether = next;
+      else delete service.pageTogether;
+      state.audit.push(stamp(actor.id, 'service', next ? `Alerts of ${service.name} that open within ${next.minutes} minutes page together` : `Every alert of ${service.name} pages by itself`, at));
+      return service;
+    }
     if (!["name", "owner", "runbook", "pager", "team"].includes(input.field)) fail("Choose a service field");
     const field = input.field as 'name' | 'owner' | 'runbook' | 'pager' | 'team';
     const current = field === 'team' ? service.team ?? null : service[field];
@@ -577,8 +590,11 @@ function applyCommand(
       ? text(input.id, "service ID", 100)
       : crypto.randomUUID();
     const previous = state.services.find(s => s.id === id);
+    if (previous && input.pageTogether !== undefined) fail('Change which alerts page together on the service itself');
+    const together = input.pageTogether === undefined ? undefined : pageTogether(input.pageTogether, at);
     const service: Service = {
       ...previous,
+      ...(together ? {pageTogether: together} : {}),
       id,
       name: text(input.name, "name", 200),
       environment: text(input.environment, "environment", 100),
@@ -952,7 +968,8 @@ export function validateArchive(value: any): State {
   )
     fail("Duplicate member names");
   for (const s of value.services) {
-    object(s, ["id", "name", "environment", "owner", "runbook", "pager"], ["team", "ownership", "dependencies", "dependencyImport", "urgencyRules", "responsePolicies", "incidentTemplates", "templateDelegation", "groupingDelegation", "checklistStanding", "userAssignments", "ackTimeouts"]);
+    object(s, ["id", "name", "environment", "owner", "runbook", "pager"], ["team", "ownership", "dependencies", "dependencyImport", "urgencyRules", "responsePolicies", "incidentTemplates", "templateDelegation", "groupingDelegation", "checklistStanding", "userAssignments", "ackTimeouts", "pageTogether"]);
+    if (s.pageTogether !== undefined) validatePageTogether(s.pageTogether);
     text(s.name, "service", 200);
     text(s.environment, "environment", 100);
     if (s.owner !== "" && !hasMember(s.owner)) fail("Invalid service references");

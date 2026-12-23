@@ -5,7 +5,7 @@ import { responseReport } from '../reviews/report'
 import { coverageLoad } from '../reviews/load'
 import { alertNoise } from '../reviews/noise'
 import { pageReport } from '../reviews/pages'
-import { handoff, pageColumns, type Page } from './incident-pages'
+import { handoff, isPage, pageColumns, type Page } from './incident-pages'
 import { nativeAccess, type NativeAccess } from './native'
 import { scopedState } from './resources'
 import { incidentWithinServices } from '../incident-workflows/scope'
@@ -68,7 +68,7 @@ async function readPages(env: Bindings, args: Record<string, unknown>, ctx: Tool
     env.DB.prepare(`SELECT 1 FROM workspace_control WHERE id=1 AND revision=? AND (${access.guard.sql})`)
       .bind(state.revision, ...access.guard.values),
     env.DB.prepare(`SELECT ${pageColumns}, created_at AS createdAt FROM oc_page_deliveries
-      WHERE alert IN (SELECT value FROM json_each(?)) AND (id GLOB 'email:*' OR id GLOB 'sms:*') AND created_at>=? AND created_at<?
+      WHERE alert IN (SELECT value FROM json_each(?)) AND ${isPage} AND created_at>=? AND created_at<?
       ORDER BY created_at, rowid`).bind(JSON.stringify(alerts), Date.parse(from), Date.parse(to)),
   ])
   if (!guard.results.length) throw new ToolRefusal('revision_conflict')

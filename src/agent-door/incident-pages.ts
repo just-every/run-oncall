@@ -1,6 +1,7 @@
 import type { Bindings } from '../auth.server'
 import type { Alert } from '../family/response-operations/domain'
 import { handoffOf, type Delivery } from '../paging/deliveries'
+import { toldDetail } from '../family/response-operations/on-call-notifications/together'
 import { ToolRefusal, type ToolContext } from '../modules/agent-door/index'
 import { nativeAccess } from './native'
 import { pagingConfiguration, visibleIncidents } from './incident-list'
@@ -12,11 +13,14 @@ export const pageColumns = `alert, member, step, status, attempts, next_attempt 
         CASE WHEN id GLOB 'email:*' THEN 'email' ELSE 'sms' END AS channel,
         detail IN ('Mail provider outcome unknown', 'Text relay outcome unknown') AS uncertain`
 
+/** A mail that only says an outage grew paged nobody. */
+export const isPage = `(id GLOB 'email:*' OR id GLOB 'sms:*') AND detail IS NOT '${toldDetail}'`
+
 export const handoff = (page: Page) => handoffOf(page.status, !!page.uncertain)
 
 const pageRows = `SELECT ${pageColumns}
       FROM oc_page_deliveries WHERE alert IN (SELECT value FROM json_each(?))
-        AND (id GLOB 'email:*' OR id GLOB 'sms:*')
+        AND ${isPage}
       ORDER BY updated_at DESC, rowid DESC`
 
 function summarize(rows: Page[], limit = 50) {

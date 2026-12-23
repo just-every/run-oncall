@@ -3,6 +3,8 @@ import type {IntakeSource} from '../intake/model';
 import type {CompatibleInput} from '../intake/provider-types';
 import {command, empty, Fault, type Alert, type Member, type State} from '../family/response-operations/domain';
 import {advanceOnCall, startOnCall, stopOnCall, unmatchedRotaPrimary, type OnCallRun} from '../family/response-operations/on-call-notifications/model';
+import {choose, queues, type Choice, type Sent} from '../family/response-operations/on-call-notifications/together';
+import {answeredWith, joinedId} from '../orchestration/outage';
 import type {Schedule} from '../family/response-operations/schedules';
 import type {EscalationPolicy} from '../family/response-operations/escalation';
 import {windowDue} from '../family/response-operations/imported-window';
@@ -25,6 +27,8 @@ export type Replayed = {
   joined: 'asking' | 'answered' | 'over' | null;
   /** The old service's time limit had closed the alert before this event, and no clear from the monitor is on record. */
   leftOpen: boolean;
+  /** The case whose page or answer spoke for this one, as one outage. */
+  sharedCase: number | null;
   urgency: 'high' | 'low' | null; incident: boolean;
   held: {reason: string; flapping: boolean; first: number | null} | null;
   pages: PlannedPage[];
@@ -51,6 +55,7 @@ function rehearsal(workspace: State, saved: Schedule[], from: number, to: number
   for (const service of services) {
     const current = service.responsePolicies?.at(-1);
     if (current) service.responsePolicies = [{...current, at: earlier(current.at)}];
+    if (service.pageTogether) service.pageTogether.since = earlier(service.pageTogether.since);
   }
   // A layer that began during the period is a dated change of the rota, and keeps its date.
   const layerStart = (start: string, first: string) => start === first || Date.parse(start) >= to ? earlier(start) : start;
@@ -81,6 +86,7 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
   const {state, answerer, schedules} = rehearsal(workspace, archive.schedules, Date.parse(period.from), Date.parse(period.to), now);
   const alertOf: (Alert | null)[] = events.map(() => null), admissions: Replayed['admission'][] = events.map(() => 'no-service');
   const refusals = new Map<number, string>(), opener = new Map<string, number>(), joins = new Map<number, Pick<Replayed, 'joined' | 'leftOpen'>>();
+  const accepted: Sent[] = [], sharedWith = new Map<string, string>();
   const sent = new Map<string, PlannedPage[]>(), eventCase = new Map<string, number>(), answered = new Set<string>(), next = new Map<number, PlannedPage[]>();
   // When the maintenance that holds an alert ends. The live due index keeps the same.
   const windows = new Map<string, number>();
@@ -114,7 +120,13 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
         lapseWindows(state, over, at);
         startOnCall(state, archive.policies, schedules, at, channels);
       }
-      for (const due of advanceOnCall(state, schedules, at, channels)) sent.set(due.alert.id, [...(sent.get(due.alert.id) ?? []), planned(due, at)]);
+      for (const {outage, attempts} of queues(state, advanceOnCall(state, schedules, at, channels).map(page => ({page})), at)) for (const {page} of attempts) {
+        const {alert, run, record} = page, choice: Choice = outage ? choose(outage, page, accepted, at) : {send: 'page'};
+        const plan = planned(page, at);
+        if (choice.send !== 'nothing') accepted.push({alert: alert.id, member: record.member, channel: plan.channel, step: record.step, rule: plan.rule, urgency: run.urgency, told: choice.send === 'tell', at});
+        if (choice.send === 'page') sent.set(alert.id, [...(sent.get(alert.id) ?? []), plan]);
+        else if (choice.with) sharedWith.set(alert.id, choice.with);
+      }
       clock = at;
     }
     clock = Math.max(clock, until === Infinity ? clock : until);
@@ -176,13 +188,15 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
   const incidents = new Set(state.incidents.flatMap(incident => incident.alerts));
   return events.map((event, index): Replayed => {
     const alert = alertOf[index], none = {alertCase: null, urgency: null, incident: false, held: null, pages: [], dueAt: null, escalatedAt: null, reasons: []};
-    const base = {event, service: services[index], admission: admissions[index], ...(joins.get(index) ?? {joined: null, leftOpen: false}), next: next.get(index) ?? []};
+    const base = {event, service: services[index], admission: admissions[index], ...(joins.get(index) ?? {joined: null, leftOpen: false}), sharedCase: null as number | null, next: next.get(index) ?? []};
     if (!alert) return {...base, ...none, reasons: refusals.has(index) ? [{member: null, text: `Oncall would have refused this event: ${refusals.get(index)}`}] : []};
     const run = alert.onCall, first = state.events.find(row => row.id === alert.events[0])!;
     const correlation = first.decision.correlation, group = correlation?.group ? eventCase.get(correlation.group) ?? null : null;
     const pages = sent.get(alert.id) ?? [], at = Date.parse(event.at);
     const notified = run?.records.filter(record => record.contact && (record.contact.type === 'email' || record.contact.type === 'sms')) ?? [];
-    return {...base, alertCase: opener.get(alert.id)!, urgency: alert.urgency ?? 'high', incident: incidents.has(alert.id), pages,
+    const shared = pages.length ? undefined : sharedWith.get(alert.id) ?? answeredWith(alert) ??
+      state.incidents.find(incident => incident.timeline.some(entry => entry.id === joinedId(alert)))?.alerts[0];
+    return {...base, sharedCase: shared === undefined ? null : opener.get(shared) ?? null, alertCase: opener.get(alert.id)!, urgency: alert.urgency ?? 'high', incident: incidents.has(alert.id), pages,
       held: alert.suppressed ? {reason: correlation?.held ? correlation.reason : first.decision.reason, flapping: !!correlation?.held, first: group} : null,
       dueAt: notified.length ? Math.min(...notified.map(record => Date.parse(record.dueAt))) : null,
       escalatedAt: escalation(run, at), reasons: run ? unreached(run) : [unstarted(state, alert, schedules, first.acceptedAt)]};

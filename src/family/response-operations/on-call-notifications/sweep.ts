@@ -11,8 +11,11 @@ import {holdDue} from '../../../hold-due';
 import {heldByWindow} from '../imported-window';
 import {lapseWindows} from '../window-end';
 import {expirePageBudgets} from './budget';
+import {choose, queues, sentFor, togetherDetail} from './together';
 
-/** The minute Cron advances saved rules and dispatches pages in due order for each alert. */
+const patience = 60_000;
+
+/** The minute Cron advances saved rules and dispatches pages in due order for each alert, or each outage. */
 export async function sweepOnCall(db: D1Database, env: Bindings) {
   const at = Date.now(), mail = pagingMail(env), relay = textRelay(env);
   if (mail) await closeInterruptedEmailPages(db, at);
@@ -50,24 +53,33 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
         mail ? claimEmailPages(db, env, mail, state, email, token, at) : [],
         relay ? claimTextPages(db, env, state, text, token, at) : [],
       ]);
-      const attempts: {page: DuePage; statement: D1PreparedStatement; send: () => Promise<void>}[] = [
-        ...emails.map((claim, index) => ({page: email[index], statement: claim.statement, send: () => sendClaimedEmailPage(db, env, mail!, claim)})),
-        ...texts.map(claim => ({page: claim.page, statement: claim.statement, send: () => sendClaimedTextPage(db, env, relay!, claim)})),
+      const attempts: {id: string; page: DuePage; statement: D1PreparedStatement; send: (tell: boolean) => Promise<void>}[] = [
+        ...emails.map(claim => ({id: claim.id, page: claim.page, statement: claim.statement, send: (tell: boolean) => sendClaimedEmailPage(db, env, mail!, claim, tell)})),
+        ...texts.map(claim => ({id: claim.id, page: claim.page, statement: claim.statement, send: () => sendClaimedTextPage(db, env, relay!, claim)})),
       ];
       const results = await db.batch([...writes, ...attempts.map(attempt => attempt.statement)]);
       saved = results[0].meta.changes === 1;
       if (saved) {
-        const byAlert = new Map<string, typeof attempts>();
-        attempts.forEach((attempt, index) => {
-          if (results[writes.length + index].meta.changes !== 1) return;
-          const id = attempt.page.alert.id;
-          if (!byAlert.has(id)) byAlert.set(id, []);
-          byAlert.get(id)!.push(attempt);
-        });
-        await Promise.all([...byAlert.values()].map(async attempts => {
-          // Stable sorting retains saved rule order within a channel. A tied email goes first.
-          attempts.sort((a, b) => a.page.record.dueAt.localeCompare(b.page.record.dueAt));
-          for (const attempt of attempts) await isolated(attempt.send);
+        const claimed = attempts.filter((_, index) => results[writes.length + index].meta.changes === 1);
+        await Promise.all(queues(state, claimed, at).map(async ({outage, attempts}) => {
+          if (!outage) {
+            for (const attempt of attempts) await isolated(() => attempt.send(false));
+            return;
+          }
+          // Each message waits for the result of the one before it, so a page that failed never spares the next one.
+          // A slow provider must not hold the rest back: after a minute they all go out.
+          let sent = await sentFor(db, outage);
+          const known: string[] = [];
+          const next = async (attempt: typeof attempts[number]) => {
+            const choice = choose(outage, attempt.page, sent, at);
+            if (choice.send === 'nothing') known.push(attempt.id);
+            else await isolated(() => attempt.send(choice.send === 'tell'));
+            return choice.send !== 'nothing';
+          };
+          while (attempts.length && Date.now() - at < patience) if (await next(attempts.shift()!)) sent = await sentFor(db, outage);
+          await Promise.all(attempts.map(next));
+          if (known.length) await db.prepare(`UPDATE oc_page_deliveries SET status='skipped',attempts=0,detail=?,updated_at=?
+            WHERE status='sending' AND id IN (SELECT value FROM json_each(?))`).bind(togetherDetail, at, JSON.stringify(known)).run();
         }));
       }
     }

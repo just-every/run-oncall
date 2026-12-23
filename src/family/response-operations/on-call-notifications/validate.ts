@@ -2,6 +2,7 @@ import {boundary,totalSteps,validateTiming,type DirectTiming} from './direct.ts'
 import {currentRecord,epochKeys,recordBase,runs} from './epoch.ts';
 import {problemQuiets,quietEnd} from '../../../quiet/model.ts';
 import {assignedText,onCallActor,pageChannel} from './model.ts';
+import {joinedId,joinedKind} from '../../../orchestration/outage.ts';
 import {validatePolicy} from '../escalation.ts';
 import {heldByWindow,openingEvent} from '../imported-window.ts';
 import {fail,type Alert,type Entry,type Event,type Incident,type State} from '../domain.ts';
@@ -14,6 +15,7 @@ const runKeys = ['id','paging','automatic','label','state','policy','urgency','i
 
 /** The entry names its run as it stood when written, before or after an urgency raise, in that epoch's own incident. */
 export function validOnCallEntry(state:State,incident:Incident,entry:Entry) {
+  if(entry.actor===onCallActor&&entry.kind===joinedKind)return state.alerts.some(a=>joinedId(a)===entry.id&&a.service===incident.service);
   if(entry.actor!==onCallActor||entry.kind!=='on-call-assigned'||!entry.id.startsWith('on-call-assigned:'))return false;
   const run = state.alerts.find(a=>a.onCall?.id===entry.id.slice(17))?.onCall;
   if(!run)return false;

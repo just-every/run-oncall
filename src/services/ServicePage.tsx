@@ -15,6 +15,7 @@ import {RecentChanges} from '../changes/RecentChanges';
 import type {IntakeRun} from '../intake/CompatibleTest';
 import './services.css';
 import {ServiceHeadEditor} from './ServiceHeadEditor';
+import {PageTogether, togetherText} from './PageTogether';
 
 export type ServicePageProps = {service: Service; state: State; actor: Member; admin: boolean; busy: boolean; command: (input: any) => Promise<any>; run: IntakeRun; refresh: () => Promise<void>; focusName?: boolean};
 export function ServicePage({service, state, actor, admin, busy, command, run, refresh, focusName}: ServicePageProps) {
@@ -46,6 +47,7 @@ export function ServicePage({service, state, actor, admin, busy, command, run, r
       <CorrelationSettings service={service} state={state} busy={busy} run={run} refresh={refresh} admin={admin}/>
       <WorkflowSettings service={service} state={state} busy={busy} run={run} refresh={refresh} admin={admin}/>
       {admin ? <>
+        <PageTogether service={service} revision={state.revision} refresh={refresh}/>
         <ServiceDependencies service={service} services={state.services} revision={state.revision} busy={busy} run={run}/>
         <TimeoutSetting service={service} busy={busy} submit={command}/>
         <UserAssignment service={service} state={state} busy={busy} submit={command}/>
@@ -58,6 +60,7 @@ export function ServicePage({service, state, actor, admin, busy, command, run, r
 function ServiceSettingsValues({service, state}: {service: Service; state: State}) {
   const assignment = assignmentRule(state,service.id);
   return <>
+    <details><summary>Alerts that page together</summary><p>{togetherText(service)}</p></details>
     <details><summary>Depends on</summary><p>{service.dependencies?.map(id => state.services.find(value => value.id === id)?.name ?? 'Unavailable service').join(', ') || 'No dependencies'}</p></details>
     <details><summary>Acknowledgment timeout</summary><p>{service.ackTimeouts?.at(-1)?.minutes || 'Off'}{service.ackTimeouts?.at(-1)?.minutes ? ' minutes' : ''}</p></details>
     <details><summary>Assign new incidents</summary><p>{assignment.mode === 'repeat' ? 'Repeat to the user' : 'Escalate to the policy'} after {assignment.minutes} minutes</p><p>Policy: {state.services.find(value => value.id === assignment.policy)?.name ?? 'No policy configured'}</p></details>

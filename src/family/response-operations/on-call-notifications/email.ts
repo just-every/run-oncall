@@ -5,7 +5,10 @@ import {businessRefusal, mailbox as mailable, relayAnswer} from './business-emai
 import type {MailMessage} from '../../../modules/operator-auth/index.mjs';
 import {escapeHtml} from '../../../modules/operator-auth/http.mjs';
 import type {Alert, State} from '../domain';
-import type {DuePage, OnCallRun} from './model';
+import {telling, type DuePage, type OnCallRun} from './model';
+import {toldDetail} from './together';
+import {worse} from '../../../orchestration/level';
+import {outageOf, outages, stillDown, type Outage} from '../../../orchestration/outage';
 import {isPageAlert} from '../../../manual-pages/page-alert';
 import {memberNotificationRules, notificationRulesRecord} from './rules';
 import {heldByWindow, openingEvent} from '../imported-window';
@@ -15,7 +18,8 @@ import {eligibility} from './eligibility';
 import {liveQuiet} from '../../../quiet/model';
 
 type Mail = NonNullable<ReturnType<typeof pagingMail>>;
-type Attempt = {attempt: 1; id: string; statement: D1PreparedStatement; message: MailMessage | null; page: DuePage};
+/** `update` replaces the page when this person already has one for the same outage. */
+type Attempt = {attempt: 1; id: string; statement: D1PreparedStatement; message: MailMessage | null; update: MailMessage | null; page: DuePage};
 
 // Owner-only non-relay providers require local proof.
 export async function verifiedOwner(db: D1Database, env: Bindings) {
@@ -39,6 +43,7 @@ async function emailComposer(db: D1Database, env: Bindings, mail: Mail, state: S
   const members = new Map(state.members.map(member => [member.id, member]));
   const services = new Map(state.services.map(service => [service.id, service.name]));
   const events = new Map(state.events.map(event => [event.id, event]));
+  const together = outages(state);
   return async (page: DuePage) => {
     const {alert, run, record} = page;
     const id = 'email:' + record.id;
@@ -56,10 +61,11 @@ async function emailComposer(db: D1Database, env: Bindings, mail: Mail, state: S
     const opens = pageLink(alert, run);
     const signIn = refusal || mail.mode !== 'team' ? null
       : await pageSignInLink(db, env, {delivery: id, member: member!.id, role: member!.role, rule: record.rule!.id, address: address!, open: opens.path}, at);
-    const message = refusal ? null : pageMessage(env, id, address!, events.get(alert.events[0])!.title, services.get(run.policy.service) ?? run.policy.service, run.urgency, opens, signIn,
+    const outage = outageOf(together, alert), down = outage ? stillDown(outage, alert, at) : [];
+    const compose = (update: boolean) => pageMessage(env, id, address!, events.get(alert.events[0])!.title, services.get(run.policy.service) ?? run.policy.service, run.urgency, opens, signIn,
       heldByWindow(openingEvent(state, alert)) ? 'It began during maintenance, which is over now. No all-clear has arrived since.' : null,
-      alert.events.map(event => events.get(event)?.evidence).find(Boolean));
-    return {id, refusal, message};
+      alert.events.map(event => events.get(event)?.evidence).find(Boolean), down, at, update ? telling(run) ? 'answered' : 'paged' : null);
+    return {id, refusal, message: refusal ? null : compose(false), update: refusal || !outage || outage.length < 2 ? null : compose(true)};
   };
 }
 
@@ -67,7 +73,7 @@ export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail,
   if (!due.length) return [];
   const compose = await emailComposer(db, env, mail, state, at);
   return Promise.all(due.map(async (page): Promise<Attempt> => {
-    const {alert, run, record} = page, {id, refusal, message} = await compose(page);
+    const {alert, run, record} = page, {id, refusal, message, update} = await compose(page);
     // A run advance and its mail claim share the workspace revision fence.
     // Overlapping jobs and acknowledgment therefore cannot claim the same rule twice.
     const statement = db.prepare(`INSERT OR IGNORE INTO oc_page_deliveries
@@ -75,7 +81,7 @@ export async function claimEmailPages(db: D1Database, env: Bindings, mail: Mail,
       SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?)`)
       .bind(id, alert.id, record.step, run.policy.scheduleId || null, record.member, message ? 'sending' : 'skipped',
         message ? 1 : 0, at, refusal, at, at, token);
-    return {attempt: 1, id, statement, message, page};
+    return {attempt: 1, id, statement, message, update, page};
   }));
 }
 
@@ -116,21 +122,36 @@ export const pageLink = (alert: Alert, run: OnCallRun) => isPageAlert(alert)
   ? {label: 'Open incident', path: '/incidents/' + encodeURIComponent(run.incident ?? alert.key)}
   : {label: 'Open alert', path: '/alerts/' + encodeURIComponent(alert.id)};
 
-function pageMessage(env: Bindings, id: string, to: string, title: string, service: string, urgency: string, opens: ReturnType<typeof pageLink>, signIn: string | null, since: string | null, evidence?: string): MailMessage {
+const oneLine = (title: string) => title.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
+const listed = 50;
+/** Everything that is down in this outage, and what one answer does. Nothing for an alert that is down alone. */
+function outageLines(down: Outage, now: number, update: 'paged' | 'answered' | null) {
+  if (down.length < 2) return update === 'paged' ? {lead: 'This belongs to the outage you were already paged for. It is not a new page.', names: [], close: ''} : null;
+  const [own, ...others] = down;
+  return {
+    lead: update === 'answered' ? 'This joined the outage you answered. Nobody is paged for it.' : update === 'paged' ? 'This joined the outage you were already paged for. It is not a new page.' : '',
+    names: down.slice(0, listed).map(row => `${oneLine(row.title)} (${row.levelAt(now).severity})`).concat(down.length > listed ? [`and ${down.length - listed} more`] : []),
+    close: update === 'answered' || others.some(row => worse(row.levelAt(now), own.levelAt(now))) ? '' : 'Answer this alert and you have answered them all.',
+  };
+}
+
+function pageMessage(env: Bindings, id: string, to: string, title: string, service: string, urgency: string, opens: ReturnType<typeof pageLink>, signIn: string | null, since: string | null, evidence: string | undefined, down: Outage, now: number, update: 'paged' | 'answered' | null): MailMessage {
   const link = new URL(opens.path, env.AUTH_ORIGIN).href;
-  const enter = 'Sign in and open', note = 'This private link signs you in once within 12 hours. Do not forward it.', answer = 'Open it and press Acknowledge to stop further pages.';
-  const heading = title.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
-  const text = `${heading}\nService: ${service}\nUrgency: ${urgency}\n${since ? since + '\n' : ''}\n${signIn ? `${enter}: ${signIn}\n${note}\n\n` : ''}${answer}\n${opens.label}: ${link}${evidence ? `\nEvidence: ${evidence}` : ''}`;
+  const enter = 'Sign in and open', note = 'This private link signs you in once within 12 hours. Do not forward it.', answer = update === 'answered' ? '' : 'Open it and press Acknowledge to stop further pages.';
+  const heading = oneLine(title), more = down.length - 1, outage = outageLines(down, now, update);
+  const lines = outage && [outage.lead, ...(outage.names.length ? [`Down together (${down.length}):`, ...outage.names.map(name => '- ' + name)] : []), outage.close].filter(Boolean);
+  const text = `${heading}\nService: ${service}\nUrgency: ${urgency}\n${since ? since + '\n' : ''}\n${lines ? lines.join('\n') + '\n\n' : ''}${signIn ? `${enter}: ${signIn}\n${note}\n\n` : ''}${answer && answer + '\n'}${opens.label}: ${link}${evidence ? `\nEvidence: ${evidence}` : ''}`;
+  const block = outage ? `${outage.lead && `<p>${outage.lead}</p>`}${outage.names.length ? `<p>Down together (${down.length}):</p><ul>${outage.names.map(name => `<li>${escapeHtml(name)}</li>`).join('')}</ul>` : ''}${outage.close && `<p>${outage.close}</p>`}` : '';
   return {
     deliveryId: id, from: env.MAIL_FROM!, to: [to],
-    subject: 'Oncall page: ' + heading.slice(0, 180), text,
-    html: `<p>${escapeHtml(heading)}</p><p>Service: ${escapeHtml(service)}<br>Urgency: ${escapeHtml(urgency)}</p>${since ? `<p>${since}</p>` : ''}${signIn ? `<p><a href="${escapeHtml(signIn)}">${enter}</a></p><p>${note}</p>` : ''}<p>${answer}</p><p><a href="${escapeHtml(link)}">${opens.label}</a></p>${evidence ? `<p>Evidence: <a href="${escapeHtml(evidence)}">${escapeHtml(evidence)}</a></p>` : ''}`,
+    subject: (update ? 'Oncall update: ' : 'Oncall page: ') + heading.slice(0, more > 0 ? 160 : 180) + (more > 0 ? ` and ${more} more` : ''), text,
+    html: `<p>${escapeHtml(heading)}</p><p>Service: ${escapeHtml(service)}<br>Urgency: ${escapeHtml(urgency)}</p>${since ? `<p>${since}</p>` : ''}${block}${signIn ? `<p><a href="${escapeHtml(signIn)}">${enter}</a></p><p>${note}</p>` : ''}${answer && `<p>${answer}</p>`}<p><a href="${escapeHtml(link)}">${opens.label}</a></p>${evidence ? `<p>Evidence: <a href="${escapeHtml(evidence)}">${escapeHtml(evidence)}</a></p>` : ''}`,
     headers: {},
   };
 }
 
-export async function sendClaimedEmailPage(db: D1Database, env: Bindings, mail: Mail, attempt: Attempt) {
-  const {id, message} = attempt;
+export async function sendClaimedEmailPage(db: D1Database, env: Bindings, mail: Mail, attempt: Attempt, tell: boolean) {
+  const {id} = attempt, message = tell ? attempt.update : attempt.message;
   if (!message) return;
   // The relay check is read-only. Handoff rechecks local authority after
   // the network wait and fences concurrent writes right up to invocation.
@@ -158,7 +179,7 @@ export async function sendClaimedEmailPage(db: D1Database, env: Bindings, mail: 
     ? 'Mail provider outcome unknown' : 'Mail provider could not accept this page';
   await pageStarts(env.DB).settlement().prepare("UPDATE oc_page_deliveries SET status=?,provider_ref=?,detail=?,updated_at=? WHERE id=? AND status='sending' AND attempts=1")
     .bind('status' in outcome ? outcome.status : accepted ? 'sent' : 'failed', accepted ? result.providerMessageId : null,
-      accepted ? null : detail, Date.now(), id).run();
+      !accepted ? detail : tell ? toldDetail : null, Date.now(), id).run();
 }
 
 const unanswered = 'The mail service did not answer. Asked again each minute while this alert waits for someone';
@@ -179,14 +200,14 @@ export async function recheckEmailPages(db: D1Database, env: Bindings, mail: Mai
     const page = alert && run && record ? {alert, run, record} : null;
     // A hold ends the wait: its own end pages again when nobody has answered by then.
     const quiet = alert && liveQuiet(state, alert, at);
-    const {refusal, message} = quiet?.mode === 'hold' ? {refusal: `Stopped before sending: pages held until ${quiet.until}`, message: null}
-      : page ? await compose(page) : {refusal: null, message: null};
+    const {refusal, message, update} = quiet?.mode === 'hold' ? {refusal: `Stopped before sending: pages held until ${quiet.until}`, message: null, update: null}
+      : page ? await compose(page) : {refusal: null, message: null, update: null};
     const now = Date.now();
     if (page && message) {
       const guard = eligibility(env, 'email', {id, page, attempt: 1});
       const statement = db.prepare(`UPDATE oc_page_deliveries AS d SET status='sending',attempts=1,detail=NULL,updated_at=?
         WHERE id=? AND status='retry' AND attempts=0 AND next_attempt<=? AND EXISTS (${guard.sql})`).bind(now, id, at, ...guard.values);
-      if ((await statement.run()).meta.changes === 1) return sendClaimedEmailPage(db, env, mail, {attempt: 1, id, statement, message, page});
+      if ((await statement.run()).meta.changes === 1) return sendClaimedEmailPage(db, env, mail, {attempt: 1, id, statement, message, update, page}, false);
     }
     // Another pass may have asked meanwhile and put the page back to wait: its next time has moved, and it stays owed.
     await db.prepare("UPDATE oc_page_deliveries SET status='skipped',detail=?,updated_at=? WHERE id=? AND status='retry' AND attempts=0 AND next_attempt<=?")

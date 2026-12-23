@@ -2,6 +2,7 @@ import { fail, type Alert, type Event, type Member, type State } from '../family
 import type { Urgency } from '../urgency/types.ts';
 import { quietUrgency } from '../urgency/model.ts';
 import { isPageAlert } from '../manual-pages/page-alert.ts';
+import { worse } from '../orchestration/level.ts';
 import { markQuietEdge } from '../family/response-operations/on-call-notifications/model.ts';
 
 /** One noisy alert, held or lowered for a stated time. It covers the same source, service, environment and key in every
@@ -96,10 +97,8 @@ export function admitUnderQuiet(state: State, alert: Alert, event: Event) {
   const quiet = liveQuiet(state, alert, Date.parse(event.acceptedAt));
   if (!quiet) return;
   const severity = event.decision.transformation?.severity ?? event.severity, priority = event.decision.transformation?.priority ?? event.priority;
-  const worse = ranks[severity] > ranks[quiet.severity] ? `severity ${severity} is above ${quiet.severity}`
-    : event.urgency?.urgency === 'high' && quiet.urgency === 'low' ? 'urgency is now high'
-    : priority && (quiet.priority === null ? priority === 'P1' : priority < quiet.priority) ? `priority ${priority} is above ${quiet.priority ?? 'unset'}` : null;
-  if (worse) endQuiet(state, alert, quiet, { at: event.acceptedAt, by: `source:${event.source}`, reason: `A worse alert arrived: ${worse}` });
+  const why = worse({ severity, urgency: event.urgency?.urgency ?? 'low', priority: priority ?? null }, quiet);
+  if (why) endQuiet(state, alert, quiet, { at: event.acceptedAt, by: `source:${event.source}`, reason: `A worse alert arrived: ${why}` });
 }
 /** Unreadable intake and an email rule that raises a low alert are worse whatever the quiet allowed. */
 export function overrideQuiet(state: State, alert: Alert, at: string, by: string, reason: string) {

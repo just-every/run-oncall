@@ -2,6 +2,7 @@ import {available,directPolicies,type DirectPolicy} from '../../../schedule-coor
 import {fail,type State,type Alert} from '../domain.ts'
 import type {OnCallRun,OnCallRecord} from './model.ts'
 import {recordBase} from './epoch.ts'
+import {outageOf,outages} from '../../../orchestration/outage.ts'
 
 export type DirectTiming={
   service:string;revision:number;scheduleId:'';secondStep:'direct'
@@ -34,8 +35,13 @@ export function enterLevel(state:State,alert:Alert,run:OnCallRun,row:DirectPolic
   const level=row.data.levels[(run.step-1)%row.data.levels.length]
   const ring=level.strategy==='round_robin'
   if(!level.strategy&&level.targets.length!==1)fail('Unconfirmed direct assignment')
-  const chosen=ring?[level.targets[level.cursor]]:level.targets
-  if(ring)level.cursor=(level.cursor+1)%level.targets.length
+  // One outage is one turn: its next alert goes to the person already asked at this step.
+  const asked=ring?outageOf(outages(state),alert)?.filter(down=>down.alert!==alert).flatMap(({alert:{onCall:other}})=>
+    other?.state==='running'&&other.policy.secondStep==='direct'&&other.policy.id===row.id&&other.policy.revision===row.revision
+      ?other.records.filter(r=>r.step===run.step).map(r=>r.member):[]).at(0):undefined
+  const again=level.targets.find(t=>t.member===asked&&available(state,t.member))
+  const chosen=ring?[again??level.targets[level.cursor]]:level.targets
+  if(ring&&!again)level.cursor=(level.cursor+1)%level.targets.length
   const targets=chosen.map(t=>t.member)
   const eligible=targets.filter(id=>available(state,id))
   const incident=state.incidents.find(i=>i.id===run.incident)

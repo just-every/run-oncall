@@ -1,6 +1,7 @@
 import {directPolicies,type DirectPolicy} from '../../../schedule-coordination/direct.ts'
 import {boundary,currentDirect,enterLevel,totalSteps,type DirectTiming} from './direct.ts'
-import {epochKeys,raisedText,recordBase,runs,type OnCallAfter,type OnCallEpoch,type OnCallRaise} from './epoch.ts';
+import {shareAnswers,wasReleased} from '../../../orchestration/outage.ts';
+import {currentRecord,epochKeys,raisedText,recordBase,runs,type OnCallAfter,type OnCallEpoch,type OnCallRaise} from './epoch.ts';
 import {liveQuiet,quietEnd,type Quiet} from '../../../quiet/model.ts';
 import {coverage,scheduleServices,type Schedule} from '../schedules.ts';
 import {servicePolicy,type EscalationPolicy} from '../escalation.ts';
@@ -93,9 +94,12 @@ function recordDue(alert:Alert,run:OnCallRun,at:number,limit:number,options:{due
     record.state='recorded';record.recordedAt=iso(recordedAt);record.outcome=unsentOutcome(record.contact,channels)??'Notification recorded';
   }
 }
+/** The run of an alert that joined an answered outage. It mails the person at work on it and pages nobody. */
+const tellingText = 'Told by mail; this outage was already answered';
+export const telling = (run:OnCallRun) => run.outcome===tellingText;
 function end(run:OnCallRun,state:'stopped'|'completed',at:number,outcome:string) {
   for(const r of run.records)if(r.state==='pending'){r.state='stopped';r.outcome=outcome;}
-  run.state=state;run.endedAt=iso(at);run.outcome=outcome;
+  run.state=state;run.endedAt=iso(at);if(!telling(run)||state==='stopped')run.outcome=outcome;
 }
 const linkedIncidents = (state:State,alert:Alert) => state.incidents.filter(i=>i.alerts.includes(alert.id));
 // A run opens in the alert's first unmerged incident. A raise keeps the earlier epoch's incident while the alert is still
@@ -207,7 +211,7 @@ function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,now:num
 function raiseOnCall(state:State,alert:Alert,eventId:string,policies:EscalationPolicy[],schedules:Schedule[],now:number,channels:EnabledChannels) {
   const event = state.events.find(e=>e.id===eventId), prior = alert.onCall;
   // Stopped work and answered alerts stay as they are. A high run never repeats.
-  if(!event||alert.urgency!=='high'||prior&&(prior.urgency==='high'||prior.state==='stopped')||stopReason(state,alert))return;
+  if(!event||alert.urgency!=='high'||prior&&(prior.urgency==='high'||prior.state==='stopped'&&!wasReleased(state,alert))||endReason(state,alert)||answerReason(state,alert))return;
   const t0 = Date.parse(event.acceptedAt);
   const escalation = prior&&prior.policy.revision!==0 ? keptEscalation(state,alert,prior.policy,schedules,t0)
     : chooseEscalation(state,alert,policies,schedules,t0,'high',channels,null);
@@ -269,19 +273,39 @@ export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Sc
     if(escalation)openRun(state,alert,escalation,t0,now,urgency,channels);
   }
 }
-export function stopReason(state:State,alert:Alert):string|null {
+/** The alert is over, or its policy no longer applies. */
+function endReason(state:State,alert:Alert):string|null {
   const policy=alert.onCall?.policy;
   if(policy?.secondStep==='direct'&&!currentDirect(state,policy))return 'Direct policy paused or changed';
   if(alert.state==='recovered')return isPageAlert(alert)?'Stopped: page closed':'Stopped by source recovery';
-  const incidents = linkedIncidents(state,alert);
-  if(incidents.some(i=>i.state==='resolved'))return 'Stopped: incident resolved';
-  if(incidents.some(i=>i.state!=='declared'))return 'Stopped: incident acknowledged';
-  if(alert.coordination?.state==='acknowledged')return 'Stopped: alert acknowledged';
+  if(linkedIncidents(state,alert).some(i=>i.state==='resolved'))return 'Stopped: incident resolved';
   if(alert.coordination?.state==='closed')return 'Stopped: alert closed';
   return null;
 }
+function answerReason(state:State,alert:Alert):string|null {
+  if(linkedIncidents(state,alert).some(i=>i.state!=='declared'))return 'Stopped: incident acknowledged';
+  return alert.coordination?.state==='acknowledged' ? 'Stopped: alert acknowledged' : null;
+}
+/** Telling the person at work is no page, so the answer it follows does not stop it. */
+export function stopReason(state:State,alert:Alert):string|null {
+  return endReason(state,alert) ?? (alert.onCall&&telling(alert.onCall) ? null : answerReason(state,alert));
+}
+/** An alert covered by an answer before any message named it: its run now only mails the person who answered. */
+function tellOnCall(state:State,alert:Alert,member:string,now:number) {
+  const run = alert.onCall;
+  if(run?.state!=='running'||telling(run)||run.records.some(r=>r.state==='recorded'&&pageChannel(r.contact)))return;
+  const policy = rulePolicy(state,alert.service!,member,run.urgency,{email:true,text:false});
+  if(!policy)return;
+  const from = Date.parse(run.startedAt), ends = iso(from+policy.primaryWaitSeconds*1000);
+  const told:OnCallRun = {...run,policy,assignee:member,secondStepAt:ends,endsAt:ends,step:1,outcome:tellingText,records:[]};
+  // One message for each address, however many reminders the rules hold.
+  const mails = stepRecords(state,told,1,member,from,now).filter(r=>pageChannel(r.contact)==='email').sort((a,b)=>a.dueAt.localeCompare(b.dueAt));
+  told.records = [...run.records.filter(r=>!currentRecord(run,r)),...mails.filter((r,index)=>mails.findIndex(other=>other.contact!.id===r.contact!.id)===index)];
+  alert.onCall = told;
+}
 /** Every workspace write: acknowledgment, resolution or recovery ends later records (records already due stay recorded). */
 export function stopOnCall(state:State,now:number) {
+  for(const {alert,answer} of shareAnswers(state,now))tellOnCall(state,alert,answer.atWork,now);
   for(const alert of state.alerts) {
     const run = alert.onCall;if(run?.state!=='running')continue;
     const reason = stopReason(state,alert);if(!reason)continue;
