@@ -1228,8 +1228,8 @@ try{
  assert.equal(fair.incidents.find(i=>i.id===incident.id).sourceRecovery.status,'censored','an active linked alert is a lower bound, never a recovery');
  assert.equal(fair.incidents.find(i=>i.id===declaredIds[1]).sourceRecovery.status,'unknown','no linked alert means no source observation');
  assert.deepEqual([fair.aggregates.sourceRecovery.measured,fair.aggregates.sourceRecovery.censored,fair.aggregates.sourceRecovery.unknown],[1,1,3]);
- assert.deepEqual([fair.noise.alerts,fair.noise.triggers,fair.noise.repeatedAlerts,fair.noise.noisyKeys],[3,5,2,2]);
- assert.deepEqual(fair.noise.noisy.map(k=>[k.key,k.alerts,k.triggers,k.active]),[['queue',2,3,1],['pool',1,2,1]],'repeat triggers and recurring generations rank the noisiest key first');
+ assert.deepEqual([fair.noise.alerts,fair.noise.triggers,fair.noise.repeatedAlerts,fair.noise.noisyKeys],[4,5,1,2],'a problem that came back after a person resolved its incident is a second alert');
+ assert.deepEqual(fair.noise.noisy.map(k=>[k.key,k.alerts,k.triggers,k.active]),[['queue',2,3,1],['pool',2,2,1]],'repeat triggers and recurring generations rank the noisiest key first');
  const csvQuery=new URLSearchParams(window);csvQuery.set('revision',String(fair.revision));csvQuery.set('schedulingRevision',String(fair.load.schedulingRevision));
  const loadCsv=ok(await req('/api/reports/response.csv?'+csvQuery)),table=loadCsv.trim().split('\r\n').map(line=>[...line.matchAll(/"((?:[^"]|"")*)"/g)].map(m=>m[1].replaceAll('""','"')));
  const column=name=>table[0].indexOf(name),loadRow=id=>table.find(r=>r[0]==='responder-load'&&r[column('loadSubjectId')]===id);

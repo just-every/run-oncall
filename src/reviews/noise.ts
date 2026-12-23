@@ -1,4 +1,5 @@
 import { isPageAlert } from '../manual-pages/page-alert.ts';
+import { replaced } from '../ended-by-person.ts';
 import type { State } from '../family/response-operations/domain.ts';
 import type { ResponseReport } from './report.ts';
 
@@ -17,7 +18,7 @@ export function alertNoise(state: State, report: ResponseReport) {
   }
   const noisy = [...keys.values()].map(group => ({source: group[0].alert.source, service: group[0].alert.service, key: group[0].alert.key,
     title: group.at(-1)!.title, alerts: group.length, triggers: group.reduce((sum, r) => sum + r.triggers, 0),
-    suppressed: group.filter(r => r.alert.suppressed).length, active: group.filter(r => r.alert.state === 'active').length}))
+    suppressed: group.filter(r => r.alert.suppressed).length, active: group.filter(r => r.alert.state === 'active' && !replaced(state, r.alert)).length}))
     .filter(k => k.alerts > 1 || k.triggers > 1)
     .sort((a, b) => b.triggers - a.triggers || b.alerts - a.alerts || a.key.localeCompare(b.key) || a.source.localeCompare(b.source));
   return {alerts: alerts.length, triggers: alerts.reduce((sum, r) => sum + r.triggers, 0), repeatedAlerts: alerts.filter(r => r.triggers > 1).length,
