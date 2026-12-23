@@ -38,6 +38,9 @@ export async function nativeTransport(runtime) {
   assert.equal((await adopt(policy)).status,200);
   // This modern request precedes initialize in the autonomous round.
   const discovered=await c.mcp('server/discover');assert.equal(discovered.status,200);
+  // Every agent that connects learns where the way back to the other pager is written, and the page is there.
+  const way=discovered.result.instructions.match(/\S+\/docs\/going-back/)?.[0];assert.ok(way,'The instructions name the way back');
+  const back=await runtime.request(way);assert.equal(back.status,200);assert.match(await back.text(),/Move one monitor at a time/);
   await discoverDoor(c);await listedDoor(c);
   const max=discovered.result._meta['com.runeditrun/limits'].maxBodyBytes;
   console.log(`PROBE BASE-AGENT-001 ${phase} points 1-5: emitted Worker discovery, modern stateless request, legacy tool parity, unsupported-version refusal, deterministic private lists, foreign Origin and HeaderMismatch -> pass`);

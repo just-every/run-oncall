@@ -56,6 +56,10 @@ export function oncallAgentDoor(env: Bindings) {
   const door = createAgentDoor({
     capabilities: oncallCapabilities, effectAuthority:effectAuthority(env),
     seed: 'oncall', name: 'Oncall', specialist: 'oncall-responder', db: env.DB, origin: env.AUTH_ORIGIN,
+    instructions: 'rotas, alerts, pages to the person on call and incidents, beside or in place of another pager. ' +
+      `The guide for agents is ${env.AUTH_ORIGIN}/docs/agents. ` +
+      `When somebody wants the other pager to wake people again, read ${env.AUTH_ORIGIN}/docs/going-back before you change anything: ` +
+      'check that its contract is alive, compare who is on duty in both, tell people, send an open alarm to both until it is over, move one monitor at a time with a test each, and leave Oncall as it is until the owner has decided.',
     trust: claim ? { issuer: claim.issuer, installationId: claim.installationId, appOrigin: claim.appOrigin, publicKeys: claim.publicKeys } : null,
     erasure: { secret: env.SESSION_SECRET, async fenced(name, args) {
       if (name === 'oncall.privacy.erase' || typeof args.id !== 'string') return false

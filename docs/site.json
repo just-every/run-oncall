@@ -70,6 +70,12 @@
           "summary": "Bring your rota across from saved export files, review it, then apply or undo it."
         },
         {
+          "slug": "going-back",
+          "title": "Go back to your other pager",
+          "source": "docs/going-back.md",
+          "summary": "Compare who is on duty, move one monitor back at a time with a test, and know how long to keep the other contract."
+        },
+        {
           "slug": "pagerduty-workspace",
           "title": "Move a PagerDuty account into Oncall",
           "source": "docs/pagerduty-workspace.md",
