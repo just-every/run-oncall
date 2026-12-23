@@ -48,7 +48,7 @@ import { saveTriageItem } from "./triage-store";
 import { installTriage } from "./triage-api";
 import { memberWorkspace } from "./workspace-visibility";
 import { linkRestoredOwner, restoredAdministrators } from './identity-link';
-import { checkWorkspaceSize, loadWorkspace, workspaceWrite, workspaceRows } from './workspace-store';
+import { loadWorkspace, workspaceWrite, workspaceRows } from './workspace-store';
 import {installKeyReveal} from './integrations/key-reveal';
 import { installNativeSources } from './native-sources';
 import { operatorAuth, runtimeBindings, type Bindings } from './auth.server';
@@ -300,7 +300,7 @@ installQuiet(api);
 installResponsePolicy(api, changeDeps);
 installOnCallNotifications(api, changeDeps);
 installReviews(api, authorizedState);
-installTriage(api, {body, state: authorizedState, save: (c, state, revision, extra) => {const guard=sessionGuard(c);return save(c.env.DB,state,revision,extra?{sql:'('+guard.sql+') AND ('+extra.sql+')',values:[...guard.values,...extra.values]}:guard)}, saveItem: (c, state, revision, operationId, incidentId) => saveTriageItem(c.env.DB, state, revision, operationId, incidentId, sessionGuard(c))});
+installTriage(api, {body, state: authorizedState, save: (c, state, revision, extra, alarm) => {const guard=sessionGuard(c);return save(c.env.DB,state,revision,extra?{sql:'('+guard.sql+') AND ('+extra.sql+')',values:[...guard.values,...extra.values]}:guard,undefined,alarm)}, saveItem: (c, state, revision, operationId, incidentId, alarm) => saveTriageItem(c.env.DB, state, revision, operationId, incidentId, sessionGuard(c), alarm)});
 api.get('/api/installation', async c => c.json({name: await savedInstallationName(c.env)}));
 api.post('/api/installation', async c => {
   await authorizedState(c, true);
@@ -484,7 +484,7 @@ async function replaceWorkspace(c: any, input: any, value: State, old: State,
   pauseChangeSources(value);
   pauseIntakeSources(value);
   value.revision = old.revision + 1;
-  checkWorkspaceSize(value);
+  // Alarms may take a workspace past the size of people's own records. Its archive must still come back.
   const r = await c.env.DB.batch([
     c.env.DB.prepare(
       "UPDATE workspace_control SET revision=?,write_token=? WHERE id=1 AND revision=? AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM handoff_state WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM oc_current_sessions WHERE token=? AND member=? AND expires>?) AND "+erasureFenceCondition,
