@@ -93,7 +93,8 @@ It sends no page, mail, text or webhook, opens no incident or alert, and changes
       const { workspace, archive } = await pagingSnapshot(env.DB)
       if (workspace.revision !== current.state.revision) throw new ToolRefusal('revision_conflict')
       const { email, text } = pagingInputs(env), sending = !!(email || text)
-      const rows = replayHistory(workspace, archive, events, period, serviceMatcher(workspace), ctx.now())
+      // How long Oncall asks can depend on which channels can send. With none set up yet, the plan assumes both.
+      const rows = replayHistory(workspace, archive, events, period, serviceMatcher(workspace), sending ? { email, text } : { email: true, text: true }, ctx.now())
       const sendable = sending ? await deliverable(env, workspace, rows.flatMap(row => row.pages)) : () => ({ ok: true, reason: '' })
       const id = crypto.randomUUID(), url = env.AUTH_ORIGIN + dryRunPath(id)
       const report = dryRunReport(workspace, rows, { period, ranAt: new Date(ctx.now()).toISOString(), url, source: supplied ? 'supplied' : 'import', unreadable, sending, sendable })

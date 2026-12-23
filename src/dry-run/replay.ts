@@ -71,9 +71,8 @@ function timeline(events: OldEvent[]): Moment[] {
 
 /** Run the old service's events through the live admission, routing, grouping, rota and escalation code.
  * It has no database, sender or clock of its own, so it can reach nobody and change nothing. */
-export function replayHistory(workspace: State, archive: {schedules: Schedule[]; policies: EscalationPolicy[]}, events: OldEvent[], period: Period, serviceOf: (event: OldEvent) => string | null, now: number): Replayed[] {
+export function replayHistory(workspace: State, archive: {schedules: Schedule[]; policies: EscalationPolicy[]}, events: OldEvent[], period: Period, serviceOf: (event: OldEvent) => string | null, channels: {email: boolean; text: boolean}, now: number): Replayed[] {
   const {state, answerer, schedules} = rehearsal(workspace, archive.schedules, Date.parse(period.from), now);
-  const channels = {email: true, text: true};
   const alertOf: (Alert | null)[] = events.map(() => null), admissions: Replayed['admission'][] = events.map(() => 'no-service');
   const refusals = new Map<number, string>(), opener = new Map<string, number>(), joins = new Map<number, Pick<Replayed, 'joined' | 'leftOpen'>>();
   const sent = new Map<string, PlannedPage[]>(), eventCase = new Map<string, number>(), answered = new Map<string, number>();
