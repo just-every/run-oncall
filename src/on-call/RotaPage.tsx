@@ -14,7 +14,8 @@ import {ScheduleCoordination} from '../schedule-coordination/Controls';
 import {ReviewedChange} from '../schedule-coverage/ReviewedChange';
 import type {ScheduleReview} from '../schedule-coverage/review';
 import type {Member, State} from '../family/response-operations/domain';
-import {coverage, resolveLocal, type Coverage, type Schedule} from '../family/response-operations/schedules';
+import {policyServices} from '../family/response-operations/escalation';
+import {coverage, resolveLocal, scheduleServices, type Coverage, type Schedule} from '../family/response-operations/schedules';
 import type {PagingArchive} from '../family/response-operations/paging-archive';
 import {teamCoverage,memberPTO} from '../teams/model';
 import {Tooltip} from '../app/Tooltip';
@@ -28,6 +29,11 @@ import './on-call.css';
 import '../scheduling.css';
 
 type ModuleState = PagingArchive & {revision: number};
+/** The services of a shared rota, grouped by the policy that covers them. A service without one stands alone. */
+const policyGroups=(schedule:Schedule,policies:PagingArchive['policies'])=>[...new Map(scheduleServices(schedule).map(service=>{
+  const policy=policies.find(row=>policyServices(row).includes(service)),services=policy?policyServices(policy):[service];
+  return [services[0],services];
+})).values()];
 export function RotaPage({id, state, actor, value, pagingRevision, refresh, edit = false, renderEdit}: {id: string; state: State; actor: Member; value: OnCall | null; pagingRevision?: number; refresh: () => Promise<void>; edit?: boolean; renderEdit?: (schedule: Schedule) => React.ReactNode}) {
   const tooltips = useRotaTooltips(), swapHintId=useId();
   const [savedNotice,setSavedNotice]=useState('');
@@ -122,7 +128,9 @@ export function RotaPage({id, state, actor, value, pagingRevision, refresh, edit
       <div className="oc-rota-actions">{canEdit && <button type="button" onClick={openCover}>Cover a shift</button>}{responsive && <button type="button" onClick={() => openSwap()}>Request a swap</button>}</div>
       {schedule.overrides.length > 0 && <section className="oc-card"><h2>Cover</h2><ul className="oc-cover-list">{schedule.overrides.filter(override=>Date.parse(override.start)<from+14*86_400_000&&Date.parse(override.end)>from).map(override => <li key={override.id}><div><strong>{person(override.member)?.name ?? 'Nobody on call'}</strong><p>{override.role} · {shortTime(override.start, schedule.timezone)} – {shortTime(override.end, schedule.timezone)}</p></div>{canEdit && <Tooltip label="Remove cover"><button type="button" aria-label="Remove cover" onClick={() => {setSheet('cover');void reviewChange({...schedule, overrides:schedule.overrides.filter(row => row.id !== override.id)});}}>×</button></Tooltip>}</li>)}</ul></section>}
       <div className="oc-coordination"><ScheduleCoordination rotaPage onRequestSwap={() => openSwap()} schedule={schedule} state={state} actor={actor} onChanged={changed}/></div>
-      <details className="oc-card oc-paging"><summary>Paging policy</summary><ScheduleSummary showCalendar={false} schedule={schedule} policies={data?.policies ?? []} admin={canEdit} request={request} onSaved={() => {void load();}}/></details>
+      <details className="oc-card oc-paging"><summary>Paging policy</summary>{policyGroups(schedule,data?.policies??[]).map((services,_,groups)=><div key={services[0]}>
+        {groups.length>1&&<h3>{services.map(id=>state.services.find(service=>service.id===id)?.name??id).join(', ')}</h3>}
+        <ScheduleSummary showCalendar={false} schedule={{...schedule,service:services[0]}} policies={data?.policies ?? []} admin={canEdit} request={request} onSaved={() => {void load();}}/></div>)}</details>
     </>}
     {sheet && schedule && <RotaSheet title={sheet === 'cover' ? 'Cover a shift' : 'Request a swap'} close={close} recoverFocus={sheet === 'cover' && !review && !!failures.failure && !failures.failure.read}><p className="oc-quiet">{schedule.timezone}</p><FailureLine failure={failures.failure}/>
       {review ? <ReviewedChange key={review.digest} review={review} busy={busy} onApply={() => void apply()}/> : sheet === 'cover' ? <ValidationForm onSubmit={event => {event.preventDefault();void coverShift();}}>

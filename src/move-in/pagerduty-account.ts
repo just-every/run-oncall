@@ -7,7 +7,7 @@ import type { SourceRecord } from '../modules/import-kit/src/types'
 import { parentKinds, pagerdutyWrapper } from './pagerduty-source'
 import { mailbox } from './rotations'
 import { adoptCoverage, nativeId } from './pagerduty-coverage'
-import {directSource,directPolicy} from './direct-policy'
+import {directSource,directPolicy,mixedSource} from './direct-policy'
 import type {DirectPolicy} from '../schedule-coordination/direct'
 import { sourceStanding, type PersonLinks } from './pagerduty-people'
 
@@ -198,6 +198,15 @@ export function accountProposal(records:SourceRecord[], state:State, existing:Sc
   }
   const direct:DirectPolicy[]=[]
   for(const r of policies) {
+    if(mixedSource(r.data)) {
+      const covered=services.filter(s=>s.data.escalation_policy?.id===r.id), ids=covered.map(s=>nativeId(s.id))
+      const names=covered.map(s=>s.data.name).join(', ')||'its services'
+      const rota=schedules.some(s=>scheduleServices(s).some(id=>ids.includes(id)))
+      retain(r,`“${r.data.name||r.id}” pages a rota and a named person. An Oncall policy pages one rota, so this policy did not come in. `+
+        `Until you set one, ${rota?`an alert on ${names} pages only whoever is on the rota, once`:`no imported rota covers ${names}`}. `+
+        `By hand: under On call, ${rota?'edit that rota':'create a rota'}, choose Different backup order and add the person as backup, who is then paged second. Then set the waits for ${names} under Paging policy on the rota’s page.`)
+      continue
+    }
     if(directSource(r.data)) {
       const policy=directPolicy(r,services,policies,memberIds,state,actor.id,at)
       direct.push(add(state.scheduleRecords??=[],policy) as DirectPolicy)

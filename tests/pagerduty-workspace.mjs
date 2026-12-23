@@ -193,6 +193,7 @@ export async function pagerDutyWorkspace() {
     console.log('PagerDuty workspace adoption passed: native records, active and inactive subscriptions, transactional rollback, concurrency, replay, no outbound requests')
   }finally{await w.close()}
   await directoryAdoption()
+  await mixedPolicyAdoption()
   await accountInputReview()
   await adoptedCatchup()
   await retainedScheduleAccount()
@@ -234,6 +235,48 @@ async function directoryAdoption() {
       assert.equal(members.find(m=>m.id===id).active,active)
       assert.equal(subscriptions.find(s=>s.member===id)?.active,index===4?undefined:active)
     }
+    assert.equal((await w.outboundRequests()).length,0)
+  }finally{await w.close()}
+}
+// A policy that pages a rota and then a person stays out by name. The rest of the account comes in.
+async function mixedPolicyAdoption() {
+  const w=await localWorker({},{outboundLedger:true})
+  try {
+    const owner=await w.request('/api/setup',{name:'Mixed owner',password:'synthetic-mixed-owner-pass'})
+    assert.equal(owner.status,200)
+    const door=ownerDoor(w,owner.cookie)
+    const call=async(action,input)=>{const r=await door.call('pagerduty',action,input);assert.equal(r.status,200,r.value.error);return r.value}
+    const full=JSON.parse(await readFile('tests/fixtures/pagerduty-aster-quay.json'))
+    const schedules=full.schedules.slice(0,2),rotas=schedules.map(page=>page.schedule),onRota=JSON.stringify(rotas)
+    const escalation_policies=full.escalation_policies.flatMap(page=>page.escalation_policies).filter(p=>rotas.some(r=>r.id===p.escalation_rules[0].targets[0].id))
+    const services=full.services.flatMap(page=>page.services).filter(s=>escalation_policies.some(p=>p.id===s.escalation_policy.id)).map(({teams,integrations,...service})=>service)
+    const users=full.users.flatMap(page=>page.users).filter(u=>onRota.includes('"'+u.id+'"')).map(({id,name,email,role,type})=>({id,name,email,role,type,invitation_sent:false}))
+    const source={users:{users},services:{services},schedules,escalation_policies:{escalation_policies}}
+    const [policy]=escalation_policies,covered=services.filter(service=>service.escalation_policy.id===policy.id)
+    policy.num_loops=1
+    policy.services=covered.map(service=>({type:'service_reference',id:service.id}))
+    policy.escalation_rules.push({id:'PERMIXED',escalation_delay_in_minutes:10,targets:[{type:'user_reference',id:'PUS0002'}]})
+    const plan=await door.preview('pagerduty',Buffer.from(JSON.stringify(source)))
+    assert.equal(plan.status,200,plan.value.error)
+    const base={planId:plan.value.planId,reviewedFingerprint:plan.value.fingerprint}
+    assert.equal((await door.apply('pagerduty',plan.value)).status,200)
+    assert.ok((await call('reconcile',{planId:base.planId})).ok)
+    const preview=await call('account-preview',base)
+    const {applied,differences}=await call('account-adopt',{...base,workspaceFingerprint:preview.workspaceFingerprint})
+    assert.deepEqual(applied,{users:users.length,services:services.length,schedules:2,escalation_policies:1})
+    const [refused,...others]=differences.filter(d=>d.kind==='escalation_policies'&&d.field==='*')
+    assert.equal(others.length,0);assert.equal(refused.id,policy.id)
+    for(const words of [policy.name,covered[0].name,'a rota and a named person','Different backup order'])assert.ok(refused.reason.includes(words),words)
+    const paging=(await w.request('/api/paging/state',undefined,owner.cookie)).value,service='pagerduty:'+covered[0].id
+    assert.ok(!paging.policies.some(p=>p.service===service))
+    // By hand: the person becomes the backup of that rota, and the service gets its own waits.
+    const rota=paging.schedules.find(s=>(s.services??[s.service]).includes(service)),from=Date.now(),to=from+86_400_000
+    const post=async(path,input)=>{const r=await w.request(path,input,owner.cookie);assert.equal(r.status,200,r.value.error);return r.value}
+    const schedule={...rota,backup:{...rota.backup,members:['pagerduty:PUS0002']}},path='/api/schedules/'+encodeURIComponent(rota.id)
+    const review=await post(path+'/review',{schedule,from,to})
+    await post(path+'/apply',{schedule,from,to,digest:review.digest,confirmed:true})
+    const saved=await post('/api/paging/policies',{service,scheduleId:rota.id,secondStep:'backup',revision:0,primaryWaitSeconds:300,backupWaitSeconds:600,retrySeconds:10,maxAttempts:1})
+    assert.deepEqual([saved.service,saved.secondStep],[service,'backup'])
     assert.equal((await w.outboundRequests()).length,0)
   }finally{await w.close()}
 }

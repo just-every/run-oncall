@@ -8,6 +8,10 @@ export function directSource(policy:any){
     Array.isArray(step?.targets)&&step.targets.some((t:any)=>t?.type==='user_reference'||t?.type==='user'))
 }
 
+/** A policy that pages a rota as well as a person. Neither kind of Oncall policy can hold both. */
+export const mixedSource=(policy:any)=>directSource(policy)&&policy.escalation_rules.some((step:any)=>
+  Array.isArray(step?.targets)&&step.targets.some((t:any)=>t?.type==='schedule_reference'||t?.type==='schedule'))
+
 // Both directions come from the same reviewed file. Never join on a label,
 // an existing native ID, or a service claimed only by the policy.
 export function directPolicy(r:Source,services:Source[],policies:Source[],members:Map<string,string>,state:State,actor:string,at:string):DirectPolicy {
