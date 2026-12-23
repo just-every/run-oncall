@@ -33,7 +33,7 @@ const median = (values: number[]) => {
 function oldText(event: OldEvent) {
   const at = Date.parse(event.at), after = (time: string) => duration(Date.parse(time) - at);
   return [
-    event.acknowledged_at ? `${event.acknowledged_by ?? 'Somebody'} acknowledged it after ${after(event.acknowledged_at)}.` : 'No acknowledgement was recorded.',
+    event.acknowledged_at ? `${event.acknowledged_by ?? 'Somebody'} acknowledged it after ${after(event.acknowledged_at)}.` : event.incomplete ? 'Its record is incomplete, and names no usable acknowledgement.' : 'No acknowledgement was recorded.',
     event.resolved_at ? `It was over after ${after(event.resolved_at)}.` : 'No end was recorded.',
     event.pages === undefined ? '' : `${plural(event.pages, 'message')} sent${event.escalations ? `, passed on ${plural(event.escalations, 'time')}` : ''}.`,
     event.asked?.length ? `It last asked after ${after(event.asked.at(-1)!.at)}.` : '',
@@ -59,6 +59,7 @@ function afterSilence(event: OldEvent, pages: PlannedPage[]): {better: Better; n
 
 /** Nobody answered, so whoever asked for longer got nothing for it. */
 function unanswered(event: OldEvent, pages: PlannedPage[]): {better: Better; note?: string} {
+  if (event.incomplete) return {better: null, note: 'The old service’s record of this event is incomplete, so nobody can tell whether, when or by whom it was answered.'};
   if (!event.asked && event.pages === undefined) return {better: null, note: 'The history records neither an answer nor a message, so it does not say what the old service did.'};
   const at = Date.parse(event.at), last = event.asked?.length ? Date.parse(event.asked.at(-1)!.at) : null;
   return {better: 'same', ...(last !== null && last > pages.at(-1)!.until ? {note: `Nobody answered. The old service went on asking until ${duration(last - at)}, Oncall until ${duration(pages.at(-1)!.at - at)}.`} : {})};
@@ -67,8 +68,8 @@ function unanswered(event: OldEvent, pages: PlannedPage[]): {better: Better; not
 type Judged = {row: Replayed; outcome: Outcome; pages: PlannedPage[]; first: PlannedPage | null; text: string; note?: string; better: Better; samePerson: boolean};
 
 /** `sending` is false while the installation has no sender at all. The plan is judged then, and the answer says so. */
-export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt, url, source, sending, sendable}:
-  {period: Period; ranAt: string; url: string; source: DryRunReport['source']; sending: boolean; sendable: Sendable}): DryRunReport {
+export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt, url, source, unreadable, sending, sendable}:
+  {period: Period; ranAt: string; url: string; source: DryRunReport['source']; unreadable: number; sending: boolean; sendable: Sendable}): DryRunReport {
   const nameOf = (id: string | null) => workspace.members.find(row => row.id === id)?.name ?? 'Nobody';
   const same = (left: string | undefined, right: string) => !!left && left.trim().toLowerCase() === right.trim().toLowerCase();
   const reasonText = ({member, text}: {member: string | null; text: string}) => (member ? `${nameOf(member)}: ${text}` : text).replace(/[.\s]+$/, '');
@@ -121,7 +122,7 @@ export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt,
   const all = judged.map(({row: {event, service}, outcome, text, note, better}, index): DryRunCase => ({n: index + 1, at: event.at, title: event.title,
     service: workspace.services.find(row => row.id === service)?.name ?? event.service_name ?? event.service, urgency: event.urgency, outcome, old: oldText(event), new: text, better, ...(note ? {note} : {}), url: `${url}#case-${index + 1}`}));
   return {basis: 'replay', period, ran_at: ranAt, cases: rows.length, headline: headline(judged, sending), measures: rows.length ? measures(judged) : [],
-    examples: examples(judged, all), not_compared: limits(rows, sending), url, source, all};
+    examples: examples(judged, all), not_compared: limits(rows, sending, unreadable), url, source, all};
 }
 
 const count = (rows: Judged[], ...outcomes: Outcome[]) => rows.filter(row => outcomes.includes(row.outcome)).length;
@@ -171,15 +172,17 @@ function examples(rows: Judged[], all: DryRunCase[]): Example[] {
   return [...chosen, ...more].map(({index}) => {const {at, title, old, new: now, better, note, url} = all[index]; return {at, title, old, new: now, better, ...(note ? {note} : {}), url};});
 }
 
-function limits(rows: Replayed[], sending: boolean) {
-  if (!rows.length) return ['No events were given or imported for this period, so nothing about either service was compared.'];
+function limits(rows: Replayed[], sending: boolean, unreadable: number) {
+  const left = unreadable ? [`${plural(unreadable, 'imported incident')} could not be replayed, because the file does not say when ${unreadable === 1 ? 'it' : 'each'} began or which service it was about. What Oncall would have done with ${unreadable === 1 ? 'it' : 'them'} is not known.`] : [];
+  if (!rows.length) return [...left, 'No events were given or imported for this period, so nothing about either service was compared.'];
   const events = rows.map(row => row.event), loose = events.filter(event => event.key === undefined).length, plain = events.filter(event => event.severity === undefined).length;
   return [
     sending ? 'Delivery is not proved: each person’s saved rules and consent were checked, but no mail or text provider was asked.' : 'Oncall has no mail or text sender set up, so who could really receive a page was not checked.',
     'People are assumed to answer and fix things exactly when they did in the old service, so this cannot show whether they would have been faster or slower.',
     'Today’s rota, rules and escalation were used for the whole period, so it does not show who was really on call on those days.',
     'Quiet times set on single alerts, sending limits, retries and outages of either service are left out.',
-    ...(plain ? [`${plural(plain, 'event')} came without a severity; high urgency was replayed as critical and low urgency as a warning.`] : []),
-    ...(loose ? [`${plural(loose, 'event')} came without a key that marks repeats, so Oncall treated ${loose === 1 ? 'it' : 'each'} as its own problem.`] : []),
+    ...left,
+    ...(plain || loose ? [[...(plain ? [`${plural(plain, 'event')} came without a severity; high urgency was replayed as critical and low urgency as a warning.`] : []),
+      ...(loose ? [`${plural(loose, 'event')} came without a key that marks repeats, so Oncall treated ${loose === 1 ? 'it' : 'each'} as its own problem.`] : [])].join(' ')] : []),
   ];
 }

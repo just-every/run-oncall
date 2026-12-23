@@ -71,6 +71,7 @@ It sends no page, mail, text or webhook, opens no incident or alert, and changes
         acknowledged_at: time, acknowledged_by: { type: 'string', minLength: 1, maxLength: 200, description: 'The name of who acknowledged it.' }, resolved_at: time,
         pages: { type: 'integer', minimum: 0, maximum: 10000, description: 'Messages the old service sent.' }, escalations: { type: 'integer', minimum: 0, maximum: 1000, description: 'Times it moved on to the next person.' },
         asked: { type: 'array', maxItems: 200, description: 'Every message the old service sent about it up to the answer: when, and to whom. In PagerDuty these are the notify_log_entry rows; where an export has none, use its assign and escalate rows. An empty list means it asked nobody. Leave it out when the history does not say: a late answer is then reported as one nobody can judge.', items: input({ at: time, to: { type: 'string', minLength: 1, maxLength: 200, description: 'The name of the person asked.' } }, ['at']) },
+        incomplete: { const: true, description: 'Set it when the old service’s record of this event has a gap: no log, a log that was cut off, or an answer dated before the event began. Leave that answer out. An unanswered event is then reported as one nobody can judge, not as one nobody answered.' },
       }, ['at', 'service', 'title', 'urgency']) },
     }, ['from', 'to']),
     outputSchema: { type: 'object', required: ['basis', 'period', 'ran_at', 'cases', 'headline', 'measures', 'examples', 'not_compared', 'url'], properties: {
@@ -86,7 +87,7 @@ It sends no page, mail, text or webhook, opens no incident or alert, and changes
     }),
     run: (args, ctx) => nativeCall(async () => {
       const current = await access(ctx), period = readPeriod(args.from, args.to, ctx.now()), supplied = args.events as OldEvent[] | undefined
-      const events = supplied ? readEvents(supplied, period) : await imported(ctx, period)
+      const { events, unreadable } = supplied ? { events: readEvents(supplied, period), unreadable: 0 } : await imported(ctx, period)
       if (events.length > maximumEvents) fail(`This period holds ${events.length} events. A dry run covers at most ${maximumEvents}; choose a shorter period`)
       const { workspace, archive } = await pagingSnapshot(env.DB)
       if (workspace.revision !== current.state.revision) throw new ToolRefusal('revision_conflict')
@@ -94,7 +95,7 @@ It sends no page, mail, text or webhook, opens no incident or alert, and changes
       const rows = replayHistory(workspace, archive, events, period, serviceMatcher(workspace), ctx.now())
       const sendable = sending ? await deliverable(env, workspace, rows.flatMap(row => row.pages)) : () => ({ ok: true, reason: '' })
       const id = crypto.randomUUID(), url = env.AUTH_ORIGIN + dryRunPath(id)
-      const report = dryRunReport(workspace, rows, { period, ranAt: new Date(ctx.now()).toISOString(), url, source: supplied ? 'supplied' : 'import', sending, sendable })
+      const report = dryRunReport(workspace, rows, { period, ranAt: new Date(ctx.now()).toISOString(), url, source: supplied ? 'supplied' : 'import', unreadable, sending, sendable })
       await save(current, ctx, id, report)
       const { all: _all, source: _source, ...answer } = report
       return { result: answer }
