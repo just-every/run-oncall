@@ -22,7 +22,7 @@ export async function peopleJourney() {
 
 async function scenario(mode) {
   // The relay takes the second person's first page and its receipt gets lost, so that page is sent again.
-  let allowed=false, link, pagePass, earlierPass, receiptLost=mode==='owner'
+  let allowed=false, choiceText, link, pagePass, earlierPass, receiptLost=mode==='owner'
   const ledger=[],stamp=Date.now(),key=randomBytes(32).toString('hex')
   const bindings=mode==='owner'
     ?{MAIL_PROVIDER:'rer',MAIL_RECIPIENTS:'owner',MAIL_API_KEY:key,MAIL_FROM:'Oncall <oncall@example.test>',MAIL_RELAY_URL:relayMail,TEXT_RELAY_URL:relayText}
@@ -31,12 +31,13 @@ async function scenario(mode) {
     if(request.url===reach){
       assert.equal(request.headers.get('Authorization'),'Bearer '+key)
       const {to}=await request.json()
-      return Response.json({reachable:to===w.context.person.email || (allowed && to==='riley.second@example.invalid')})
+      return Response.json({reachable:to===w.context.person.email || (allowed && ['riley.second@example.invalid','dana.deep@example.invalid'].includes(to))})
     }
     assert.ok([relayMail,resend].includes(request.url),'Only the mail edge may receive requests: '+request.url)
     const body=await request.json()
     if(body.text.includes('/email-choice#')){
-      assert.deepEqual(asList(body.to),['riley.second@example.invalid'])
+      assert.ok(['riley.second@example.invalid','dana.deep@example.invalid'].includes(asList(body.to)[0]));assert.equal(asList(body.to).length,1)
+      choiceText=body.text
       for(const words of [body.text,body.html])assert.ok(words.includes('Pages come from the address that sent this email'),'The person learns which sender must make a sound')
       link=new URL(body.text.split('\n').at(-1))
     }else{
@@ -352,6 +353,63 @@ async function scenario(mode) {
     assert.ok(policyText.includes('Riley Second')&&policyText.includes('cannot be paged')&&policyText.includes('reachable (email)'),'The approval lists each level and whether it can be reached')
     assert.equal((await policies())[0].primaryWaitSeconds,60,'A held save changes nothing until approved')
     assert.equal((await w.adopt()).status,200)
+
+    // Somebody who sleeps through one mail is mailed again after 2 and 4 minutes, until they answer. One choice in their mailbox covers it.
+    {
+      allowed=true
+      const dana='dana.deep@example.invalid',tool='oncall.policies.request_email_choice',choose=async choice=>{
+        const r=await w.request(w.origin+link.pathname,{method:'POST',headers:{Origin:w.origin,'Content-Type':'application/json'},body:JSON.stringify({token:link.hash.slice(1),choice})})
+        assert.equal(r.status,200,await r.clone().text());return r.json()}
+      saved(await call('oncall.responders.create',{...person,id:'dana-deep',name:'Dana Deep',email:dana}))
+      const ask=async rule=>call(tool,{member:'dana-deep',rule,revision:saved(await call('oncall.policies.read_notifications',{member:'dana-deep'})).revision})
+      const add=async rules=>saved(await call('oncall.policies.add_notifications',{member:'dana-deep',revision:saved(await call('oncall.policies.read_notifications',{member:'dana-deep'})).revision,texting:false,contacts:[],
+        rules:rules.map(rule=>({contact:'email-1',urgency:'high',enabled:false,...rule}))}))
+      saved(await ask('page-1'));assert.ok(!choiceText.includes('again after'));await choose('on')
+      const added=await add([{id:'page-2',delayMinutes:2},{id:'page-3',delayMinutes:4}])
+      // On Business mail the addition ends the choice, and the answer says so and what to do.
+      if(mode==='owner')assert.match(added.next,/^Dana Deep gets no page from page-1 any more.*rule page-1, revision 3/)
+      const wrong=await ask('page-2');refused(wrong,'email_choice_unavailable');assert.equal(reason(wrong),'ask_with_the_immediate_rule')
+      saved(await ask('page-1'))
+      const times='at once, and again after 2 and 4 minutes while nobody has answered'
+      assert.ok(choiceText.includes(times),'The person reads when they would be mailed before they agree');assert.deepEqual(await choose('read'),{times})
+      const notifications=async()=>saved(await call('oncall.policies.read_notifications',{member:'dana-deep'}))
+      assert.deepEqual((await notifications()).rules.map(rule=>rule.enabled),[true,false,false],'Reading the page turns nothing on')
+      assert.deepEqual(await choose('on'),{enabled:true})
+      assert.deepEqual((await notifications()).delivery,{'page-1':null,'page-2':null,'page-3':null})
+      saved(await call('oncall.services.create',{...service,id:'night',name:'Night'}))
+      saved(await call('oncall.schedules.create',{schedule:{id:'night-rota',name:'Night rota',service:'night',revision:0,timezone:'UTC',validFrom:start,validUntil:null,primary:side('dana-deep'),backup:side(owner.id),overrides:[]}}))
+      saved(await call('oncall.policies.save_rota',{...policy,service:'night',scheduleId:'night-rota',primaryWaitSeconds:300}))
+      const nightKey=randomBytes(32).toString('hex')
+      saved(await call('oncall.integrations.create_source',{id:'night-monitor',service:'night',credential:{sha256:createHash('sha256').update(nightKey).digest('hex')},revision:0}))
+      let now=w.context.now()
+      const night=async(name,act)=>{
+        const from=ledger.length,opened=now,minutes=[]
+        const r=await w.request(w.origin+'/api/ingress/night-monitor',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+nightKey},
+          body:JSON.stringify({source:'night-monitor',service:'night',environment:'production',key:name,generation:'g1',severity:'critical',title:name,observedAt:new Date(now).toISOString(),eventId:name,intent:'trigger',evidence:''})})
+        assert.equal(r.status,201,await r.text())
+        for(let minute=0;minute<=6;minute++){
+          now=opened+minute*60_000+1000;const count=ledger.length;await w.time(now);assert.equal((await w.renewPolicy()).status,200)
+          const swept=await w.request(w.origin+'/cdn-cgi/local/scheduled');assert.equal(swept.status,200);await swept.text()
+          minutes.push(...ledger.slice(count).map(mail=>[minute,mail.to[0]]))
+          if(minute===3)await act?.(ledger.slice(from))
+        }
+        now+=60_000;await w.time(now);assert.equal((await w.renewPolicy()).status,200)
+        return minutes
+      }
+      assert.deepEqual(await night('Nobody wakes'),[[0,dana],[2,dana],[4,dana],[5,ownerEmail]])
+      assert.deepEqual(await night('Second mail wakes them',async mails=>{
+        // The second mail lets them in as the first does, and their answer ends the third mail and the backup.
+        const pass=new URL(mails[1].text.match(/Sign in and open: (\S+)/)[1]),session=await w.request(w.origin+pass.pathname,{method:'POST',headers:{Origin:w.origin,'Content-Type':'application/json'},body:JSON.stringify({token:pass.hash.slice(1)})})
+        assert.equal(session.status,200,await session.clone().text())
+        const cookie=session.headers.getSetCookie().map(value=>value.split(';',1)[0]).join('; ');await session.body?.cancel()
+        const alert=(await json('/api/state')).alerts.find(row=>row.service==='night'&&row.state==='active'&&(row.coordination?.state??'open')==='open'&&row.onCall?.state==='running')
+        const answered=await w.request(w.origin+'/api/triage/bulk',{method:'POST',headers:{Origin:w.origin,Cookie:cookie,'Content-Type':'application/json'},body:JSON.stringify({operationId:'synthetic-oncall-dana-'+mode,action:'acknowledge',
+          items:[{kind:'alert',id:alert.id,revision:alert.revision??1}],confirmedCount:1,reason:'Awake'})})
+        assert.equal(answered.status,200,await answered.clone().text());assert.equal((await answered.json()).results[0].ok,true)
+      }),[[0,dana],[2,dana]])
+      assert.deepEqual(await night('Stopped',()=>choose('off')),[[0,dana],[2,dana],[5,ownerEmail]],'Stop ends the later mails too')
+      assert.deepEqual((await notifications()).rules.map(rule=>rule.enabled),[false,false,false])
+    }
     assert.equal((await w.outboundRequests()).every(r=>r.url===relayMail||r.url===resend||r.url===reach),true)
     console.log('PROBE ONCALL-PEOPLE '+mode+': agent creates a no-password Responder with recorded agreement, a service and a two-level rota escalation; '+
       (mode==='owner'?'the Business relay requires a mailbox opt-in, rechecks both levels and pages both':'the company’s own mail service pages the second person, who signs in from the page after confirming their mailbox')+

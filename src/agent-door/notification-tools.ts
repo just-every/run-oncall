@@ -7,6 +7,8 @@ import {nativeAccess,nativeActor,nativeAudit,nativeCall,persistNative,type Nativ
 import {policyExecutionAccess} from './policy-access'
 import {input,peopleFacts,standard,string} from './read-tools'
 import {additions,append,committed,outstanding,receipt,removal,subtract} from './notification-additions'
+import {emailChoice} from './email-choice-tool'
+import {confirmable} from '../family/response-operations/on-call-notifications/ways-in'
 import {reviewUndo,reviewUndoAvailable} from './notification-review'
 
 const read='policies:read',write='policies:write'
@@ -80,7 +82,7 @@ export function notificationTools(env:Bindings):ToolDefinition[] {
     }),
   },{
     ...base,...mutation,name:'oncall.policies.add_notifications',title:'Add member notification rules',
-    description:'Append rules at the current revision. Set enabled false on each rule to stage it. Business email must be staged for recipient opt-in. Other rules default to on. Editing the set retires prior Business email choices. No test page is sent. delivery in the answer says which rules cannot send, such as a phone rule.',
+    description:'Append rules at the current revision. Set enabled false on each rule to stage it. Business email must be staged for recipient opt-in. Other rules default to on. Any addition ends a teammate’s Business opt-in: their email pages stop until they accept again, and next in the answer says so. No test page is sent. delivery in the answer says which rules cannot send, such as a phone rule.',
     inputSchema:input({member:string,...proposal,enabled:false},['member',...Object.keys(proposal)]),
     summary:async(args,ctx)=>{
       const access=await nativeAccess(env,ctx,write,undefined,true),row=current(access,args)
@@ -89,7 +91,7 @@ export function notificationTools(env:Bindings):ToolDefinition[] {
       const contacts=[...row.contacts,...added]
       return {target:{id:row.member,name:memberName(access,row.member)},items:[
         'Adds '+rules.length+' rules at revision '+args.revision+' (current '+row.revision+'): '+rules.filter(r=>r.enabled===false).length+' OFF, '+rules.filter(r=>r.enabled!==false).length+' ON',
-        ...env.MAIL_PROVIDER==='rer'?['Existing team email choices expire when the rule set changes.']:[],
+        ...env.MAIL_PROVIDER==='rer'?['If '+memberName(access,row.member)+' is a teammate who has opted in to email pages, those pages STOP until they accept again']:[],
         'Texting '+(args.texting?'allowed':'off'),
         ...rules.map(r=>ruleText(r,contacts)),
         ...added.filter(c=>!rules.some(r=>r.contact===c.id)).map(c=>'Contact '+c.id+' added unused: '+destination(c)),
@@ -103,9 +105,12 @@ export function notificationTools(env:Bindings):ToolDefinition[] {
       const {delta,all,conflicts}=plan(env,row,args)
       if(conflicts.length)throw new ToolRefusal(conflicts.some(c=>c.reason==='held_destination')?'native_authority_required':'duplicate_destination',
         'Notification destinations conflict',{conflicts})
+      const before=await ruleDelivery(env.DB,env,access.state,row.member)
       const {stored,addition}=await append(env,access,ctx,row.member,delta,all,
         done=>receipt(env,ctx,'oncall.policies.add_notifications',args,{...view(done.stored),addition:done.addition}))
-      return {result:{...view(stored),addition,delivery:await ruleDelivery(env.DB,env,access.state,row.member)},undo:{addition:addition.id}}
+      const delivery=await ruleDelivery(env.DB,env,access.state,row.member),off=Object.keys(delivery).filter(id=>before[id]===null&&delivery[id])
+      const next=off.length?memberName(access,row.member)+' gets no page from '+off.join(', ')+' any more: this addition ended their opt-in. Ask them again now with '+emailChoice+', rule '+confirmable(access.state,row.member)?.rule+', revision '+stored.revision+'. One choice covers every high-urgency email rule for that contact.':null
+      return {result:{...view(stored),addition,delivery,...next?{next}:{}},undo:{addition:addition.id}}
     }),
     undo:reviewUndo(env),undoAvailable:reviewUndoAvailable(env),
   },{
