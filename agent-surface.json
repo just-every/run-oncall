@@ -347,6 +347,19 @@
       ]
     },
     {
+      "name": "oncall.history.dry_run",
+      "scope": "analytics:read",
+      "readOnly": false,
+      "classes": [
+        "standard",
+        "sensitive"
+      ],
+      "clauses": [
+        "OC-038",
+        "OC-054"
+      ]
+    },
+    {
       "name": "oncall.imports.pagerduty",
       "scope": "imports:write",
       "readOnly": false,
@@ -2779,6 +2792,31 @@
       "tool": "oncall.analytics.read",
       "args": {
         "view": "response"
+      },
+      "expect": [
+        {
+          "class": "standard"
+        },
+        {
+          "class": "sensitive"
+        }
+      ]
+    },
+    {
+      "id": "history-dry-run",
+      "tool": "oncall.history.dry_run",
+      "args": {
+        "from": "2026-01-01T00:00:00Z",
+        "to": "2026-01-08T00:00:00Z",
+        "events": [
+          {
+            "at": "2026-01-02T03:04:00Z",
+            "service": "agent-service",
+            "title": "Checkout slow",
+            "urgency": "high",
+            "acknowledged_at": "2026-01-02T03:10:00Z"
+          }
+        ]
       },
       "expect": [
         {

@@ -198,6 +198,12 @@ Apart from the explicitly flagged 0-to-1-minute first-step mapping above, unsupp
 
 Notification rules remain notes only, never switched on. PagerDuty account files also retain routes, event rules, maintenance windows and resolved incidents as named source evidence or refusals; they create no native routing, maintenance or history. Open incidents are individually refused as live imports. See [PagerDuty account saved responses](#pagerduty-account-saved-responses) for the receiving clauses and fields.
 
+## See what Oncall would have done
+
+Before you switch, ask your agent to replay the old pager’s past incidents with [`oncall.history.dry_run`](agents.md#replay-another-pagers-history). It uses the PagerDuty import you applied, or events your agent supplies. Oncall runs today’s services, rules, rota and escalation over them and shows each event beside what the old service did, including where the old service did better. Nobody is paged and nothing is imported or activated.
+
+**Settings → Move in → Dry runs** lists the newest 20 for administrators. Each one names people and quotes event titles, so any erasure in Oncall removes them all, and archives leave them out. Run the period again when you need it.
+
 ## Before you trust it
 
 Oncall has been checked against sample files built from the documented Opsgenie and PagerDuty response shapes, not yet against real customer exports. Run it beside your pager for a week or two and compare, and keep your own export as the record. Moving your data out and in again is covered in [Export and restore](data.md), and what Oncall leaves alone is in [What Oncall does not do](limits.md).

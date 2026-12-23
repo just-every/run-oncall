@@ -45,6 +45,7 @@ import { Route as SettingsIntegrationsIdRouteImport } from './routes/settings.in
 import { Route as SettingsIntegrationsNewRouteImport } from './routes/settings.integrations.new'
 import { Route as SettingsServicesServiceIdRouteImport } from './routes/settings.services.$serviceId'
 import { Route as SettingsIntegrationsNewKindRouteImport } from './routes/settings.integrations.new.$kind'
+import { Route as SettingsMoveInDryRunIdRouteImport } from './routes/settings.move-in.dry-run.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -228,6 +229,11 @@ const SettingsIntegrationsNewKindRoute =
     path: '/$kind',
     getParentRoute: () => SettingsIntegrationsNewRoute,
   } as any)
+const SettingsMoveInDryRunIdRoute = SettingsMoveInDryRunIdRouteImport.update({
+  id: '/dry-run/$id',
+  path: '/dry-run/$id',
+  getParentRoute: () => SettingsMoveInRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -252,7 +258,7 @@ export interface FileRoutesByFullPath {
   '/settings/archive': typeof SettingsArchiveRoute
   '/settings/general': typeof SettingsGeneralRoute
   '/settings/integrations': typeof SettingsIntegrationsRouteWithChildren
-  '/settings/move-in': typeof SettingsMoveInRoute
+  '/settings/move-in': typeof SettingsMoveInRouteWithChildren
   '/settings/readiness': typeof SettingsReadinessRoute
   '/settings/routing': typeof SettingsRoutingRoute
   '/settings/services': typeof SettingsServicesRouteWithChildren
@@ -266,6 +272,7 @@ export interface FileRoutesByFullPath {
   '/settings/integrations/new': typeof SettingsIntegrationsNewRouteWithChildren
   '/settings/services/$serviceId': typeof SettingsServicesServiceIdRoute
   '/settings/integrations/new/$kind': typeof SettingsIntegrationsNewKindRoute
+  '/settings/move-in/dry-run/$id': typeof SettingsMoveInDryRunIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -289,7 +296,7 @@ export interface FileRoutesByTo {
   '/settings/archive': typeof SettingsArchiveRoute
   '/settings/general': typeof SettingsGeneralRoute
   '/settings/integrations': typeof SettingsIntegrationsRouteWithChildren
-  '/settings/move-in': typeof SettingsMoveInRoute
+  '/settings/move-in': typeof SettingsMoveInRouteWithChildren
   '/settings/readiness': typeof SettingsReadinessRoute
   '/settings/routing': typeof SettingsRoutingRoute
   '/settings/services': typeof SettingsServicesRouteWithChildren
@@ -303,6 +310,7 @@ export interface FileRoutesByTo {
   '/settings/integrations/new': typeof SettingsIntegrationsNewRouteWithChildren
   '/settings/services/$serviceId': typeof SettingsServicesServiceIdRoute
   '/settings/integrations/new/$kind': typeof SettingsIntegrationsNewKindRoute
+  '/settings/move-in/dry-run/$id': typeof SettingsMoveInDryRunIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -328,7 +336,7 @@ export interface FileRoutesById {
   '/settings/archive': typeof SettingsArchiveRoute
   '/settings/general': typeof SettingsGeneralRoute
   '/settings/integrations': typeof SettingsIntegrationsRouteWithChildren
-  '/settings/move-in': typeof SettingsMoveInRoute
+  '/settings/move-in': typeof SettingsMoveInRouteWithChildren
   '/settings/readiness': typeof SettingsReadinessRoute
   '/settings/routing': typeof SettingsRoutingRoute
   '/settings/services': typeof SettingsServicesRouteWithChildren
@@ -342,6 +350,7 @@ export interface FileRoutesById {
   '/settings/integrations/new': typeof SettingsIntegrationsNewRouteWithChildren
   '/settings/services/$serviceId': typeof SettingsServicesServiceIdRoute
   '/settings/integrations/new/$kind': typeof SettingsIntegrationsNewKindRoute
+  '/settings/move-in/dry-run/$id': typeof SettingsMoveInDryRunIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -382,6 +391,7 @@ export interface FileRouteTypes {
     | '/settings/integrations/new'
     | '/settings/services/$serviceId'
     | '/settings/integrations/new/$kind'
+    | '/settings/move-in/dry-run/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -419,6 +429,7 @@ export interface FileRouteTypes {
     | '/settings/integrations/new'
     | '/settings/services/$serviceId'
     | '/settings/integrations/new/$kind'
+    | '/settings/move-in/dry-run/$id'
   id:
     | '__root__'
     | '/'
@@ -457,6 +468,7 @@ export interface FileRouteTypes {
     | '/settings/integrations/new'
     | '/settings/services/$serviceId'
     | '/settings/integrations/new/$kind'
+    | '/settings/move-in/dry-run/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -735,6 +747,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsIntegrationsNewKindRouteImport
       parentRoute: typeof SettingsIntegrationsNewRoute
     }
+    '/settings/move-in/dry-run/$id': {
+      id: '/settings/move-in/dry-run/$id'
+      path: '/dry-run/$id'
+      fullPath: '/settings/move-in/dry-run/$id'
+      preLoaderRoute: typeof SettingsMoveInDryRunIdRouteImport
+      parentRoute: typeof SettingsMoveInRoute
+    }
   }
 }
 
@@ -799,6 +818,18 @@ const SettingsIntegrationsRouteChildren: SettingsIntegrationsRouteChildren = {
 const SettingsIntegrationsRouteWithChildren =
   SettingsIntegrationsRoute._addFileChildren(SettingsIntegrationsRouteChildren)
 
+interface SettingsMoveInRouteChildren {
+  SettingsMoveInDryRunIdRoute: typeof SettingsMoveInDryRunIdRoute
+}
+
+const SettingsMoveInRouteChildren: SettingsMoveInRouteChildren = {
+  SettingsMoveInDryRunIdRoute: SettingsMoveInDryRunIdRoute,
+}
+
+const SettingsMoveInRouteWithChildren = SettingsMoveInRoute._addFileChildren(
+  SettingsMoveInRouteChildren,
+)
+
 interface SettingsServicesRouteChildren {
   SettingsServicesServiceIdRoute: typeof SettingsServicesServiceIdRoute
 }
@@ -814,7 +845,7 @@ interface SettingsRouteChildren {
   SettingsArchiveRoute: typeof SettingsArchiveRoute
   SettingsGeneralRoute: typeof SettingsGeneralRoute
   SettingsIntegrationsRoute: typeof SettingsIntegrationsRouteWithChildren
-  SettingsMoveInRoute: typeof SettingsMoveInRoute
+  SettingsMoveInRoute: typeof SettingsMoveInRouteWithChildren
   SettingsReadinessRoute: typeof SettingsReadinessRoute
   SettingsRoutingRoute: typeof SettingsRoutingRoute
   SettingsServicesRoute: typeof SettingsServicesRouteWithChildren
@@ -826,7 +857,7 @@ const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsArchiveRoute: SettingsArchiveRoute,
   SettingsGeneralRoute: SettingsGeneralRoute,
   SettingsIntegrationsRoute: SettingsIntegrationsRouteWithChildren,
-  SettingsMoveInRoute: SettingsMoveInRoute,
+  SettingsMoveInRoute: SettingsMoveInRouteWithChildren,
   SettingsReadinessRoute: SettingsReadinessRoute,
   SettingsRoutingRoute: SettingsRoutingRoute,
   SettingsServicesRoute: SettingsServicesRouteWithChildren,
