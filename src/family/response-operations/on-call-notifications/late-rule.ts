@@ -1,21 +1,22 @@
 import type {Alert, State} from '../domain.ts';
 import {boundary, totalSteps} from './direct.ts';
 import {currentRecord, stepBase} from './epoch.ts';
-import {pageChannel, type OnCallRecord, type OnCallRun} from './model.ts';
+import {pageChannel, type EnabledChannels, type OnCallRecord, type OnCallRun} from './model.ts';
 import {untold} from './untold.ts';
 
 const minute = 60_000, iso = (at: number) => new Date(at).toISOString();
+const sends = ({contact}: OnCallRecord, channels: EnabledChannels) => {const channel = pageChannel(contact);return !!channel && channels[channel];};
 /** Rules of the people an escalation asked whose time comes after the wait of their step. Somebody asked again in a later
- * step has the rule there. */
-const lateRules = (run: OnCallRun) => run.records.filter(record => currentRecord(run, record) && pageChannel(record.contact)
+ * step has the rule there. A rule for a channel that is off can reach nobody. */
+const lateRules = (run: OnCallRun, channels: EnabledChannels) => run.records.filter(record => currentRecord(run, record) && sends(record, channels)
   && (record.state === 'pending' || record.state === 'stopped' && record.outcome.endsWith('wait ended'))
   && !run.records.some(later => later.step > record.step && later.member === record.member && later.rule?.id === record.rule!.id));
 const way = (record: Pick<OnCallRecord, 'member' | 'contact'>) => record.member + ':' + pageChannel(record.contact);
 
 /** Alerts whose escalation has reached nobody so far, each with the people and channels a page still waits for. */
 export type Unheard = Map<string, Set<string>>;
-export async function unheard(db: D1Database, state: State, ids: Set<string>): Promise<Unheard> {
-  const alerts = state.alerts.filter(({id, onCall: run}) => ids.has(id) && run?.state === 'running' && lateRules(run).length);
+export async function unheard(db: D1Database, state: State, ids: Set<string>, channels: EnabledChannels): Promise<Unheard> {
+  const alerts = state.alerts.filter(({id, onCall: run}) => ids.has(id) && run?.state === 'running' && lateRules(run, channels).length);
   return new Map((await untold(db, state, alerts)).map(({alert, pages}) => {
     const waits = pages.filter(page => page.status === 'retry').map(page => alert.onCall!.records.find(record => record.id === page.record));
     return [alert.id, new Set(waits.flatMap(record => record ? [way(record)] : []))];
@@ -42,10 +43,10 @@ function lastStepUntil(run: OnCallRun, until: number): boolean {
 
 /** An escalation that has reached nobody does not end while somebody it asked has a rule still to come: its last step
  * waits for the first of them. `pagedNow`: pages of this pass, whose outcome the next one knows. */
-export function waitForLateRule(alert: Alert, run: OnCallRun, waiting: Set<string>, pagedNow: boolean, now: number): boolean {
+export function waitForLateRule(alert: Alert, run: OnCallRun, waiting: Set<string>, channels: EnabledChannels, pagedNow: boolean, now: number): boolean {
   if (run.step !== totalSteps(run.policy)) return false;
   const from = boundary(run.startedAt, run.policy, run.step - 1);
-  const [next] = lateRules(run).filter(record => !waiting.has(way(record)))
+  const [next] = lateRules(run, channels).filter(record => !waiting.has(way(record)))
     .map(record => ({record, at: record.step === run.step ? Date.parse(record.dueAt) : from + record.rule!.delayMinutes * minute})).sort((a, b) => a.at - b.at);
   if (!next || !lastStepUntil(run, pagedNow ? now + minute : Math.max(now, next.at) + minute)) return false;
   // A step that is over records nothing more, so the rule of an earlier step counts from the start of this one.

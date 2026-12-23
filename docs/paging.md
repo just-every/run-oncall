@@ -127,7 +127,7 @@ When a page carries a private sign-in link, each try brings a new one. The newes
 
 ### When nobody could be told
 
-A rule that comes later than the wait of its step is normally left out, because the next person has been asked by then. An escalation that has reached nobody does not end while the people it asked have such a rule: its last step goes on until that rule has been used.
+A rule that comes later than the wait of its step is normally left out, because the next person has been asked by then. An escalation that has reached nobody does not end while the people it asked have such a rule: its last step goes on until that rule has been used. A rule for a channel that is off is not waited for.
 
 When an escalation has ended, its alert still waits for somebody and no message named it to anybody, the **Alerts** list and the alert say that nobody was reached. They also say whether Oncall still tries. An agent reads the same words in `nobodyReached`. This happens when every address is refused or not [confirmed](#business-email-and-consent), nobody on the escalation has a rule for the alert's urgency, or nobody is on call.
 

@@ -69,7 +69,7 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
     for (const page of refused) endStepWait(state, page, at);
     const looks = await answersToCheck(db, state, new Set([...due, ...refused.map(page => page.alert)]), answered);
     const undecided = await checkAnswers(db, env, state, looks, snapshot.archive, at, channels);
-    const next = advanceOnCall(state, snapshot.archive.schedules, at, channels, await unheard(db, state, new Set(due)));
+    const next = advanceOnCall(state, snapshot.archive.schedules, at, channels, await unheard(db, state, new Set(due), channels));
     const handover = handOver(state, new Set(due), snapshot.archive.policies, snapshot.archive.schedules, at, channels), pages = [...next, ...handover.pages];
     // What becomes of an update is known after this sweep has sent it.
     const told = next.filter(({run}) => telling(run)).map(({alert}) => alert.id);

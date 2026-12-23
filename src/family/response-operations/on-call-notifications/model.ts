@@ -372,7 +372,7 @@ export function advanceOnCall(state:State,schedules:Schedule[],now:number,channe
   const due:DuePage[] = [];
   const goesOn = (alert:Alert,run:OnCallRun) => {
     const waiting = unheard.get(alert.id);
-    if(!waiting||!waitForLateRule(alert,run,waiting,due.some(page=>page.alert===alert),now))return false;
+    if(!waiting||!waitForLateRule(alert,run,waiting,channels,due.some(page=>page.alert===alert),now))return false;
     recordDue(alert,run,now,Date.parse(run.endsAt)-1,{due,channels});
     return true;
   };
