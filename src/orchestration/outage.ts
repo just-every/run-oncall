@@ -42,11 +42,20 @@ function levels(alert: Alert, triggers: Event[]) {
   };
 }
 
-function endOf(state: State, alert: Alert, events: Event[]): number | null {
+/** When the resolved incidents of each alert were resolved. */
+function resolutions(state: State) {
+  const found = new Map<string, string[]>();
+  for (const incident of state.incidents) if (incident.state === 'resolved') {
+    const at = marks(incident).findLast(mark => mark.to === 'resolved')?.entry.at;
+    if (at) for (const id of incident.alerts) found.set(id, [...found.get(id) ?? [], at]);
+  }
+  return found;
+}
+function endOf(alert: Alert, events: Event[], resolved: Map<string, string[]>): number | null {
   const ends = [
     ...(alert.state === 'recovered' ? events.filter(event => event.intent === 'recover').slice(-1).map(event => event.acceptedAt) : []),
     ...(alert.coordination?.state === 'closed' ? alert.coordination.history.filter(entry => entry.kind === 'bulk-resolve').slice(-1).map(entry => entry.at) : []),
-    ...state.incidents.filter(incident => incident.state === 'resolved' && incident.alerts.includes(alert.id)).flatMap(incident => marks(incident).filter(mark => mark.to === 'resolved').slice(-1).map(mark => mark.entry.at)),
+    ...resolved.get(alert.id) ?? [],
   ].map(at => Date.parse(at));
   return ends.length ? Math.min(...ends) : null;
 }
@@ -60,7 +69,7 @@ const openedAt = (alert: Alert, first: Event) => Date.parse(heldByWindow(first) 
 export function outages(state: State): Outage[] {
   const settings = new Map(state.services.flatMap(service => service.pageTogether ? [[service.id, service.pageTogether] as const] : []));
   if (!settings.size) return [];
-  const events = new Map(state.events.map(event => [event.id, event]));
+  const events = new Map(state.events.map(event => [event.id, event])), resolved = resolutions(state);
   const quiet = new Set(state.alerts.filter(alert => alert.quiet).map(problem));
   const unreadable = new Set(state.intakeReceipts?.filter(receipt => receipt.incomplete).map(receipt => receipt.alert));
   const rows = state.alerts.flatMap(alert => {
@@ -68,18 +77,20 @@ export function outages(state: State): Outage[] {
     if (!setting || alert.suppressed || isPageAlert(alert) || unreadable.has(alert.id) || quiet.has(problem(alert))) return [];
     const seen = alert.events.map(id => events.get(id)!), first = openingEvent({events: seen}, alert);
     if (first?.intent !== 'trigger' || Date.parse(first.acceptedAt) < Date.parse(setting.since)) return [];
-    const down: Down = {alert, title: first.title, opened: openedAt(alert, first), ended: endOf(state, alert, seen), levelAt: levels(alert, seen.filter(event => event.intent === 'trigger'))};
-    return [{down, setting, belongs: belongsTo(first)}];
+    const down: Down = {alert, title: first.title, opened: openedAt(alert, first), ended: endOf(alert, seen, resolved), levelAt: levels(alert, seen.filter(event => event.intent === 'trigger'))};
+    return [{down, setting, kind: JSON.stringify([alert.service, belongsTo(first)])}];
   }).sort((a, b) => a.down.opened - b.down.opened);
-  const found: {service: string; belongs: string; downs: Outage}[] = [];
-  for (const {down, setting, belongs} of rows) {
-    // It joins only while something of that outage is still down.
-    const outage = found.findLast(row => row.service === down.alert.service && row.belongs === belongs &&
-      down.opened < row.downs[0].opened + setting.minutes * 60_000 && row.downs.some(other => other.ended === null || other.ended > down.opened));
-    if (outage) outage.downs.push(down);
-    else found.push({service: down.alert.service!, belongs, downs: [down]});
+  const found: Outage[] = [], latest = new Map<string, Outage>();
+  for (const {down, setting, kind} of rows) {
+    // It joins only while something of that outage is still down. An outage before the latest one of its kind is past.
+    const outage = latest.get(kind);
+    if (outage && down.opened < outage[0].opened + setting.minutes * 60_000 && outage.some(other => other.ended === null || other.ended > down.opened)) outage.push(down);
+    else {
+      latest.set(kind, [down]);
+      found.push(latest.get(kind)!);
+    }
   }
-  return found.map(row => row.downs);
+  return found;
 }
 export const outageOf = (rows: Outage[], alert: Alert) => rows.find(outage => outage.some(down => down.alert.id === alert.id));
 /** What is still down: the named alert first, then the worst. */
@@ -122,7 +133,7 @@ const inIncident = (state: State, alert: Alert) => state.incidents.some(incident
 export function shareAnswers(state: State, now: number): {alert: Alert; answer: Answer}[] {
   const covered: {alert: Alert; answer: Answer}[] = [];
   for (const outage of outages(state)) {
-    if (outage.length < 2) continue;
+    if (outage.length < 2 || outage.every(down => down.ended !== null)) continue;
     const given = answers(state, outage);
     if (given.length) for (const down of outage) {
       const {alert} = down, answer = covering(given, down, now);
