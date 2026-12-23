@@ -48,7 +48,7 @@ import { saveTriageItem } from "./triage-store";
 import { installTriage } from "./triage-api";
 import { memberWorkspace } from "./workspace-visibility";
 import { linkRestoredOwner, restoredAdministrators } from './identity-link';
-import { checkWorkspaceSize, loadWorkspace, workspaceWrite, workspaceRows } from './workspace-store';
+import { loadWorkspace, workspaceWrite, workspaceRows } from './workspace-store';
 import {installKeyReveal} from './integrations/key-reveal';
 import { installNativeSources } from './native-sources';
 import { operatorAuth, runtimeBindings, type Bindings } from './auth.server';
@@ -483,8 +483,8 @@ async function replaceWorkspace(c: any, input: any, value: State, old: State,
   holdRuleWorkflows(value);
   pauseChangeSources(value);
   pauseIntakeSources(value);
+  // Alarms and answers may carry a store past the limit on people's records. Its copy must still restore; the request size bounds it.
   value.revision = old.revision + 1;
-  checkWorkspaceSize(value);
   const r = await c.env.DB.batch([
     c.env.DB.prepare(
       "UPDATE workspace_control SET revision=?,write_token=? WHERE id=1 AND revision=? AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM handoff_state WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM oc_current_sessions WHERE token=? AND member=? AND expires>?) AND "+erasureFenceCondition,
