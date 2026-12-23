@@ -87,7 +87,9 @@ export async function receiverHistory(env:Bindings,access:NativeAccess,request:R
         guard.values.push(state.revision,installation,head.head_id,installation,head.size,installation,snapshot.bundleSha256,
           JSON.stringify(steps),installation,member.id,steps.length)
         if(!await env.DB.prepare('SELECT 1 WHERE '+guard.sql).bind(...guard.values).first()) conflict()
-        return {snapshot,history:sha256(JSON.stringify([steps,head.size,state.revision]))}
+        // A waiting approval binds this import path, not every later change in the
+        // workspace. The guard above still pins the revision read for this commit.
+        return {snapshot,history:sha256(JSON.stringify([steps,head.size]))}
       }
       id=row.previous_id
     }
