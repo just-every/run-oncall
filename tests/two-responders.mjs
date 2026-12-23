@@ -461,12 +461,15 @@ async function exercise(w) {
   unavailable=true
   await trigger('Long outage')
   await tick()
+  const beganAt=(await inspect('Long outage')).runs[0].startedAt
   await advance(300)
   await advance(180)
   await check('Long outage',[[1,0,'retry',0],[2,1,'retry',0]])
   unavailable=false
   await advance(60)
   await check('Long outage',[primary,[2,1,'sent']])
+  const late=receipts.filter(r=>r.text.startsWith('Long outage'))
+  assert.ok(late.length&&late.every(r=>r.text.includes('Paging began: '+beganAt.slice(0,16).replace('T',' ')+' UTC')),'A late page says when it was due')
   console.log('PASS a relay outage longer than the whole rota escalation loses no page')
 
   // People's own records may fill up. An alarm still arrives, still reaches the backup and can still be answered.
