@@ -44,7 +44,7 @@ function accessTool(env: Bindings): ToolDefinition {
   const widens = (target: Member, args: Args) => args.active===true&&(!target.active||rank[args.role as Member['role']] > rank[target.role])
   return defineTool({
     name: 'oncall.access.update', title: 'Change member access',
-    description: 'Change an existing native member’s role and active access using a current administrator sponsor. Local service-account clients cannot manage members. Revision is the current workspace revision; no invitation is sent.',
+    description: 'Change an existing native member’s role and active access using a current administrator sponsor. Local service-account clients cannot manage members. Revision is the current workspace revision; no invitation is sent. A change ends the opt-in to page emails that the person gave; ask again with oncall.policies.request_email_choice.',
     scope: 'access:write', readOnly: false, classes: ['access'], clauses: ['OC-003', 'OC-041', 'OC-053'], untrusted: true,
     inputSchema: { type: 'object', additionalProperties: false, properties: { id: string(), revision, role: { enum: ['admin', 'responder', 'viewer', 'stakeholder'] }, active: { type: 'boolean' } }, required: ['id', 'revision', 'role', 'active'] },
     outputSchema: memberOutput,
@@ -54,7 +54,9 @@ function accessTool(env: Bindings): ToolDefinition {
     revision: (args, ctx) => nativeCall(async () => (await current(args, ctx)).access.state.revision),
     summary: (args, ctx) => nativeCall(async () => {
       const { access, target } = await current(args, ctx)
-      return { target: { id: target.id, name: target.name }, role: String(args.role), items: [`Role: ${target.role} → ${args.role}`, `Access: ${target.active ? 'active' : 'revoked'} → ${args.active ? 'active' : 'revoked'}`, `Workspace revision ${access.state.revision}`] }
+      const paged = (target.role !== args.role || target.active !== args.active) &&
+        await env.DB.prepare('SELECT 1 FROM oc_page_consent WHERE member=? AND accepted IS NOT NULL').bind(target.id).first()
+      return { target: { id: target.id, name: target.name }, role: String(args.role), items: [`Role: ${target.role} → ${args.role}`, `Access: ${target.active ? 'active' : 'revoked'} → ${args.active ? 'active' : 'revoked'}`, ...(paged ? [`Oncall stops emailing pages to ${target.name} until they turn them on again from a new mail`] : []), `Workspace revision ${access.state.revision}`] }
     }),
     run: (args, ctx) => nativeCall(async () => {
       const { access, target } = await current(args, ctx)

@@ -278,6 +278,12 @@ async function scenario(mode) {
         const r=await w.request(w.origin+'/api/paging/sign-in',{method:'POST',headers:{Origin:w.origin,'Content-Type':'application/json'},body:JSON.stringify({token:pagePass})});await r.body?.cancel();return r.status
       }
       assert.equal(await unopened(),200)
+      // A role change ends the person's opt-in, so the sponsor reads that before approving it.
+      assert.equal((await w.adopt(heldPolicy())).status,200)
+      const demoted=await call('oncall.access.update',{id:person.id,revision:(await json('/api/state')).revision,role:'viewer',active:true})
+      const asked=(await json('/agents/api/approvals/'+demoted.result._meta['com.runeditrun/approval'].id)).approval
+      assert.ok(asked.summary.items.some(item=>item.startsWith('Oncall stops emailing pages to '+person.name)),JSON.stringify(asked.summary))
+      assert.equal((await w.adopt()).status,200)
       const [business]=await rows('SELECT stopped FROM bs_settings');assert.equal(business.stopped,0)
       await w.db.prepare('UPDATE bs_settings SET stopped=1').run();assert.equal(await unopened(),401)
       await w.db.prepare('UPDATE bs_settings SET stopped=0').run();assert.equal(await unopened(),200)
