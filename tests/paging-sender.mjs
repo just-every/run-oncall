@@ -24,7 +24,7 @@ globalThis.fetch=async (input,init)=>{
  const call={channel,valid:false};
  if(request.url===${JSON.stringify(new URL('reach',mailUrl).href)} && request.method==='POST' &&
     request.headers.get('Authorization')==='Bearer '+${JSON.stringify(key)})
-   return providerMode==='mail-silent'?new Response(null,{status:503}):Response.json({reachable:(await request.json()).to===${JSON.stringify(owner)}});
+   return providerMode.startsWith('mail-silent')?new Response(null,{status:503}):Response.json({reachable:(await request.json()).to===${JSON.stringify(owner)}});
  providerCalls.push(call);
  if (channel==='unexpected'||request.method!=='POST'||!auth) return new Response(null,{status:403});
  const body=await request.json();
@@ -39,7 +39,8 @@ globalThis.fetch=async (input,init)=>{
  if (providerMode==='phone-required') return Response.json({code:'business_text_owner_phone_required',
   error:'The owner has not confirmed a mobile number yet: he adds it under Account at '+${JSON.stringify(accountUrl)}},{status:409});
  const privateError=${JSON.stringify(privateMarker + ' ' + legacyNumber)};
- if (providerMode==='unavailable') return Response.json({code:'managed_text_unavailable',error:privateError},{status:503});
+ if (providerMode==='mail-silent-text-lost') throw Error('no answer');
+ if (providerMode==='unavailable'||providerMode==='mail-silent-text-refused') return Response.json({code:'managed_text_unavailable',error:privateError},{status:503});
  if (providerMode==='forbidden') return Response.json({code:'business_text_recipient_forbidden',error:privateError},{status:403});
  if (providerMode==='limited') return Response.json({code:'managed_text_limited',error:privateError},
   {status:429,headers:{'Retry-After':${JSON.stringify(String(retryAfter))}}});
@@ -317,7 +318,7 @@ async function exercise(w, recipients) {
   await tick(at + 1_000);
   await assertCalls('email', 'sms');
 
-  // The mail service stops answering, and the owner has no text rule. One text says that pages wait, and for which alert.
+  // The mail service stops answering, and the owner has no text rule. A text says that pages wait, and for which alert.
   await acknowledge((await open('dead'))[0]);
   for (const id of ['slow', 'dead']) await read('/v2/enqueue', {routing_key: intakeKey, event_action: 'resolve', dedup_key: id}, 202);
   await saveRules(admin, 3, [contact.email], [rule('email-first', contact.email, 0)]);
@@ -329,24 +330,45 @@ async function exercise(w, recipients) {
   const [notice] = await assertCalls('sms');
   assert.match(notice.text, /^Mail is not working: 1 page was not sent\. First: Checkout timeout silent\n/);
   assert.ok(notice.text.endsWith('/alerts/' + silent.id));
+  // It can be slept through, so it comes again after 5 and after 10 minutes, once each, and then no more.
   await tick(at + 121_000);
-  await tick(at + 700_000);
+  await tick(at + 301_000);
   await assertCalls('sms');
+  await w.time(at + 361_000);
+  await Promise.all([cron(), cron()]);
+  await assertCalls('sms', 'sms');
+  await tick(at + 601_000);
+  await assertCalls('sms', 'sms');
+  await w.time(at + 661_000);
+  await Promise.all([cron(), cron()]);
+  for (const {text} of await assertCalls('sms', 'sms', 'sms')) assert.equal(text, notice.text);
+  for (const seconds of [721, 961, 1_261, 4_261]) await tick(at + seconds * 1_000);
+  await assertCalls('sms', 'sms', 'sms');
   const waiting = async () => (await read('/api/readiness')).signals.find(row => row.id === 'waiting-pages');
   assert.deepEqual((await waiting()).values, {waiting: 1, oldestWaitingAt: new Date(at + 1_000).toISOString(), ownerToldByText: true});
   assert.ok((await run(silent)).pages.every(page => page.status !== 'sent'), 'the text to the owner is no page of the alert');
   assert.equal((await read('/health')).pagesLate, true, 'a monitor outside Oncall can see that mail has not taken a page');
   await read('/__provider_control', {mode: 'normal'});
-  await tick(at + 760_000);
+  await tick(at + 4_321_000);
   await assertCalls('email');
   assert.equal((await waiting()).state, 'ok');
   assert.equal((await read('/health')).pagesLate, false);
   await acknowledge(silent);
   await read('/v2/enqueue', {routing_key: intakeKey, event_action: 'resolve', dedup_key: 'silent'}, 202);
-  // Mail stops again within the hour: the owner already knows. Once somebody answered, nothing waits and no text goes out.
-  const later = await start('silent-again', 'mail-silent');
+  // Mail works again after the first text: no other follows.
+  at += 7_200_000;
+  const short = await start('silent-short', 'mail-silent');
   await tick(at + 1_000);
-  await tick(at + 121_000);
+  await tick(at + 61_000);
+  await assertCalls('sms');
+  await read('/__provider_control', {mode: 'normal'});
+  for (const seconds of [121, 361, 661]) await tick(at + seconds * 1_000);
+  await assertCalls('email');
+  await acknowledge(short);
+  // Mail stops again within the hour: the owner already knows. Once somebody answered, nothing waits and no text goes out.
+  at += 600_000;
+  const later = await start('silent-again', 'mail-silent');
+  for (const seconds of [1, 121, 361, 661]) await tick(at + seconds * 1_000);
   await assertCalls();
   await acknowledge(later);
   at += 3_600_000;
@@ -355,6 +377,32 @@ async function exercise(w, recipients) {
   await acknowledge(answeredWhileSilent);
   await tick(at + 121_000);
   await assertCalls();
+  // An answer after the first text ends the texts as well.
+  at += 3_600_000;
+  const answeredAfterText = await start('silent-answered-later', 'mail-silent');
+  await tick(at + 1_000);
+  await tick(at + 61_000);
+  await assertCalls('sms');
+  await acknowledge(answeredAfterText);
+  for (const seconds of [361, 661]) await tick(at + seconds * 1_000);
+  await assertCalls('sms');
+  // A text the relay refused is tried again after ten minutes. One that may have arrived is not.
+  at += 3_600_000;
+  const untold = await start('silent-refused', 'mail-silent-text-refused');
+  await tick(at + 1_000);
+  await tick(at + 61_000);
+  for (const seconds of [361, 601]) await tick(at + seconds * 1_000);
+  await assertCalls('sms');
+  await tick(at + 661_000);
+  await assertCalls('sms', 'sms');
+  await acknowledge(untold);
+  at += 3_600_000;
+  const lost = await start('silent-lost', 'mail-silent-text-lost');
+  await tick(at + 1_000);
+  await tick(at + 61_000);
+  for (const seconds of [361, 661, 1_261]) await tick(at + seconds * 1_000);
+  await assertCalls('sms');
+  await acknowledge(lost);
 
   assert.deepEqual(await w.outboundRequests(), []);
 }

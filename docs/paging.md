@@ -148,7 +148,7 @@ Waiting pages stop at once when the alert is acknowledged, closed or recovered, 
 
 During an outage Oncall asks with one waiting page each minute and, as soon as the mail service answers, sends the others whose time to be tried again has come. Every try counts towards the limit of 500 email pages an hour. Waiting pages can use at most 400 of them, so a new alarm is not held back. A page that finds the hour used up waits too, and goes out when the next hour begins. One page for an outage counts as one.
 
-The alert page names each person who is not paged yet, or not paged at all, and the page log says why. Every page email says when paging began. If the text relay is connected, the installation owner gets one text when a page has waited for more than a minute or the mail service refused it, at most once an hour. Without the text relay nobody can be told, and **Settings → Readiness** says so beforehand.
+The alert page names each person who is not paged yet, or not paged at all, and the page log says why. Every page email says when paging began. If the text relay is connected, the installation owner gets a text when a page has waited for more than a minute or the mail service refused it. While pages still wait and nobody has answered, the text comes again after 5 and after 10 minutes, and then no more. If mail works and stops again within an hour of the last text, no new text goes out until that hour is over. A text that the relay refused is tried again after 10 minutes. If it is not known whether a text arrived, no other follows. Without the text relay nobody can be told, and **Settings → Readiness** says so beforehand.
 
 Every try carries the same delivery ID. What that does about a double depends on the mail service:
 

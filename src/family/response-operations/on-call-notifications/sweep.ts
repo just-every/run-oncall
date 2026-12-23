@@ -43,7 +43,8 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
     mail ? waitingEmailPages(db) : [],
     untoldPages(db, at),
   ]);
-  if (!due.length && !retries.length && !untold.length && !waiting.some(row => row.next <= at)) return;
+  // A text to the owner can be due while the waiting pages are not.
+  if (!due.length && !retries.length && !untold.length && !waiting.some(row => relay || row.next <= at)) return;
   await expirePageBudgets(db, at);
 
   const snapshot = await pagingSnapshot(db), state = snapshot.workspace;
