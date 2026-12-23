@@ -1,3 +1,62 @@
+# 0.5.90 · 2026-12-23
+
+Two faults that could lose a page are gone: one when your Business's mail service did not answer for a moment, and one when the history in Oncall was full.
+
+**When the mail service does not answer**
+
+- **The page waits and goes out once the service is back.** Oncall asks your Business before each page whether it may mail that person. When no answer came, 0.5.89 dropped the page for good, for each person on the escalation in turn. Now the page waits, Oncall asks again each minute, and the page leaves once.
+- **An answer ends the wait.** When somebody acknowledges or closes the alert or its incident, or the all-clear arrives, the waiting page is not sent. The same holds when its pages are put on hold; the end of the hold pages as before.
+- **The page log shows it.** A waiting page reads **Not sent yet**, with the reason. A clear no from the Business still ends the page.
+
+**When the history is full**
+
+- **Alarms still come in, page and can be answered.** Oncall keeps up to 1 MB of what people write, such as incidents, notes and rotas. Once that was full, 0.5.89 refused new alarms, paged nobody and refused the acknowledgement. Now the alarm is taken, every step pages, and a person can acknowledge and close, on an alert as well as on an incident. Nothing is cut from the history, and each answer is kept with who gave it and when.
+- **You can make room and restore.** Erasing old records works in a full store, and an archive of it restores.
+
+Limits:
+
+- **A page that fails while it is being sent is tried once and not again.** That is so with a mail service of your own, and when the Business said yes and its mail service then failed. The page log shows the failure, and the next person on the escalation is still paged.
+- **In a full store an agent's acknowledgement is still refused.** A person has to acknowledge. New incidents, notes, settings and pages asked for by hand are refused too until you make room.
+- When several pages about one alert were waiting for the same person, such as a first page and its reminder, they arrive together.
+- In a group that moves from level to level, a waiting page ends when its level ends, and the next level is paged.
+- Pages that 0.5.89 dropped are not sent afterwards. Look at your open alerts once after the upgrade.
+- Oncall cannot make phone calls. A copy on your own computer pages nobody.
+
+### Upgrade from 0.5.89
+
+Upgrade from v0.5.89 when no escalation is running and no page is sending or awaiting retry. Save the code and a consistent backup of the stores. Keep the deployment identity, settings and grants.
+
+Immediately before upgrading, call `GET /api/on-call/notifications` without filters in an authorized session. Stop if the view is unavailable or incomplete. Check every run for `state=running` and every page in each run’s `pages` for status `sending` or `retry`, including answered and closed runs. This view omits deliveries outside listed runs and shows pending legacy direct texts as failed. Channel settings alone cannot establish that paging is idle.
+
+Check the serving installation database directly. Require two zero counts in one fresh read immediately before the change. Stop on missing or conflicting evidence.
+
+```sql
+SELECT count(*) FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='running';
+SELECT count(*) FROM oc_page_deliveries WHERE status IN ('sending','retry');
+```
+
+If busy, let paging continue and check again after the incident. An idle snapshot cannot confirm earlier sends or prevent new work. If 0.5.89 already refuses alarms with `Workspace storage profile exceeded`, its escalations cannot end either: upgrade without waiting for the first count, because the upgrade is the cure. Pages that were due then go out in the first minutes.
+
+The upgrade itself pages nobody. In a rehearsal with an open incident, a reminder still to come and a nearly full history, the reminder went out once, at its own time, and nothing else.
+
+No new migration. Keep 0189 to 0194, the same stores and bindings, a protected archive, the project pin at rer 0.2.279 and the installed launcher at 0.2.279 or later. For hosted D1, record a Time Travel bookmark and serving Worker version immediately before upgrade. Keep PagerDuty primary until your own rehearsal has paged each person.
+
+After the upgrade:
+
+1. Refresh tool discovery.
+2. Look at the open alerts whose page log says `Business email permission unavailable`. 0.5.89 wrote that both for a no and for no answer. Nobody is paged for them now; acknowledge them or page somebody.
+3. Read `attempts: 0` with status `retry` as a page that waits for the mail service. Nothing was sent, and Oncall asks again each minute. Do not page the same person again for it.
+4. If a write is refused with `Workspace storage profile exceeded`, tell the owner that the history is full. Alarms, pages and answers by a person go on; your own acknowledgement is refused, so ask a person to acknowledge. Take an archive, then have an administrator erase old incidents.
+
+### Return to 0.5.89
+
+Use the same stores and bindings. No migration needs reversing. Do these steps first; skipping one can lose a page.
+
+1. Repeat the two zero counts above. 0.5.89 does not send a page that is waiting for the mail service and marks it failed at the next change. Coming forward again does not send one marked failed.
+2. Make sure the history is not full. If a write was refused with `Workspace storage profile exceeded`, erase old incidents until a change by a person is accepted again. In a full store 0.5.89 refuses every alarm, pages nobody and cannot restore an archive of it.
+
+Keep incidents, pages, approvals and receipts. Never rewind the store, replay work or resend a page.
+
 # 0.5.89 · 2026-12-23
 
 Two real outages that paged nobody now page: one that outlives the maintenance it began in, and one that comes back after a person closed its alert. And whoever is woken can acknowledge on the page the email opens.
