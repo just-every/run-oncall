@@ -41,6 +41,8 @@ try{
  // A dry run reaches nobody: it saves its answer for administrators and leaves every record the live pages count.
  const live=async()=>Object.fromEntries(await Promise.all(['workspace_control','oc_alerts','oc_events','oc_incidents','oc_page_deliveries','oc_page_budget','oc_notification_receipts','oc_api_outbox','oc_audit'].map(async table=>[table,(await w.db.prepare(`SELECT * FROM ${table}`).all()).results])));
  const ago=minutes=>new Date(start-minutes*minute).toISOString(),untouched=await live();
+ const wrong=await w.tool('oncall.history.dry_run',{from:'last week',to:ago(0),events:[{at:ago(500),service:'bookings',urgency:'loud'}]});
+ assert.deepEqual(error(wrong).problems.map(row=>row.field).sort(),['events[0].title','events[0].urgency','from','idempotency_key'],'Everything wrong with a call comes back at once');
  const replay=done(await call('history.dry_run',{from:ago(600),to:ago(0),events:[
   {at:ago(500),service:'bookings',title:'Bookings failing',urgency:'high',acknowledged_at:ago(488),acknowledged_by:'Tom Okafor'},
   {at:ago(100),service:'kiosk',title:'Kiosk offline',urgency:'high',acknowledged_at:ago(90)}]}));

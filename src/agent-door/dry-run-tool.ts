@@ -5,13 +5,14 @@ import { replayHistory, type PlannedPage } from '../dry-run/replay'
 import { dryRunReport, type Sendable } from '../dry-run/report'
 import { fail, type State } from '../family/response-operations/domain'
 import { reach, type Reach } from '../family/response-operations/on-call-notifications/reach'
-import { notificationRulesRecord, type NotificationRules } from '../family/response-operations/on-call-notifications/rules'
 import { reviewedAccountSnapshot } from '../move-in/account-adoption'
 import { currentPagerDutyImport, importReader } from '../move-in/owner-door'
 import { defineTool, ToolRefusal, type ToolContext, type ToolDefinition } from '../modules/agent-door/index.ts'
 import { pagingInputs } from '../paging/channels'
 import { pagingSnapshot } from '../paging-store'
+import { fenceRecord, recordEffect, type EffectFence } from './effect-authority'
 import { nativeAccess, nativeAudit, nativeCall, type NativeAccess } from './native'
+import { guardCoordinationPolicy } from './receiver-sponsor'
 import { input, peopleFacts, standard } from './read-tools'
 
 type Args = Record<string, unknown>
@@ -23,10 +24,7 @@ const nullable = { type: ['string', 'null'] as ('string' | 'null')[] }
 async function deliverable(env: Bindings, state: State, pages: PlannedPage[]): Promise<Sendable> {
   const key = (page: PlannedPage) => JSON.stringify([page.member, page.rule, page.urgency]), known = new Map<string, Reach>()
   for (const page of pages) if (!known.has(key(page))) {
-    const saved = notificationRulesRecord(state, page.member)!, data = saved.data as NotificationRules
-    // The live answer is about a person. One rule at a time makes it about this page.
-    const only = { ...saved, data: { ...data, rules: data.rules.filter(rule => rule.id === page.rule) } }
-    known.set(key(page), await reach(env.DB, env, { ...state, scheduleRecords: state.scheduleRecords!.map(row => row === saved ? only : row) }, page.member, page.urgency, { ask: false }))
+    known.set(key(page), await reach(env.DB, env, state, page.member, page.urgency, { ask: false, rule: page.rule }))
   }
   return page => known.get(key(page))!
 }
@@ -53,6 +51,24 @@ export function dryRunTool(env: Bindings): ToolDefinition {
     // The insert's own trigger may remove older answers, so any change means this one was saved.
     if (!saved.meta.changes) throw new ToolRefusal('revision_conflict')
   }
+  const replay = (args: Args, ctx: ToolContext, fence?: EffectFence) => nativeCall(async () => {
+    const current = await access(ctx), period = readPeriod(args.from, args.to, ctx.now()), supplied = args.events as OldEvent[] | undefined
+    // The answer is saved only while the company still allows this call.
+    if (fence) fenceRecord(current, ctx, fence)
+    else if (ctx.consent && ctx.decidedPolicy?.source === 'business') await guardCoordinationPolicy(env, current, ctx)
+    const events = supplied ? readEvents(supplied, period) : await imported(ctx, period)
+    if (events.length > maximumEvents) fail(`This period holds ${events.length} events. A dry run covers at most ${maximumEvents}; choose a shorter period`)
+    const { workspace, archive } = await pagingSnapshot(env.DB)
+    if (workspace.revision !== current.state.revision) throw new ToolRefusal('revision_conflict')
+    const { email, text } = pagingInputs(env), sending = !!(email || text)
+    const rows = replayHistory(workspace, archive, events, period, serviceMatcher(workspace), ctx.now())
+    const sendable = sending ? await deliverable(env, workspace, rows.flatMap(row => row.pages)) : () => ({ ok: true, reason: '' })
+    const id = crypto.randomUUID(), url = env.AUTH_ORIGIN + dryRunPath(id)
+    const report = dryRunReport(workspace, rows, { period, ranAt: new Date(ctx.now()).toISOString(), url, source: supplied ? 'supplied' : 'import', sending, sendable })
+    await save(current, ctx, id, report)
+    const { all: _all, source: _source, ...answer } = report
+    return { result: answer }
+  })
   return defineTool({
     name: 'oncall.history.dry_run', title: 'Replay another pager’s history through Oncall',
     description: `See what Oncall would have done with your old pager’s past incidents, before you switch. Give the period, and the old service’s events; leave events out to use the PagerDuty import Oncall already holds (needs imports:read).
@@ -65,10 +81,10 @@ It sends no page, mail, text or webhook, opens no incident or alert, and changes
       events: { type: 'array', maxItems: maximumEvents, description: 'The old service’s incidents in this period. An empty list means it had none.', items: input({
         at: { ...time, description: 'When it began.' },
         service: { type: 'string', minLength: 1, maxLength: 200, description: 'An Oncall service ID, its PagerDuty ID, or the exact name of one service. An unknown one is reported as having no counterpart.' },
-        title: { type: 'string', minLength: 1, maxLength: 300 }, urgency: { enum: ['high', 'low'] },
+        title: { type: 'string', minLength: 1, maxLength: 300, description: 'What the old service called it.' }, urgency: { enum: ['high', 'low'], description: 'How the old service treated it.' },
         key: { type: 'string', minLength: 1, maxLength: 200, description: 'The monitor’s key for this problem. Repeats share it.' },
         severity: { enum: ['critical', 'warning', 'info'], description: 'Left out, high urgency counts as critical and low as warning.' },
-        acknowledged_at: time, acknowledged_by: { type: 'string', minLength: 1, maxLength: 200, description: 'The name of who acknowledged it.' }, resolved_at: time,
+        acknowledged_at: { ...time, description: 'When somebody first answered it.' }, acknowledged_by: { type: 'string', minLength: 1, maxLength: 200, description: 'The name of who acknowledged it.' }, resolved_at: { ...time, description: 'When it ended.' },
         pages: { type: 'integer', minimum: 0, maximum: 10000, description: 'Messages the old service sent.' }, escalations: { type: 'integer', minimum: 0, maximum: 1000, description: 'Times it moved on to the next person.' },
       }, ['at', 'service', 'title', 'urgency']) },
     }, ['from', 'to']),
@@ -83,20 +99,9 @@ It sends no page, mail, text or webhook, opens no incident or alert, and changes
       await access(ctx)
       return { items: [`Compare the old service with Oncall from ${args.from} to ${args.to}.`, 'Save the answer for administrators. Nobody is paged or told.'] }
     }),
-    run: (args, ctx) => nativeCall(async () => {
-      const current = await access(ctx), period = readPeriod(args.from, args.to, ctx.now()), supplied = args.events as OldEvent[] | undefined
-      const events = supplied ? readEvents(supplied, period) : await imported(ctx, period)
-      if (events.length > maximumEvents) fail(`This period holds ${events.length} events. A dry run covers at most ${maximumEvents}; choose a shorter period`)
-      const { workspace, archive } = await pagingSnapshot(env.DB)
-      if (workspace.revision !== current.state.revision) throw new ToolRefusal('revision_conflict')
-      const { email, text } = pagingInputs(env), sending = !!(email || text)
-      const rows = replayHistory(workspace, archive, events, period, serviceMatcher(workspace), ctx.now())
-      const sendable = sending ? await deliverable(env, workspace, rows.flatMap(row => row.pages)) : () => ({ ok: true, reason: '' })
-      const id = crypto.randomUUID(), url = env.AUTH_ORIGIN + dryRunPath(id)
-      const report = dryRunReport(workspace, rows, { period, ranAt: new Date(ctx.now()).toISOString(), url, source: supplied ? 'supplied' : 'import', sending, sendable })
-      await save(current, ctx, id, report)
-      const { all: _all, source: _source, ...answer } = report
-      return { result: answer }
-    }),
+    run: replay,
+    // It reads this company's own rules and saves one answer. Nobody is paged and no customer hears of it.
+    effectPolicy: recordEffect('oncall.history.dry_run', (args, ctx) => nativeCall(async () =>
+      ({ access: await access(ctx), evidence: { from: args.from, to: args.to, events: args.events ? 'supplied' : 'import' } })), replay),
   })
 }
