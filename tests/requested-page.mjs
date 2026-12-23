@@ -65,18 +65,20 @@ try{
   {at:ago(180),service:'bookings',title:'Answered by the second',urgency:'high',acknowledged_at:ago(173),acknowledged_by:'Priya Raman',asked:[{at:ago(180),to:'Tom Okafor'},{at:ago(175),to:'Priya Raman'}]},
   {at:ago(160),service:'bookings',title:'Closed by hand',key:'till',urgency:'high',acknowledged_at:ago(158),acknowledged_by:'Tom Okafor',resolved_at:ago(150),closed_by:'person'},
   {at:ago(140),service:'bookings',title:'Back again',key:'till',urgency:'high',acknowledged_at:ago(138),acknowledged_by:'Tom Okafor',asked:[{at:ago(140),to:'Tom Okafor'}]},
+  {at:ago(130),service:'bookings',title:'Answer ran out',urgency:'high',acknowledged_at:ago(128),acknowledged_by:'Tom Okafor',asked_again_at:ago(118),asked:[{at:ago(130),to:'Tom Okafor'}]},
+  {at:ago(115),service:'bookings',title:'Asked sooner',urgency:'high',acknowledged_at:ago(102),acknowledged_by:'Priya Raman',asked:[{at:ago(115),to:'Tom Okafor'},{at:ago(103),to:'Priya Raman'}]},
   {at:ago(100),service:'kiosk',title:'Kiosk offline',urgency:'high',acknowledged_at:ago(90)}]}));
  // Oncall stops after eight minutes. Who had asked again since decides a later answer; a history without the times cannot.
  const told=Object.fromEntries(replay.examples.map(row=>[row.title,row]));
- assert.deepEqual(Object.values(told).map(row=>[row.title,row.better]).sort(),[['Answered at once','same'],['Answered by the second','same'],['Answered late','same'],['Asked again','old'],['Back again','old'],['Bookings failing',null],['Closed by hand','same'],['Kiosk offline','old']]);
- assert.match(replay.headline,/The old service did better on 3, Oncall on none, and for 1 nobody can tell\.$/);
+ assert.deepEqual(Object.values(told).map(row=>[row.title,row.better]).sort(),[['Answer ran out','old'],['Answered at once','same'],['Answered by the second','same'],['Answered late','same'],['Asked again','old'],['Asked sooner','new'],['Back again','old'],['Bookings failing',null],['Closed by hand','same'],['Kiosk offline','old']]);
+ assert.match(replay.headline,/The old service did better on 4, Oncall on 1, and for 1 nobody can tell\.$/);
  assert.match(told['Back again'].new,/closed by hand .* so nobody would have been told of this one\.$/);
  assert.match(told['Bookings failing'].new,/^Pages Tom Okafor by email after 1 min, then Priya Raman by email after \d min\.$/);
  assert.match(told['Bookings failing'].note,/does not say when the old service sent its messages/);
  await tick(1);await tick(10);
  assert.deepEqual(sent(),[],'A dry run sends nothing, then or later');assert.deepEqual(await live(),untouched,'A dry run leaves every live record as it was');
  const saved='/api/move-in/dry-runs/'+replay.url.split('/').at(-1);
- assert.equal((await api(saved)).all.length,8);
+ assert.equal((await api(saved)).all.length,10);
  const reader=await w.memberSession('Noor Haddad','responder');
  for(const [cookie,status] of [['',401],[reader.cookie,403]]){const answer=await w.request(w.origin+saved,{headers:{Cookie:cookie}});assert.equal(answer.status,status);await answer.body?.cancel()}
 

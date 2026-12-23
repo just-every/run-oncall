@@ -164,7 +164,13 @@ export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt,
       ...(notes.length ? {note: notes.join(' ')} : {})};
   };
   // A repeat is judged by the case it joined, which always comes before it.
-  rows.forEach((row, index) => judged.push(judge(row, index)));
+  rows.forEach((row, index) => {
+    const verdict = judge(row, index), again = row.event.asked_again_at;
+    if (!again || verdict.better === 'old') {judged.push(verdict); return;}
+    // Oncall never asks again after an answer, so whatever the first answer was worth, the second would not have come.
+    const note = `The first answer ran out after ${duration(Date.parse(again) - Date.parse(row.event.at))}. The old service asked again and somebody else took it up. Oncall asks nobody again once somebody has answered.`;
+    judged.push({...verdict, better: verdict.better === null ? null : 'old', note: [verdict.note, note].filter(Boolean).join(' ')});
+  });
   const all = judged.map(({row: {event, service}, outcome, text, note, better}, index): DryRunCase => ({n: index + 1, at: event.at, title: event.title,
     service: workspace.services.find(row => row.id === service)?.name ?? event.service_name ?? event.service, urgency: event.urgency, outcome, old: oldText(event), new: text, better, ...(note ? {note} : {}), url: `${url}#case-${index + 1}`}));
   return {basis: 'replay', period, ran_at: ranAt, cases: rows.length, headline: headline(judged, sending), measures: rows.length ? measures(judged) : [],
