@@ -96,6 +96,15 @@ function recordDue(alert:Alert,run:OnCallRun,at:number,limit:number,options:{due
     record.state='recorded';record.recordedAt=iso(recordedAt);record.outcome=unsentOutcome(record.contact,channels)??'Notification recorded';
   }
 }
+/** Several levels that end in one sweep can ask the same person. Only the last of those pages goes to each of their contacts. */
+function onceEach(due:DuePage[],alert:Alert) {
+  const own=due.filter(page=>page.alert===alert), asks=(page:DuePage)=>page.record.member+':'+page.record.contact?.id;
+  for(const [index,page] of own.entries()) {
+    if(!own.slice(index+1).some(later=>later.record.step>page.record.step&&asks(later)===asks(page)))continue;
+    due.splice(due.indexOf(page),1);
+    page.record.state='stopped';page.record.recordedAt=null;page.record.outcome='A later level pages this person now';
+  }
+}
 /** The run of an alert that joined an answered outage. It mails the person at work on it and pages nobody. */
 export const tellingText = 'Told by mail; this outage was already answered';
 export const telling = (run:OnCallRun) => run.outcome===tellingText;
@@ -398,13 +407,17 @@ export function advanceOnCall(state:State,schedules:Schedule[],now:number,channe
       // endsAt is the current level boundary used by the existing due index.
       while(now>=Date.parse(run.endsAt)){
         const next=Date.parse(run.endsAt);
+        // A level that came and went while the minute job stood still is caught up on, as a rota's is.
+        recordDue(alert,run,now,next-1,{due,channels});
         if(run.step===totalSteps(run.policy)){if(goesOn(alert,run))break;end(run,'completed',now,'Direct escalation completed');break;}
         for(const r of run.records)if(r.state==='pending'){r.state='stopped';r.outcome='Level wait ended';}
         run.step++;
         run.endsAt=iso(boundary(run.startedAt,run.policy,run.step));
         enterLevel(state,alert,run,row,next,now,stepRecords);
       }
-      if(run.state==='running'){recordDue(alert,run,now,Date.parse(run.endsAt)-1,{due,channels});endEmptyStep(run,now,channels);}
+      if(run.state==='running')recordDue(alert,run,now,Date.parse(run.endsAt)-1,{due,channels});
+      onceEach(due,alert);
+      if(run.state==='running')endEmptyStep(run,now,channels);
       continue;
     }
     const second = Date.parse(run.secondStepAt), ends = Date.parse(run.endsAt);
