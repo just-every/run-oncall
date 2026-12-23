@@ -20,7 +20,7 @@ async function pageByMember(c: any, input: any) {
   const page = await preparePage(c.env, snapshot, actor, input.incident, Date.now());
   if (page.guard) {
     const guard = sessionGuard(c);
-    await saveWorkspace(c.env.DB, snapshot.workspace, revision, {sql: guard.sql + ' AND ' + page.guard.sql, values: [...guard.values, ...page.guard.values]});
+    await saveWorkspace(c.env.DB, snapshot.workspace, revision, {sql: guard.sql + ' AND ' + page.guard.sql, values: [...guard.values, ...page.guard.values]}, undefined, true);
   }
   return page.result;
 }

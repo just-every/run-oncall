@@ -18,7 +18,7 @@ export function installQuiet(api: ReturnType<typeof createApi>) {
     if (!quiet) return fail('This alert is not quiet', 409);
     endQuiet(state, alert, quiet, {at: new Date(now).toISOString(), by: actor.id, reason: input.reason.trim()});
     const session = sessionGuard(c), paging = await beginOnCall(c.env.DB, state, () => pagingInputs(c.env));
-    await saveWorkspace(c.env.DB, state, revision, {sql: `(${session.sql}) AND ${paging.sql}`, values: [...session.values, ...paging.values]});
+    await saveWorkspace(c.env.DB, state, revision, {sql: `(${session.sql}) AND ${paging.sql}`, values: [...session.values, ...paging.values]}, undefined, true);
     return c.json(alert);
   });
 }

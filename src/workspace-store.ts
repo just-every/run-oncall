@@ -98,7 +98,7 @@ export function workspaceWrite(db:D1Database,state:State,revision:number,authori
   stopRecoveredDeadlines(state,new Date(Date.now()).toISOString())
   refreshBusinessStatus(state)
   state.revision = revision + 1
-  // Full authored history must never keep an alarm out, stop its pages, refuse the person who answers it or refuse to make room.
+  // Full authored history must never keep an alarm out, stop its pages, refuse the person who answers it, or refuse to make room, erase or stop mail.
   if(!alarm)checkWorkspaceSize(state)
   return [db.prepare(`UPDATE workspace_control SET revision=?,write_token=? WHERE id=1 AND revision=? AND ${authority.sql}`).bind(state.revision,token,revision,...authority.values),...workspaceRows(db,state,token)]
 }

@@ -519,6 +519,16 @@ async function exercise(w) {
   await advance(300)
   await check('Full history',[primary,[2,1,'sent']])
   await ack('Full history')
+  // The same from the alert list.
+  await trigger('Full history again')
+  await tick()
+  const listed=(await inspect('Full history again')).incident,choice={action:'acknowledge',items:[{id:listed.id,revision:listed.revision}],reason:'Taking it',evidence:''}
+  for(const action of ['acknowledge','reassign']){
+    const answer=await w.request('/api/triage/bulk',{...choice,action,operationId:randomUUID(),...(action==='reassign'?{member:owner}:{})},w.cookie)
+    if(action==='acknowledge')assert.equal(ok(answer).results[0].ok,true,JSON.stringify(answer.value))
+    else assert.match(answer.value.error,/Workspace storage profile exceeded/)
+  }
+  assert.equal((await inspect('Full history again')).incident.state,'acknowledged')
   await worker.db.prepare("DELETE FROM oc_audit WHERE id LIKE 'old-notice-%'").run()
   console.log('PASS a full history refuses no alarm, no page and no acknowledgement')
   sender = senders.text

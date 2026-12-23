@@ -100,7 +100,7 @@ export function installMailboxChoice(api: ReturnType<typeof createApi>) {
       values:[digest,grant.revision,Number(enabled),now-day],
     },write=>enabled?[db.prepare(`INSERT INTO oc_page_consent(member,rule,digest,scope,revision,requested,accepted)
       SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?)`)
-      .bind(person.id,item.id,digest,grant.scope,updated.revision,grant.requested,now,write)]:[])
+      .bind(person.id,item.id,digest,grant.scope,updated.revision,grant.requested,now,write)]:[],!enabled)
     return c.json({enabled})
   })
 }
