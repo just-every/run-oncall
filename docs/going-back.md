@@ -28,6 +28,12 @@ Put the notice date in a calendar, a month ahead. If one of these is still missi
 
 An update pages nobody by itself, and neither does putting back an earlier version on the same store.
 
+**Back to 0.5.92:** nothing has to be done first, and pages that wait are still sent. Three things change until the next update:
+
+- The [address for a monitor outside Oncall](paging.md#watch-oncall-from-outside) no longer answers with `pages-ok`, so that monitor alarms. Let it ask `GET /health` for the time being. The same address works again after the update.
+- An imported escalation forgets the people whose level passed while the minute job stood still, and a step in which nobody can be told keeps its whole wait.
+- The owner gets one text, not three, while mail is silent.
+
 **Back to 0.5.91:** do step 3 below and leave out the other steps. 0.5.91 gives up a text that waits, and nobody is paged for it. Keys made at `/agents/keys` do not work there and work again after the next update, until their last day. Stop them first if you do not want that. 0.5.91 does not know the switch for records coming in under **Agents**, so look at **Allow Business imports** in the owner’s own settings once you are back.
 
 **Back to 0.5.90 or earlier:** that version does not know some of what this one keeps. Before you install it, an administrator does these four things, in this order:
