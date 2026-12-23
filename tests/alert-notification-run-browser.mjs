@@ -48,7 +48,7 @@ export async function alertNotificationRunBrowser(page,context,{worker,setTime})
  };
  try {
   await send('two-rules');const alert=await find('two-rules'),recorded=structuredClone(alert.onCall);
-  let view=await read(alert);assert.equal(view.assignedTo.id,primary.id);assert.deepEqual(view.records.map(r=>r.rule.id),['first','later']);assert.deepEqual(view.records.map(r=>r.status),['unsent','waiting']);assert.deepEqual(view.records.map(r=>r.waitSeconds),[120,180]);
+  let view=await read(alert);assert.equal(view.assignedTo.id,primary.id);assert.deepEqual(view.records.map(r=>r.rule.id),['first','later']);assert.deepEqual(view.records.map(r=>r.status),['unsent','waiting']);assert.deepEqual(view.records.map(r=>r.waitSeconds),[1,0],'Nobody can be told while no sender is connected, so the backup follows at once');
   const anonymous=await worker.request('/api/on-call/notifications?alert='+alert.id);assert.equal(anonymous.status,401);
   let section=await open(alert),rows=section.getByRole('listitem');
   await expect(section.getByText(primary.name,{exact:true})).toBeVisible();await expect(section.getByText(backup.name,{exact:true})).toBeVisible();
@@ -69,17 +69,17 @@ export async function alertNotificationRunBrowser(page,context,{worker,setTime})
   await expect(page.getByRole('button',{name:'Acknowledge',exact:true})).toHaveCount(0);
   view=await read(alert);assert.equal(view.status,'answered');assert.ok(view.records.every(r=>r.status==='answered'));
   section=await open(alert);await expect(section.getByRole('listitem').nth(1)).toContainText('Answered');await proof('answered');
-  // A fresh run records the actual backup only when the primary wait expires.
+  // No sender is connected, so the primary's wait is not waited out: the next minute records the actual backup.
   await request('/api/members/'+primary.id+'/notification-rules',{revision:2,contacts,rules});
   await send('backup-step');const second=await find('backup-step');
-  await setTime(start+300000);assert.equal((await worker.send('/cdn-cgi/local/scheduled',undefined,{},'GET')).status,200);
+  await setTime(start+60000);assert.equal((await worker.send('/cdn-cgi/local/scheduled',undefined,{},'GET')).status,200);
   view=await read(second);assert.equal(view.step,2);assert.equal(view.records.find(r=>r.step===2).person.id,backup.id);
   section=await open(second);await expect(section.getByRole('listitem').last()).toContainText('synthetic-backup@example.test');await proof('backup-step');
   await send('backup-step','resolve');view=await read(second);assert.equal(view.status,'closed');assert.ok(view.records.every(r=>r.status==='closed'));
   section=await open(second);await expect(section.getByRole('listitem').last()).toContainText('Closed');
   // The backup signs in from the address in their page, arrives at that alert and answers it there.
   await send('backup-answers');const third=await find('backup-answers');
-  await setTime(start+600000);assert.equal((await worker.send('/cdn-cgi/local/scheduled',undefined,{},'GET')).status,200);
+  await setTime(start+120000);assert.equal((await worker.send('/cdn-cgi/local/scheduled',undefined,{},'GET')).status,200);
   const paged=await context.browser().newContext({viewport:{width:390,height:844}});
   try {
    const phone=await paged.newPage(),address='/alerts/'+encodeURIComponent(third.id);
@@ -111,6 +111,6 @@ export async function alertNotificationRunBrowser(page,context,{worker,setTime})
   assert.equal((await request('/api/paging/state')).paging,'OFF');assert.equal((await worker.outboundRequests()).length-outboundBefore,0);
   const receipt={journey:'alertNotificationRunBrowser',assertionWidth:1440,proofWidths:[1440,390],cases:['two-rules-and-backup','ordered-snapshot','settings-change-preserves-run','no-matching-rule','acknowledged','actual-backup-step','source-recovered','backup-signs-in-and-answers','outage-one-answer','no-recorded-run','anonymous-refused'],outboundRequests:0,paging:'OFF',seriousCriticalAccessibilityFindings:0};
   await writeFile(`${directory}/alert-run-receipt.json`,JSON.stringify(receipt,null,2)+'\n');
-  console.log('PASS alertNotificationRunBrowser: recorded assignment and current backup, ordered rules and waits, frozen contacts, no rule, acknowledged/closed run, actual second step, one answer for an outage, no recorded run, protected read; paging OFF and zero outbound; assertions 1440, proof 1440/390');
+  console.log('PASS alertNotificationRunBrowser: recorded assignment and current backup, ordered rules, no wait for a page nobody could get, frozen contacts, no rule, acknowledged/closed run, actual second step, one answer for an outage, no recorded run, protected read; paging OFF and zero outbound; assertions 1440, proof 1440/390');
  } finally {await setTime(null);}
 }
