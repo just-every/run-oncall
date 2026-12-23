@@ -62,7 +62,8 @@ async function emailComposer(db: D1Database, env: Bindings, mail: Mail, state: S
     const signIn = refusal || mail.mode !== 'team' ? null
       : await pageSignInLink(db, env, {delivery: id, member: member!.id, role: member!.role, rule: record.rule!.id, address: address!, open: opens.path}, at);
     const outage = outageOf(together, alert), down = outage ? stillDown(outage, alert, at) : [];
-    const compose = (update: boolean) => pageMessage(env, id, address!, events.get(alert.events[0])!.title, services.get(run.policy.service) ?? run.policy.service, run.urgency, opens, signIn,
+    const compose = (update: boolean) => pageMessage(env, id, address!, events.get(alert.events[0])!.title, services.get(run.policy.service) ?? run.policy.service, run.urgency,
+      run.startedAt.slice(0, 16).replace('T', ' ') + ' UTC', opens, signIn,
       heldByWindow(openingEvent(state, alert)) ? 'It began during maintenance, which is over now. No all-clear has arrived since.' : null,
       alert.events.map(event => events.get(event)?.evidence).find(Boolean), down, at, update ? telling(run) ? 'answered' : 'paged' : null);
     return {id, refusal, message: refusal ? null : compose(false), update: refusal || !outage || outage.length < 2 ? null : compose(true)};
@@ -135,17 +136,17 @@ function outageLines(down: Outage, now: number, update: 'paged' | 'answered' | n
   };
 }
 
-function pageMessage(env: Bindings, id: string, to: string, title: string, service: string, urgency: string, opens: ReturnType<typeof pageLink>, signIn: string | null, since: string | null, evidence: string | undefined, down: Outage, now: number, update: 'paged' | 'answered' | null): MailMessage {
+function pageMessage(env: Bindings, id: string, to: string, title: string, service: string, urgency: string, began: string, opens: ReturnType<typeof pageLink>, signIn: string | null, since: string | null, evidence: string | undefined, down: Outage, now: number, update: 'paged' | 'answered' | null): MailMessage {
   const link = new URL(opens.path, env.AUTH_ORIGIN).href;
   const enter = 'Sign in and open', note = 'This private link signs you in once within 12 hours. Do not forward it.', answer = update === 'answered' ? '' : 'Open it and press Acknowledge to stop further pages.';
   const heading = oneLine(title), more = down.length - 1, outage = outageLines(down, now, update);
   const lines = outage && [outage.lead, ...(outage.names.length ? [`Down together (${down.length}):`, ...outage.names.map(name => '- ' + name)] : []), outage.close].filter(Boolean);
-  const text = `${heading}\nService: ${service}\nUrgency: ${urgency}\n${since ? since + '\n' : ''}\n${lines ? lines.join('\n') + '\n\n' : ''}${signIn ? `${enter}: ${signIn}\n${note}\n\n` : ''}${answer && answer + '\n'}${opens.label}: ${link}${evidence ? `\nEvidence: ${evidence}` : ''}`;
+  const text = `${heading}\nService: ${service}\nUrgency: ${urgency}\nPaging began: ${began}\n${since ? since + '\n' : ''}\n${lines ? lines.join('\n') + '\n\n' : ''}${signIn ? `${enter}: ${signIn}\n${note}\n\n` : ''}${answer && answer + '\n'}${opens.label}: ${link}${evidence ? `\nEvidence: ${evidence}` : ''}`;
   const block = outage ? `${outage.lead && `<p>${outage.lead}</p>`}${outage.names.length ? `<p>Down together (${down.length}):</p><ul>${outage.names.map(name => `<li>${escapeHtml(name)}</li>`).join('')}</ul>` : ''}${outage.close && `<p>${outage.close}</p>`}` : '';
   return {
     deliveryId: id, from: env.MAIL_FROM!, to: [to],
     subject: (update ? 'Oncall update: ' : 'Oncall page: ') + heading.slice(0, more > 0 ? 160 : 180) + (more > 0 ? ` and ${more} more` : ''), text,
-    html: `<p>${escapeHtml(heading)}</p><p>Service: ${escapeHtml(service)}<br>Urgency: ${escapeHtml(urgency)}</p>${since ? `<p>${since}</p>` : ''}${block}${signIn ? `<p><a href="${escapeHtml(signIn)}">${enter}</a></p><p>${note}</p>` : ''}${answer && `<p>${answer}</p>`}<p><a href="${escapeHtml(link)}">${opens.label}</a></p>${evidence ? `<p>Evidence: <a href="${escapeHtml(evidence)}">${escapeHtml(evidence)}</a></p>` : ''}`,
+    html: `<p>${escapeHtml(heading)}</p><p>Service: ${escapeHtml(service)}<br>Urgency: ${escapeHtml(urgency)}<br>Paging began: ${began}</p>${since ? `<p>${since}</p>` : ''}${block}${signIn ? `<p><a href="${escapeHtml(signIn)}">${enter}</a></p><p>${note}</p>` : ''}${answer && `<p>${answer}</p>`}<p><a href="${escapeHtml(link)}">${opens.label}</a></p>${evidence ? `<p>Evidence: <a href="${escapeHtml(evidence)}">${escapeHtml(evidence)}</a></p>` : ''}`,
     headers: {},
   };
 }
