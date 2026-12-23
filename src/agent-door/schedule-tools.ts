@@ -25,8 +25,9 @@ const override = object({ id, role: { enum: ['primary', 'backup'] }, start: inst
 const layer = object({
   id, name: { type: 'string', minLength: 1, maxLength: 200 }, role: { enum: ['primary', 'backup'] }, timezone: id,
   kind: { enum: ['daily', 'weekly', 'custom', 'business'] }, rotation, start: instant, end: nullableInstant,
-  weekdays: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, maxItems: 7, uniqueItems: true },
-  startHour: { type: 'integer', minimum: 0, maximum: 23 }, endHour: { type: 'integer', minimum: 1, maximum: 24 },
+  weekdays: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, maxItems: 7, uniqueItems: true, description: 'Limits the layer only when kind is business. 0 is Sunday.' },
+  startHour: { type: 'integer', minimum: 0, maximum: 23, description: 'Local hour. Limits the layer only when kind is business. Every other kind covers all hours.' },
+  endHour: { type: 'integer', minimum: 1, maximum: 24, description: 'Local hour, later than startHour. Limits the layer only when kind is business. A night needs two layers, before and after midnight.' },
   holidayCalendars: { type: 'array', items: { enum: ['us-federal', 'company'] }, maxItems: 2, uniqueItems: true },
   holidayAction: { enum: ['gap', 'next'] }, ptoAction: { enum: ['gap', 'next'] },
 })
