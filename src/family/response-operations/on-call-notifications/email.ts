@@ -14,12 +14,12 @@ import {memberNotificationRules, notificationRulesRecord} from './rules';
 import {heldByWindow, openingEvent} from '../imported-window';
 import {handoff} from './handoff';
 import {pageSignInLink} from './page-sign-in';
-import {eligibility} from './eligibility';
-import {liveQuiet} from '../../../quiet/model';
+import {budgetRefusal} from './budget';
+import {eligible, type Claim} from './eligibility';
 
-type Mail = NonNullable<ReturnType<typeof pagingMail>>;
+export type Mail = NonNullable<ReturnType<typeof pagingMail>>;
 /** `update` replaces the page when this person already has one for the same outage. */
-type Attempt = {attempt: 1; held?: boolean; id: string; statement: D1PreparedStatement; message: MailMessage | null; update: MailMessage | null; page: DuePage};
+export type Attempt = Claim & {statement: D1PreparedStatement; message: MailMessage | null; update: MailMessage | null};
 
 // Owner-only non-relay providers require local proof.
 export async function verifiedOwner(db: D1Database, env: Bindings) {
@@ -38,13 +38,14 @@ export async function verifiedOwner(db: D1Database, env: Bindings) {
 }
 
 // One page's mail from the saved rule and address, or the reason there is none.
-async function emailComposer(db: D1Database, env: Bindings, mail: Mail, state: State, at: number) {
+export async function emailComposer(db: D1Database, env: Bindings, mail: Mail, state: State, at: number) {
   const owner = mail.mode === 'owner' ? await verifiedOwner(db, env) : null;
   const members = new Map(state.members.map(member => [member.id, member]));
   const services = new Map(state.services.map(service => [service.id, service.name]));
   const events = new Map(state.events.map(event => [event.id, event]));
   const together = outages(state);
-  return async (page: DuePage) => {
+  // A page that may have left already keeps the evidence it had when it was `made`, so a provider can tell a true double.
+  return async (page: DuePage, made = at) => {
     const {alert, run, record} = page;
     const id = 'email:' + record.id;
     const member = members.get(record.member!);
@@ -66,10 +67,10 @@ async function emailComposer(db: D1Database, env: Bindings, mail: Mail, state: S
       const compose = (update: boolean) => pageMessage(env, id, address!, events.get(alert.events[0])!.title, services.get(run.policy.service) ?? run.policy.service, run.urgency,
         run.startedAt.slice(0, 16).replace('T', ' ') + ' UTC', opens, signIn,
         heldByWindow(openingEvent(state, alert)) ? 'It began during maintenance, which is over now. No all-clear has arrived since.' : null,
-        alert.events.map(event => events.get(event)?.evidence).find(Boolean), down, at, update ? telling(run) ? 'answered' : 'paged' : null);
+        alert.events.map(event => events.get(event)).find(event => event?.evidence && Date.parse(event.acceptedAt) <= made)?.evidence, down, at, update ? telling(run) ? 'answered' : 'paged' : null);
       return {message: compose(false), update: !outage || outage.length < 2 ? null : compose(true)};
     };
-    return {id, address, refusal, messages};
+    return {id, refusal, messages};
   };
 }
 
@@ -155,99 +156,75 @@ function pageMessage(env: Bindings, id: string, to: string, title: string, servi
   };
 }
 
-/** `sent` was accepted; `held` got no answer from the mail service about the address, so nothing was handed over. */
-export type Outcome = 'sent' | 'held' | 'ended';
-const refusedByRelay = 'Business email permission unavailable';
+/** What came of one try. `silent`: the page may not have left and waits until the time given. `refused`: the mail service
+ * answered, and will not take it. `stopped`: it ended here first. `busy`: another sweep has it. */
+export type Outcome = {came: 'sent' | 'refused' | 'stopped' | 'busy'} | {came: 'silent'; until: number};
+const unanswered = 'The mail service did not answer. Asked again each minute while this alert waits for someone';
+export const unknown = 'Mail provider outcome unknown';
+export const refused = 'Refused by the mail service';
+export const notAllowed = 'Business email permission unavailable';
 
 export async function sendClaimedEmailPage(db: D1Database, env: Bindings, mail: Mail, attempt: Attempt, tell: boolean): Promise<Outcome> {
   const {id} = attempt, message = tell ? attempt.update : attempt.message;
-  if (!message) return 'ended';
+  if (!message) return {came: 'stopped'};
   // The relay check is read-only. Handoff rechecks local authority after
   // the network wait and fences concurrent writes right up to invocation.
   const answer = mail.mode !== 'team' || await relayAnswer(env, message.to[0]);
-  if (answer) return deliver(db, env, mail, attempt, message, tell);
-  if (answer === null) {
-    await holdEmailPages(env, [id]);
-    return 'held';
+  if (answer === null) return notHanded(env, attempt, unanswered);
+  if (!answer) {
+    await pageStarts(env.DB).settlement().prepare("UPDATE oc_page_deliveries SET status='skipped',attempts=attempts-1,detail=?,updated_at=? WHERE id=? AND status='sending' AND attempts=?")
+      .bind(notAllowed, Date.now(), id, attempt.attempt).run();
+    return {came: 'refused'};
   }
-  await pageStarts(env.DB).settlement().prepare("UPDATE oc_page_deliveries SET status='skipped',attempts=0,detail=?,updated_at=? WHERE id=? AND status='sending'")
-    .bind(refusedByRelay, Date.now(), id).run();
-  return 'ended';
-}
-
-/** Nothing was handed over, so asking again cannot send these pages twice.
- * An acknowledgment meanwhile has marked a row revoked: it is not owed. */
-export async function holdEmailPages(env: Bindings, ids: string[]) {
-  const now = Date.now();
-  await pageStarts(env.DB).settlement().prepare(`UPDATE oc_page_deliveries SET status=CASE WHEN revoked=1 THEN 'skipped' ELSE 'retry' END,
-    attempts=0,detail=?,next_attempt=?,updated_at=? WHERE status='sending' AND id IN (SELECT value FROM json_each(?))`)
-    .bind(unanswered, now + 30_000, now, JSON.stringify(ids)).run();
-}
-
-async function deliver(db: D1Database, env: Bindings, mail: Mail, attempt: Attempt, message: MailMessage, tell: boolean): Promise<Outcome> {
-  const {id} = attempt;
+  // Which HTTP answer came back tells a service in trouble from one that may have taken the mail.
+  let asked = false, http = 0;
   const outcome = await handoff(db, env, 'email', attempt, () => stillEligible(db, env, mail, attempt),
-    transport => pagingMail(env, transport)!.sender.send(message));
+    transport => pagingMail(env, async (input: RequestInfo | URL, init?: RequestInit) => {
+      asked = true;
+      const response = await transport(input, init);
+      http = response.status;
+      return response;
+    })!.sender.send(message));
+  // The time of the sweep stays in next_attempt: it says when this page told somebody.
+  const settle = (status: string, detail: string | null, ref: string | null = null) => pageStarts(env.DB).settlement()
+    .prepare("UPDATE oc_page_deliveries SET status=?,provider_ref=?,detail=?,updated_at=? WHERE id=? AND status='sending' AND attempts=?")
+    .bind(status, ref, detail, Date.now(), id, attempt.attempt).run();
+  if ('detail' in outcome && outcome.detail !== unknown) {
+    // Not handed over. A page that only ran out of local time, or of the share of
+    // the hour that waiting pages may use, is still owed. Any other stop is final.
+    const spent = outcome.detail === budgetRefusal('email');
+    if (asked && (spent ? attempt.waiting : await eligible(db, env, 'email', {...attempt, waiting: true}) && await stillEligible(db, env, mail, attempt)))
+      return notHanded(env, attempt, spent ? outcome.detail : 'Oncall could not start this mail in time. Tried again while this alert waits for someone');
+    await settle(outcome.status, outcome.detail);
+    return {came: 'stopped'};
+  }
   const result = 'result' in outcome ? outcome.result : null;
-  const accepted = result?.status === 'accepted' && (mail.mode !== 'team' || !!result.providerMessageId);
   // A Business 202 without the required receipt cannot establish either acceptance or refusal.
-  const detail = 'detail' in outcome ? outcome.detail : result?.status === 'uncertain' || (result?.status === 'accepted' && !accepted)
-    ? 'Mail provider outcome unknown' : 'Mail provider could not accept this page';
-  await pageStarts(env.DB).settlement().prepare("UPDATE oc_page_deliveries SET status=?,provider_ref=?,detail=?,updated_at=? WHERE id=? AND status='sending' AND attempts=1")
-    .bind('status' in outcome ? outcome.status : accepted ? 'sent' : 'failed', accepted ? result.providerMessageId : null,
-      !accepted ? detail : tell ? toldDetail : null, Date.now(), id).run();
-  return accepted ? 'sent' : 'ended';
+  if (result?.status === 'accepted' && (mail.mode !== 'team' || result.providerMessageId)) {
+    await settle('sent', tell ? toldDetail : null, result.providerMessageId);
+    return {came: 'sent'};
+  }
+  if (result?.status === 'rejected') {
+    await settle('failed', result.code === 'idempotency_conflict' ? unknown + ': the mail service already holds an earlier copy of this page'
+      : `${refused} (HTTP ${http}): the address, the sender or the mail key was not accepted`);
+    return {came: 'refused'};
+  }
+  // An error answer is asked again the next minute. Without one the mail may have left, so the waits grow
+  // to five minutes: a second copy is a smaller harm than nobody hearing, but not one every minute.
+  const error = http >= 400, wait = error ? 20_000 : [20_000, 80_000][attempt.attempt - 1] ?? 260_000, now = Date.now();
+  await pageStarts(env.DB).settlement().prepare(`UPDATE oc_page_deliveries SET status=CASE WHEN revoked=1 THEN 'failed' ELSE 'retry' END,
+    detail=?,next_attempt=?,updated_at=? WHERE id=? AND status='sending' AND attempts=?`)
+    .bind(result?.status === 'rate_limited' ? 'The mail service takes no more mail for now (HTTP 429)' : error ? `${unknown} (HTTP ${http})` : unknown,
+      now + wait, now, id, attempt.attempt).run();
+  return {came: 'silent', until: now + wait};
 }
 
-const unanswered = 'The mail service did not answer. Asked again each minute while this alert waits for someone';
-
-/** Every page held because the mail service gave no answer about the address. They are read together, so that
- * what waited for one person goes out as one page. */
-export async function heldEmailPages(db: D1Database) {
-  return (await db.prepare(`SELECT id,alert FROM oc_page_deliveries WHERE id GLOB 'email:*' AND status='retry'
-    AND attempts=0 ORDER BY created_at,id`).all<{id: string; alert: string}>()).results;
-}
-const noLonger = 'Stopped before sending: alert, escalation, recipient or rule no longer eligible';
-/** Ends pages that waited, or were claimed in this sweep, without sending them. */
-export async function skipPages(db: D1Database, ids: string[], detail: string, at: number) {
-  if (ids.length) await db.prepare(`UPDATE oc_page_deliveries SET status='skipped',attempts=0,detail=?,updated_at=?
-    WHERE (status='sending' OR status='retry' AND attempts=0) AND id IN (SELECT value FROM json_each(?))`).bind(detail, at, JSON.stringify(ids)).run();
-}
-
-/** Held pages as attempts of this sweep. While the mail service stays silent nothing about them is written. */
-export async function resumeEmailPages(db: D1Database, env: Bindings, mail: Mail, state: State, held: Awaited<ReturnType<typeof heldEmailPages>>, at: number) {
-  if (!held.length) return [];
-  const compose = await emailComposer(db, env, mail, state, at), alerts = new Map(state.alerts.map(alert => [alert.id, alert]));
-  const owed = held.flatMap(({id, alert: alertId}) => {
-    const alert = alerts.get(alertId), run = alert?.onCall, record = run?.records.find(record => 'email:' + record.id === id);
-    return alert && run && record ? [{id, page: {alert, run, record}}] : [];
-  });
-  await skipPages(db, held.filter(row => !owed.some(({id}) => id === row.id)).map(row => row.id), noLonger, at);
-  return owed.map(({id, page}) => ({id, page, held: true as const, send: async (tell: boolean): Promise<Outcome> => {
-    // A hold ends the wait: its own end pages again when nobody has answered by then.
-    const quiet = liveQuiet(state, page.alert, at), composed = await compose(page), {address, messages} = composed;
-    const refusal = quiet?.mode === 'hold' ? `Stopped before sending: pages held until ${quiet.until}` : composed.refusal;
-    const answer = refusal ? false : mail.mode !== 'team' || await relayAnswer(env, address!);
-    if (answer === null) return 'held';
-    if (answer) {
-      const {message, update} = await messages(), chosen = tell ? update : message;
-      const claim = {attempt: 1 as const, id, page, held: true}, guard = eligibility(env, 'email', claim);
-      const statement = db.prepare(`UPDATE oc_page_deliveries AS d SET status='sending',attempts=1,detail=NULL,next_attempt=?,updated_at=?
-        WHERE id=? AND status='retry' AND attempts=0 AND EXISTS (${guard.sql})`).bind(at, Date.now(), id, ...guard.values);
-      if (chosen && (await statement.run()).meta.changes === 1) return deliver(db, env, mail, {...claim, statement, message, update}, chosen, tell);
-    }
-    await skipPages(db, [id], refusal ?? (answer ? noLonger : refusedByRelay), Date.now());
-    return 'ended';
-  }}));
-}
-
-export async function closeInterruptedEmailPages(db: D1Database, at: number) {
-  // Avoid writing an audit transaction when no interrupted attempt exists.
-  if (!await db.prepare("SELECT 1 FROM oc_page_deliveries WHERE status='sending' AND id LIKE 'email:%' AND updated_at<? LIMIT 1").bind(at - 300_000).first()) return;
-  // A page takes its place in the hourly budget just before it is handed over. Without one it was never sent, so it is still owed.
-  await db.prepare(`UPDATE oc_page_deliveries SET status=CASE WHEN reserved_hour IS NULL AND revoked=0 THEN 'retry' ELSE 'failed' END,
-    attempts=CASE WHEN reserved_hour IS NULL AND revoked=0 THEN 0 ELSE attempts END,
-    detail=CASE WHEN reserved_hour IS NULL AND revoked=0 THEN 'Interrupted before it was sent' ELSE 'Mail provider outcome unknown' END,updated_at=?
-    WHERE status='sending' AND id LIKE 'email:%' AND updated_at<?`)
-    .bind(at, at - 300_000).run();
+// Nothing was handed over, so asking again cannot send this page twice, and the try does not count.
+// An acknowledgment meanwhile has marked the row revoked: it is not owed.
+async function notHanded(env: Bindings, {id, attempt}: Attempt, detail: string): Promise<Outcome> {
+  const now = Date.now(), until = now + 20_000;
+  await pageStarts(env.DB).settlement().prepare(`UPDATE oc_page_deliveries SET status=CASE WHEN revoked=0 THEN 'retry' WHEN attempts=1 THEN 'skipped' ELSE 'failed' END,
+    attempts=attempts-1,detail=CASE WHEN attempts=1 THEN ? ELSE detail END,next_attempt=?,updated_at=? WHERE id=? AND status='sending' AND attempts=?`)
+    .bind(detail, until, now, id, attempt).run();
+  return {came: 'silent', until};
 }

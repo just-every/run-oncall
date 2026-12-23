@@ -32,9 +32,9 @@ export function choose(outage: Outage, {alert, run, record}: DuePage, sent: Sent
   return named ? {send: 'nothing', with: named.alert} : {send: 'tell', with: page?.alert ?? null};
 }
 
-/** One person on one channel: what one message can spare another. */
-export const recipient = ({record}: DuePage) => JSON.stringify([record.member, pageChannel(record.contact)]);
 export const waitedDetail = 'Waited for the mail service; sent as one page with others for the same person';
+/** What a page that was not sent says when another message told the same person. */
+export const told: readonly (string | null)[] = [togetherDetail, toldDetail, waitedDetail];
 
 /** The due pages in the order they are sent: one queue for each outage, its worst alert first. */
 export function queues<T extends {page: DuePage}>(state: State, attempts: T[], now: number): {outage: Outage | null; attempts: T[]}[] {

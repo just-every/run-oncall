@@ -3,7 +3,9 @@ import {pagingMail} from '../../../mail.server.mjs';
 import {textRelay} from '../../../paging/text-relay';
 import {pagingSnapshot} from '../../../paging-store';
 import {workspaceWrite} from '../../../workspace-store';
-import {claimEmailPages, closeInterruptedEmailPages, heldEmailPages, holdEmailPages, resumeEmailPages, sendClaimedEmailPage, skipPages, type Outcome} from './email';
+import {claimEmailPages, sendClaimedEmailPage, type Outcome} from './email';
+import {closeInterruptedEmailPages, resumeEmailPages, waitingEmailPages} from './waiting';
+import {dispatchPages, type Attempt, type Isolated} from './dispatch';
 import {claimTextPages, closeInterruptedTextPages, dueTextRetries, retryTextPages, sendClaimedTextPage} from './text';
 import {tellOwnerMailIsSilent} from './mail-silent';
 import {advanceOnCall, startOnCall, type DuePage} from './model';
@@ -12,40 +14,6 @@ import {lapseQuiets} from '../../../quiet/model';
 import {holdDue} from '../../../hold-due';
 import {lapseWindows} from '../window-end';
 import {expirePageBudgets} from './budget';
-import {choose, queues, recipient, sentFor, togetherDetail, waitedDetail} from './together';
-
-const patience = 60_000;
-type Isolated = (work: () => Promise<void>) => Promise<void>;
-type Attempt = {id: string; page: DuePage; held?: boolean; send: (tell: boolean) => Promise<Outcome>};
-
-/** Each message waits for the result of the one before it, so a page that failed never spares the next one.
- * A slow provider must not hold the others back: after a minute each person's pages go out by themselves. */
-async function dispatch(db: D1Database, env: Bindings, {outage, attempts}: ReturnType<typeof queues<Attempt>>[number], at: number, isolated: Isolated) {
-  const waited = new Set(attempts.filter(attempt => attempt.held).map(({page}) => recipient(page)));
-  const paged = new Set<string>(), silent = new Set<string>(), known: string[] = [], together: string[] = [], hold: string[] = [];
-  const send = async (list: Attempt[], until: number) => {
-    let sent = outage ? await sentFor(db, outage) : [];
-    while (list.length && Date.now() < until) {
-      const attempt = list.shift()!, who = recipient(attempt.page);
-      // Asked once in each sweep. The rest for this person wait as well, so an answer in between cannot send them side by side.
-      if (silent.has(who)) {if (!attempt.held) hold.push(attempt.id); continue;}
-      if (waited.has(who) && paged.has(who)) {together.push(attempt.id); continue;}
-      const choice = outage ? choose(outage, attempt.page, sent, at) : {send: 'page'};
-      if (choice.send === 'nothing') {known.push(attempt.id); continue;}
-      await isolated(async () => {
-        const outcome = await attempt.send(choice.send === 'tell');
-        if (outcome === 'held') silent.add(who);
-        if (outcome === 'sent' && choice.send === 'page') paged.add(who);
-      });
-      if (outage) sent = await sentFor(db, outage);
-    }
-  };
-  await send(attempts, at + patience);
-  await Promise.all([...new Set(attempts.map(({page}) => recipient(page)))].map(who => send(attempts.filter(({page}) => recipient(page) === who), Infinity)));
-  await skipPages(db, known, togetherDetail, at);
-  await skipPages(db, together, waitedDetail, at);
-  if (hold.length) await holdEmailPages(env, hold);
-}
 
 /** When to look at these alerts again: at the next step of a running escalation, when something that holds an alert ends,
  * or when the rota changes hands. An alert with nothing ahead leaves the index. A row that another write moved stays. */
@@ -64,17 +32,17 @@ async function wakeAgain(db: D1Database, due: string[], ahead: {alert: string; a
   ]);
 }
 
-/** The minute Cron advances saved rules and dispatches pages in due order for each alert, or each outage. */
+/** The minute Cron advances saved rules and dispatches pages in due order for each person and alert, or outage. */
 export async function sweepOnCall(db: D1Database, env: Bindings) {
   const at = Date.now(), mail = pagingMail(env), relay = textRelay(env);
   if (mail) await closeInterruptedEmailPages(db, at);
   if (relay) await closeInterruptedTextPages(db, at);
-  const [due, retries, held] = await Promise.all([
+  const [due, retries, waiting] = await Promise.all([
     db.prepare('SELECT alert FROM oc_on_call_due WHERE due_at<=julianday(?)').bind(new Date(at).toISOString()).all<{alert: string}>().then(read => read.results.map(row => row.alert)),
     dueTextRetries(db, at),
-    mail ? heldEmailPages(db) : [],
+    mail ? waitingEmailPages(db) : [],
   ]);
-  if (!due.length && !retries.length && !held.length) return;
+  if (!due.length && !retries.length && !waiting.some(row => row.next <= at)) return;
   await expirePageBudgets(db, at);
 
   const snapshot = await pagingSnapshot(db), state = snapshot.workspace;
@@ -108,15 +76,15 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
       ]);
       const claims: (Attempt & {statement: D1PreparedStatement})[] = [
         ...emails.map(claim => ({id: claim.id, page: claim.page, statement: claim.statement, send: (tell: boolean) => sendClaimedEmailPage(db, env, mail!, claim, tell)})),
-        ...texts.map(claim => ({id: claim.id, page: claim.page, statement: claim.statement, send: async (): Promise<Outcome> => {await sendClaimedTextPage(db, env, relay!, claim); return 'ended';}})),
+        ...texts.map(claim => ({id: claim.id, page: claim.page, statement: claim.statement, send: async (): Promise<Outcome> => {await sendClaimedTextPage(db, env, relay!, claim); return {came: 'stopped'};}})),
       ];
       const results = await db.batch([...writes, ...claims.map(claim => claim.statement)]);
       saved = results[0].meta.changes === 1;
       if (saved) attempts.push(...claims.filter((_, index) => results[writes.length + index].meta.changes === 1));
     }
   }
-  if (mail && saved) attempts.push(...await resumeEmailPages(db, env, mail, state, held, at));
-  await Promise.all(queues(state, attempts, at).map(queue => dispatch(db, env, queue, at, isolated)));
+  if (mail && saved) attempts.push(...await resumeEmailPages(db, env, mail, state, waiting, at));
+  await dispatchPages(db, env, state, attempts, at, isolated);
   if (due.length && saved) await wakeAgain(db, due, [...holdDue(state, at).filter(hold => due.includes(hold.alert)), ...wakes], at);
   await retryTextPages(db, env, relay, state, retries, at, isolated);
   if (mail && relay) await isolated(() => tellOwnerMailIsSilent(db, env, relay, state, at));

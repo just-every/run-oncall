@@ -5,13 +5,13 @@ import {relayText, relayWindow, type TextRelay} from '../../../paging/text-relay
 import type {State} from '../domain';
 import {hour, pageBudgets} from './budget';
 import {activeOwner} from './eligibility';
-import {pageLink} from './email';
+import {pageLink, refused} from './email';
 
 const minute = 60_000;
-// Pages that mail has not taken: held for more than one sweep, or refused just now while nobody has answered.
+// Pages that mail has not taken: waiting for more than one sweep, or refused just now while nobody has answered.
 const unsent = `SELECT d.alert,d.created_at AS at FROM oc_page_deliveries d WHERE d.id GLOB 'email:*' AND d.revoked=0 AND (
-    d.status='retry' AND d.attempts=0 AND d.created_at<=?
-    OR d.status='failed' AND d.detail IN ('Mail provider could not accept this page','Mail provider outcome unknown') AND d.updated_at>=?
+    d.status='retry' AND d.created_at<=?
+    OR d.status='failed' AND d.detail GLOB '${refused}*' AND d.updated_at>=?
       AND EXISTS(SELECT 1 FROM oc_alerts a WHERE a.id=d.alert AND json_extract(a.data,'$.onCall.state')='running'))
   ORDER BY d.created_at,d.rowid`;
 const allowed = `EXISTS(${activeOwner}) AND NOT EXISTS(SELECT 1 FROM bs_settings WHERE singleton=1 AND stopped=1)`;

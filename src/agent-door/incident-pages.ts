@@ -1,6 +1,6 @@
 import type { Bindings } from '../auth.server'
 import type { Alert } from '../family/response-operations/domain'
-import { handoffOf, type Delivery } from '../paging/deliveries'
+import { handoffOf, unknownOutcome, type Delivery } from '../paging/deliveries'
 import { toldDetail } from '../family/response-operations/on-call-notifications/together'
 import { missingOwnerPhone } from '../paging/text-relay'
 import { ToolRefusal, type ToolContext } from '../modules/agent-door/index'
@@ -12,7 +12,7 @@ export type Page = Pick<Delivery, 'alert' | 'member' | 'step' | 'status' | 'atte
 
 export const pageColumns = `alert, member, step, status, attempts, next_attempt AS nextAttempt, updated_at AS updatedAt, detail,
         CASE WHEN id GLOB 'email:*' THEN 'email' ELSE 'sms' END AS channel,
-        detail IN ('Mail provider outcome unknown', 'Text relay outcome unknown') AS uncertain`
+        ${unknownOutcome} AS uncertain`
 
 /** A mail that only says an outage grew paged nobody. */
 export const isPage = `(id GLOB 'email:*' OR id GLOB 'sms:*') AND detail IS NOT '${toldDetail}'`

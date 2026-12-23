@@ -6,23 +6,25 @@ import {telling, type DuePage} from './model';
 import {currentRecord, handedOver} from './epoch';
 import {pageAuthority} from '../../../manual-pages/page-authority';
 
-/** `held`: a first attempt that waited for the mail service. It is still owed after its step's wait has ended. */
-export type Claim = {id: string; page: DuePage; attempt: 1 | 2; held?: boolean};
+/** `waiting` marks an email page that did not go out at its time. It stays owed after its step, until somebody answers. */
+export type Claim = {id: string; page: DuePage; attempt: number; waiting?: boolean};
 
 export function stepEnd({run, record}: DuePage) {
   return Date.parse(record.step === 1 && run.policy.secondStep !== 'direct' ? run.secondStepAt : run.endsAt);
 }
 
-export function inWindow({page, attempt, held}: Claim, now: number) {
+export function inWindow({page, attempt, waiting}: Claim, now: number) {
   const {run, record} = page, policy = run.policy, direct = policy.secondStep === 'direct';
   const from = direct ? boundary(run.startedAt, policy, record.step - 1)
     : Date.parse(record.step === 1 ? run.startedAt : run.secondStepAt);
-  const due = Date.parse(record.dueAt), recorded = Date.parse(record.recordedAt ?? ''), end = direct && held ? boundary(run.startedAt, policy, record.step) : stepEnd(page);
+  const due = Date.parse(record.dueAt), recorded = Date.parse(record.recordedAt ?? ''), end = stepEnd(page);
   // A record from before an urgency raise belongs to a closed epoch and is never claimed again.
   // Somebody who became first on call later is paged then, also after the step has ended.
-  if (!currentRecord(run, record) || !(from <= due && due <= recorded && (recorded < end || handedOver(run, record)) && recorded <= now)) return false;
+  if (!currentRecord(run, record)) return false;
+  if (waiting) return due <= recorded && recorded <= now;
+  if (!(from <= due && due <= recorded && (recorded < end || handedOver(run, record)) && recorded <= now)) return false;
   // A late rota sweep collects previously due *first* pages before it advances.
-  if (attempt === 1 && (!direct || held)) return true;
+  if (!direct && attempt === 1) return true;
   return run.state === 'running' && run.step === record.step && now < end
     && (!direct || end === boundary(run.startedAt, policy, record.step));
 }
@@ -34,9 +36,9 @@ export const activeOwner = `SELECT m.member_id FROM oa_operators o JOIN operator
 // Also used inside both retry transitions. Never infer permission from the
 // snapshot that produced the claim, a due index entry, or a numeric step alone.
 export function eligibility(env: Bindings, channel: PageChannel, claim: Claim) {
-  const {page: {alert, run, record}, attempt} = claim;
+  const {page: {alert, run, record}, attempt, waiting} = claim;
   const direct = run.policy.secondStep === 'direct' ? run.policy : null;
-  const current = direct && !claim.held || attempt === 2, authority = pageAuthority(alert);
+  const current = !waiting && (direct || attempt === 2), authority = pageAuthority(alert);
   const sql = `SELECT 1 FROM oc_alerts a JOIN oc_members m ON m.id=d.member, json_each(a.data,'$.onCall.records') r
     WHERE a.id=d.alert AND d.alert=? AND d.member=? AND d.step=? AND d.revoked=0
       AND json_extract(a.data,'$.generation') IS ? AND json_extract(a.data,'$.service')=?

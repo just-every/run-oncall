@@ -36,7 +36,7 @@ With `MAIL_PROVIDER=rer`, leave the stock `MAIL_RECIPIENTS=owner` setting in pla
 5. When a page arrives, a Responder with no password and no company sign-in follows **Sign in and open** in the mail and presses **Sign in and open the alert**. That signs them in on that device for 12 hours with a Responder's rights. Each link works once, within 12 hours, and only while that address is still opted in. The next page brings a new link. **Open alert** below it is the ordinary link, for a device that is already signed in. Everyone else gets only that link and signs in as before.
 6. Check `oncall.policies.read_rota`. Its `now` says who a new alert of each severity would page, how and when, also for a rota with no saved escalation. `save_rota` checks both levels and refuses unreachable people unless you explicitly name them in `acceptUnreachable`. That exception saves coverage only. A direct group uses its own levels as described below.
 
-Oncall checks the exact address with the Business relay when requesting consent, activating, checking rota reach and before each page. A missing or uncertain answer, Stop, revocation or a changed destination prevents handoff. When the relay gives no answer before a page (no connection, a reply that breaks off, HTTP 429 or a 5xx status), that page is held with `attempts: 0` and status `retry`. Oncall asks again each minute and sends the page once the relay allows it. Pages that waited for one person about one alert, or one outage, go out as one page. The escalation goes on meanwhile, and nobody it passed is left out: each person whose page waited still gets it. The wait ends when the alert is acknowledged, closed or recovered, or when its pages are put on hold (the end of the hold pages again). The alert page names each person who is not paged yet, or not paged at all, and the page log says why. Every page email says when paging began. If the text relay is connected, the installation owner gets one text when a page has waited for more than a minute or the mail service refused it, at most once an hour. Without the text relay nobody can be told, and **Settings → Readiness** says so beforehand. The relay makes the final decision. Editing the member or their notification set retires mailbox choices for that person. Changing the installation, owner address or sender credential requires fresh choices too. A restored archive cannot grant consent. A page already handed to the relay cannot be recalled.
+Oncall checks the exact address with the Business relay when requesting consent, activating, checking rota reach and before each page. A missing or uncertain answer, Stop, revocation or a changed destination prevents handoff. When the relay gives no answer before a page (no connection, a reply that breaks off, HTTP 429 or a 5xx status), that page is held with `attempts: 0` and status `retry`, and Oncall [tries again](#when-a-page-does-not-go-out). The relay makes the final decision. Editing the member or their notification set retires mailbox choices for that person. Changing the installation, owner address or sender credential requires fresh choices too. A restored archive cannot grant consent. A page already handed to the relay cannot be recalled.
 
 `GET /health` and `GET /api/paging/channels` report `email: "team"` for the configured Business sender. This describes capability only. Keep your existing pager primary.
 
@@ -54,6 +54,36 @@ When a site goes down, several checks of one service often fail together. With *
 The section **Down together** on the alert page lists the alerts of the outage and who answered them. Resolving one alert does not resolve or answer the others.
 
 Before going back to Oncall 0.5.89 or earlier, turn the setting off on each service. The earlier version keeps paging with the setting on, once for every new alert, but refuses to prepare a handoff for that service. It cannot restore an archive made while the setting was on or one with an incident that a later alert joined.
+
+### When a page does not go out
+
+An email page that the mail service did not take waits with status `retry`, and Oncall tries it again while its alert waits for somebody. The escalation goes on meanwhile, so the next person is paged at their own time, and nobody it passed is left out: each person whose page waited still gets it. That includes somebody who was first on call when the page was due and has handed over since. The person who is first on call now is paged too, once.
+
+What waits for one person about one alert, or about [one outage](#one-page-for-an-outage), goes out as one page, whatever it waits for. The worst alert leads it, and a page of a later step goes instead of an earlier one. The page is tried on its own clock, and a new alert of the same outage joins it. A new alert that is worse is sent at once.
+
+| What the mail service did | What Oncall does |
+| --- | --- |
+| Took the mail | Nothing more. The page is sent. |
+| Answered with an error (a 5xx status), asked Oncall to slow down (429), or the Business relay gave no answer about the address | Tries again the next minute. |
+| Gave no answer after the mail was handed over: a time-out, a lost connection, a missing receipt, or Oncall was interrupted | Tries again after 1 minute, then after 2, then every 5 minutes. The first mail may have arrived, so somebody can get the page twice. That is a smaller harm than nobody hearing. |
+| Refused the address, the sender or the mail key | Does not try again. The page log gives the HTTP status. |
+
+Waiting pages stop at once when the alert is acknowledged, closed or recovered, when its pages are put on hold (the end of the hold pages again) or its urgency changes, or when the person may no longer be paged. Oncall gives up after 24 hours.
+
+During an outage Oncall asks with one waiting page each minute and sends the others as soon as the mail service answers. Every try counts towards the limit of 500 email pages an hour. Waiting pages can use at most 400 of them, so a new alarm is not held back. One page for an outage counts as one.
+
+The alert page names each person who is not paged yet, or not paged at all, and the page log says why. Every page email says when paging began. If the text relay is connected, the installation owner gets one text when a page has waited for more than a minute or the mail service refused it, at most once an hour. Without the text relay nobody can be told, and **Settings → Readiness** says so beforehand.
+
+Every try carries the same delivery ID. What that does about a double depends on the mail service:
+
+| `MAIL_PROVIDER` | Same page handed over twice |
+| --- | --- |
+| `resend` | Resend drops the second copy for 24 hours. |
+| `sendgrid` | Two mails. SendGrid records the ID but does not use it to drop a copy. |
+| `cloudflare` | Two mails. |
+| `rer` | Two mails. |
+
+Text messages keep their own rule: one retry, only when the relay asks for it.
 
 ### Page about an incident no check caught
 

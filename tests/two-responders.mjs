@@ -187,7 +187,8 @@ async function exercise(w) {
   // Compare the incident log to independent receiver observations. A skipped
   // destination has a reason but no attempt. A failed attempt still hit the edge.
   const checked = new Set()
-  const check = async (name, expected) => {
+  // Pages that waited leave in the order they were last tried, so for those only each person's own order is compared.
+  const check = async (name, expected, waited = expected.some(([, , , attempts = 1]) => attempts > 1)) => {
     const {alert, incident, runs} = await inspect(name)
     assert.equal(runs.length, 1)
     const [run] = runs
@@ -197,12 +198,15 @@ async function exercise(w) {
     assert.deepEqual(run.pages.map(p => [p.step, members.indexOf(p.member), p.status, p.attempts]),
       expected.map(([step, i, status, attempts = status === 'skipped' ? 0 : 1]) => [step, i, status, attempts]))
     const attempted = run.pages.filter(p => p.attempts)
-    assert.deepEqual(calls.map(r => [r.address, r.to, r.messageId]),
-      attempted.map(p => {
-        const address = addresses[members.indexOf(p.member)]
-        return [address, [address], p.providerRef]
-      }))
-    if (sender === senders.any) assert.deepEqual(calls.map(r => r.page), attempted.map(p => p.id))
+    // Every try is one request with the page's own delivery ID. Only the last can hold the receipt.
+    const tries = attempted.flatMap(p => Array.from({length:p.attempts}, (_, n) => {
+      const address = addresses[members.indexOf(p.member)]
+      return [address, [address], n + 1 === p.attempts ? p.providerRef : null, p.id]
+    }))
+    const inOrder = rows => !waited ? rows : [...rows].sort((a, b) => a[0].localeCompare(b[0]))
+    const requests = inOrder(calls.map(r => [r.address, r.to, r.messageId, r.page]))
+    assert.deepEqual(requests.map(r => r.slice(0, 3)), inOrder(tries).map(r => r.slice(0, 3)))
+    if (sender === senders.any) assert.deepEqual(requests.map(r => r[3]), inOrder(tries).map(r => r[3]))
     for (const p of attempted) assert.equal(Boolean(p.providerRef), p.status === 'sent')
     for (const call of calls) checked.add(call)
     assert.equal((await w.outboundRequests()).length, receipts.length + checks + invitations, 'unexpected egress')
@@ -269,32 +273,51 @@ async function exercise(w) {
   assert.deepEqual(answered.pages, together.pages)
   console.log('PASS one alert reached both receivers once through replay, overlapping ticks and restart. Acknowledgment stopped repeat')
 
-  // An HTTP 200 without the expected receipt ID leaves one failed page.
+  // An HTTP 200 without the expected receipt ID may have left. The page is sent again with the same delivery ID.
   receivers.get(addresses[1]).next = {status:200, accepted:false}
   await trigger('Incomplete')
   await tick()
-  await check('Incomplete', [primary, [1, 1, 'failed']])
+  await check('Incomplete', [primary, [1, 1, 'retry']])
   assert.deepEqual(receipts.slice(-2).map(r => r.status), [200, 200])
-  await reader.check('Incomplete', 'any', {accepted:1, unknown:1})
+  await reader.check('Incomplete', 'any', {accepted:1, retry:1})
+  await advance(60)
+  await check('Incomplete', [primary, [1, 1, 'sent', 2]])
+  assert.equal((await w.renewPolicy()).status, 200)
+  await reader.check('Incomplete', 'any', {accepted:2})
   await ack('Incomplete')
-  console.log('PASS two HTTP 200 responses with only one valid receipt leave one failed page')
+  console.log('PASS two HTTP 200 responses with only one valid receipt send the other page again, under the same delivery ID')
+
+  // A mail service in trouble is asked again the next minute, and an answer to the alert ends that.
+  receivers.get(addresses[1]).next = {status:503, accepted:false}
+  await trigger('Answered while waiting')
+  await tick()
+  await check('Answered while waiting', [primary, [1, 1, 'retry']])
+  await ack('Answered while waiting')
+  await advance(60)
+  await check('Answered while waiting', [primary, [1, 1, 'failed']])
+  assert.equal((await w.renewPolicy()).status, 200)
+  await reader.check('Answered while waiting', 'any', {accepted:1, unknown:1})
+  console.log('PASS an acknowledgment ends a page that waits to be sent again')
 
   receivers.get(addresses[0]).next = {status:429, accepted:false}
   await trigger('Limited')
   await tick()
-  const partial = [[1, 0, 'failed'], [1, 1, 'sent']]
+  const partial = [[1, 0, 'retry'], [1, 1, 'sent']], again = [[1, 0, 'sent', 2], [1, 1, 'sent']]
   await check('Limited', partial)
   assert.deepEqual(receipts.slice(-2).map(r => r.status), [429, 200])
   await advance(10)
-  await advance(229) // One second before the extra pass.
   await check('Limited', partial)
+  await advance(50)
+  await check('Limited', again)
+  await advance(179) // One second before the extra pass.
+  await check('Limited', again)
   await advance(1)
   await tick()
-  await check('Limited', [...partial, [2, 0, 'sent'], [2, 1, 'sent']])
+  await check('Limited', [...again, [2, 0, 'sent'], [2, 1, 'sent']])
   assert.equal((await w.renewPolicy()).status, 200)
-  await reader.check('Limited', 'any', {accepted:3, failed:1}, 2)
+  await reader.check('Limited', 'any', {accepted:4}, 2)
   await ack('Limited')
-  console.log('PASS first receiver returned 429, second accepted. No email retry at 10s. New policy pass at 240s reached both')
+  console.log('PASS first receiver returned 429, second accepted. No email retry at 10s, one at 60s. New policy pass at 240s reached both')
 
   await configure('off')
   await reader.check('Together', null, {accepted:2})
@@ -352,15 +375,22 @@ async function exercise(w) {
   receivers.get(addresses[1]).next={status:202,accepted:false}
   await trigger('Missing Business receipt')
   await tick()
-  await check('Missing Business receipt',[primary,[1,1,'failed']])
-  await reader.check('Missing Business receipt','team',{accepted:1,unknown:1})
+  await check('Missing Business receipt',[primary,[1,1,'retry']])
+  await reader.check('Missing Business receipt','team',{accepted:1,retry:1})
+  await advance(60)
+  await check('Missing Business receipt',[primary,[1,1,'sent',2]])
+  assert.equal((await w.renewPolicy()).status,200)
   await ack('Missing Business receipt')
   console.log('PASS stock Business accepted distinct receipts for one incident')
   // The relay can still refuse a message after a positive preflight.
   receivers.get(addresses[1]).next={status:403,accepted:false}
   await trigger('Final refusal')
   await tick()
+  const refusal=await check('Final refusal',[primary,[1,1,'failed']])
+  assert.match(refusal.pages[1].detail,/^Refused by the mail service \(HTTP 403\)/)
+  await advance(60)
   await check('Final refusal',[primary,[1,1,'failed']])
+  assert.equal((await w.renewPolicy()).status,200)
   await reader.check('Final refusal','team',{accepted:1,failed:1})
   await ack('Final refusal')
   // No answer is not a refusal: the page waits, goes out once when the relay is back, and an acknowledgment ends the wait.
@@ -376,12 +406,24 @@ async function exercise(w) {
   await ack('Answered during outage')
   unavailable=false
   await advance(60)
-  await check('Outage',both)
+  await check('Outage',both,true)
   const ended=await check('Answered during outage',[[1,0,'failed',0],[1,1,'failed',0]])
   assert.ok(ended.pages.every(p=>p.detail.endsWith('Stopped before retry')))
   await advance(60)
-  await check('Outage',both)
+  await check('Outage',both,true)
   await ack('Outage')
+  // Whoever waits through the next pass of the same alert gets one mail, not one for each pass.
+  unavailable=true
+  await trigger('Two passes')
+  await tick()
+  await advance(240)
+  await check('Two passes',[[1,0,'retry',0],[1,1,'retry',0],[2,0,'retry',0],[2,1,'retry',0]])
+  unavailable=false
+  await advance(60)
+  const passes=await check('Two passes',[[1,0,'skipped'],[1,1,'skipped'],[2,0,'sent'],[2,1,'sent']],true)
+  assert.equal(passes.pages[0].detail,'Waited for the mail service; sent as one page with others for the same person')
+  await ack('Two passes')
+  assert.equal((await w.renewPolicy()).status,200)
   console.log('PASS relay outage holds each page until the relay answers, sends it once and ends with an acknowledgment')
   for(const name of ['Revoked','Stop','Uncertain','Opt out']){
     await trigger(name)
@@ -451,8 +493,8 @@ async function exercise(w) {
   await check('Sequential', [primary, [2, 1, 'sent']])
   await check('Early', [primary])
   assert.equal(checked.size, receipts.length, 'every receiver request matched a page')
-  const ids = receipts.map(r => r.page).filter(Boolean)
-  assert.equal(new Set(ids).size, ids.length, 'distinct unrestricted delivery IDs')
+  const ids = receipts.filter(r => r.messageId).map(r => r.page).filter(Boolean)
+  assert.equal(new Set(ids).size, ids.length, 'no delivery ID was accepted twice')
   console.log('PASS rota backup at 300s only for the incident still unacknowledged')
 
   await ack('Sequential')
@@ -533,7 +575,7 @@ async function exercise(w) {
   assert.match(waits.reason,/nobody is told/)
   unavailable=false
   await advance(60)
-  await check('Long outage',[primary,[2,1,'sent']])
+  await check('Long outage',[primary,[2,1,'sent']],true)
   assert.equal((await waitingPages()).state,'degraded','The gap is known before mail stops')
   const late=receipts.filter(r=>r.text.startsWith('Long outage'))
   assert.ok(late.length&&late.every(r=>r.text.includes('Paging began: '+beganAt.slice(0,16).replace('T',' ')+' UTC')),'A late page says when it was due')

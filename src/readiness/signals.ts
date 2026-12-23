@@ -68,10 +68,10 @@ export async function readinessSignals(db:D1Database,now:number,channels:PagingC
     values:{unfinished:unfinished.length,capacity:deliveryCapacity,availableSlots:Math.max(0,deliveryCapacity-unfinished.length),queued:count('queued'),sending:count('sending'),failed,uncertain,interrupted,terminal,oldestUnfinishedAt:oldestAt},reason:'Response-event outbox slots, separate from paging. Failed work consumes a slot; uncertain and interrupted outcomes remain visible outside that count. This read dispatches nothing.'};
   }},
   {id:'waiting-pages',name:'Pages waiting for mail',read:async()=>{
-   const {n,at}=(await db.prepare("SELECT COUNT(*) AS n,MIN(created_at) AS at FROM oc_page_deliveries WHERE status='retry' AND attempts=0 AND id GLOB 'email:*'").first<{n:number;at:number|null}>())!;
+   const {n,at}=(await db.prepare("SELECT COUNT(*) AS n,MIN(created_at) AS at FROM oc_page_deliveries WHERE status='retry' AND id GLOB 'email:*'").first<{n:number;at:number|null}>())!;
    const since=at===null?null:new Date(at).toISOString(),told=channels.text==='on'||channels.text==='unverified';
    return {state:n?'failing':channels.email&&!told?'degraded':'ok',at:since,values:{waiting:n,oldestWaitingAt:since,ownerToldByText:told},
-    reason:channels.email?'Pages the mail service has not answered for. They are sent once it answers, while nobody has answered the alert.'+mailSilence(channels):'Email paging is off.'};
+    reason:channels.email?'Pages the mail service has not taken. They are sent once it does, while nobody has answered the alert.'+mailSilence(channels):'Email paging is off.'};
   }},
   {id:'records',name:'Room for people’s records',read:async()=>{
    const usedBytes=await storedAuthoredBytes(db),percentUsed=Math.floor(usedBytes/authoredLimit*100);
