@@ -58,6 +58,7 @@ import { installMoveIn } from './move-in/api';
 import { deploymentHealth } from "./base/deployment-health";
 import { installPaging } from "./paging-api";
 import { pagingInputs, readPagingChannels } from "./paging/channels";
+import { pageHealth } from "./paging/page-health";
 import { recoverySnapshot, prepareCheckpointReplacement, prepareCoordinationRestore } from "./paging-store";
 import { createRecoveryCheckpoint } from "./family/response-operations/recovery";
 import { createRecoveryCheckpointV2, validateAnyRecoveryCheckpoint } from "./family/response-operations/recovery-v2";
@@ -131,16 +132,12 @@ api.get("/health", async (c) => {
   const {email,text} = pagingInputs(c.env);
   const scope = { paging: (email || text) ? "configured" : "not-configured", target: "coordination" };
   try {
-    // A due page left for three minutes means the minute job has stopped. One that mail has not taken for as long means mail has.
-    const before = Date.now() - 180_000;
-    const [, channels, late] = await Promise.all([
+    const [, channels, pages] = await Promise.all([
       c.env.DB.prepare("SELECT revision FROM workspace_control WHERE id=1").first(),
       readPagingChannels(c.env.DB, c.env),
-      c.env.DB.prepare(`SELECT 1 WHERE EXISTS(SELECT 1 FROM oc_on_call_due WHERE due_at<=julianday(?))
-        OR EXISTS(SELECT 1 FROM oc_page_deliveries WHERE id GLOB 'email:*' AND status='retry' AND revoked=0 AND created_at<=?)`)
-        .bind(new Date(before).toISOString(), before).first(),
+      pageHealth(c.env.DB, Date.now()),
     ]);
-    return c.json({ ...identity, ...scope, pagingChannels: {email: channels.email, text: channels.text}, pagesLate: !!late, status: "ok", storage: "available" });
+    return c.json({ ...identity, ...scope, pagingChannels: {email: channels.email, text: channels.text}, ...pages, status: "ok", storage: "available" });
   } catch (error) {
     console.error("oncall health storage failure", error instanceof Error ? error.name : "Error");
     return c.json({ ...identity, ...scope, ok: false, status: "unavailable", storage: "unavailable",
