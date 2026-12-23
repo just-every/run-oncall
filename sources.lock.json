@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "f36a020ad9d1a209ad21beac6754172b63b799892c20392caa0e8c86e7f695fc",
+      "sha256": "31da1d30756de966370a2b7e73925735702fc3e6cd31875164295c1df42fd6b3",
       "executable": false
     },
     "CLAUDE.md": {
@@ -288,7 +288,7 @@
       "executable": false
     },
     "docs/paging.md": {
-      "sha256": "bd218519defaf705857ebc1bb07a5478a48c169ca0087b72605943a26435acec",
+      "sha256": "911151a4028500df7f75880be98b9810bc89a551fcbdfc69e566a599513fd311",
       "executable": false
     },
     "docs/readiness.md": {
@@ -980,7 +980,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "dfbc944b41999501b150b1c1d202ead54507296a08477eb78927c7e579ed7068",
+      "sha256": "9ac76e75f9984d0d423a6b17601334d321683c38b019abf0433ff3dd084a5ce2",
       "executable": false
     },
     "RELEASE.md": {

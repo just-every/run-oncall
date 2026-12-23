@@ -30,7 +30,7 @@ Limits:
 
 - When the mail service gives no answer, Oncall cannot know whether the mail arrived and sends it again after 1 minute, then 2, then every 5. Somebody can get the same page more than once.
 - After a long silence of the mail service, a page can leave up to 5 minutes after it is back.
-- With one page for an outage, an alert that joins after the answer goes to the person who answered as an **Oncall update** by email. If that email is refused, nobody else is paged for that alert; its page log shows it.
+- With one page for an outage, an alert that joins after the answer goes to the person who answered as an **Oncall update** by email. If Oncall may not mail that person, because the mailbox is not confirmed or the address is refused, nobody else is paged for that alert; its page log shows it. So have everybody who answers confirm their mailbox before you turn this on.
 - A text is tried once, and once more only when the relay asks for it. Give everybody on call an email rule too.
 - In a full history, declaring a new incident is still refused until you make room.
 - Pages that 0.5.90 already gave up are not sent afterwards. Look at your open alerts once after the upgrade.
