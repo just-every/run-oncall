@@ -16,32 +16,31 @@ import {memberNotificationRules} from './rules';
 import {namesToo, told} from './together';
 
 const minute = 60_000;
-/** An answer is looked at once, in the minutes after it was given. What was answered long ago stays answered. */
-const justAnswered = 10 * minute;
 
 type Row = {id: string; alert: string; member: string | null; status: string; detail: string | null; at: number};
-/** Who answered an outage and when. `named`: they acknowledged an incident that already listed this alert. */
-type Given = {member: string; at: number; named: boolean};
+/** Who answered an outage. `named`: they acknowledged an incident that already listed this alert. */
+type Given = {member: string; named: boolean};
 /** One alert whose outage somebody answered, and what was sent for the outage. */
 type Look = Given & {alert: Alert; run: OnCallRun; outage: Outage; rows: Row[]};
 
 /** The answer of an alert that has none of its own. An alert that somebody reassigned or acknowledged since is theirs. */
 function sharedAnswer(state: State, alert: Alert): Given | null {
-  const {coordination} = alert, entry = answeredWith(alert) && coordination!.history.findLast(entry => entry.kind === 'bulk-acknowledge');
-  if (entry) return coordination!.assignee ? {member: coordination!.assignee, at: Date.parse(entry.at), named: false} : null;
+  if (answeredWith(alert)) return alert.coordination!.assignee ? {member: alert.coordination!.assignee, named: false} : null;
   const incident = state.incidents.find(row => !row.mergedInto && row.alerts.includes(alert.id)), member = incident?.assignee ?? incident?.commander;
   if (!incident || incident.state === 'declared' || incident.state === 'resolved' || !member) return null;
   const at = incident.timeline.findLast(row => row.lifecycle?.to === 'acknowledged')?.at, joined = incident.timeline.find(row => row.id === joinedId(alert));
-  return at ? {member, at: Date.parse(at), named: !joined || joined.at <= at} : null;
+  return at ? {member, named: !joined || joined.at <= at} : null;
 }
 
-/** Alerts that the answer of their outage covers and whose person may not know of them, with the page log of the outage. */
-export async function answersToCheck(db: D1Database, state: State, ids: Set<string>, now: number): Promise<Look[]> {
+/** Alerts that the answer of their outage covers and whose person may not know of them, with the page log of the outage.
+ * `answered`: those whose answer, or update, is new since the last sweep. What was answered before that stays answered. */
+export async function answersToCheck(db: D1Database, state: State, ids: Set<string>, answered: Set<string>): Promise<Look[]> {
   const open = state.alerts.flatMap(alert => {
     const run = ids.has(alert.id) && alert.state === 'active' ? alert.onCall : undefined, answer = run && sharedAnswer(state, alert);
     if (!run || !answer) return [];
+    if (!answered.has(alert.id) && !(telling(run) && run.state === 'running')) return [];
     // Told by the version before this one, which counted every update as told.
-    if (telling(run) ? run.state !== 'running' || run.assignee !== answer.member || !updates(run).length : now - answer.at > justAnswered) return [];
+    if (telling(run) && (run.assignee !== answer.member || !updates(run).length)) return [];
     return [{alert, run, ...answer}];
   });
   if (!open.length) return [];
@@ -68,8 +67,8 @@ function outcome({run, rows, alert}: Look, now: number): 'pending' | 'waiting' |
 }
 /** Moves the end of a run that only tells: to now when nothing is left to do, or further while its mail is on its way. */
 function endAt(run: OnCallRun, at: number) {
+  if (run.state !== 'running' || run.policy.secondStep === 'direct') return;
   const from = Date.parse(run.startedAt), last = Math.max(...updates(run).map(record => Date.parse(record.dueAt))) - from;
-  if (run.policy.secondStep === 'direct') return;
   run.policy.primaryWaitSeconds = Math.min(86_460, Math.max(Math.floor((at - from) / 1000), last / 1000 + 1));
   run.secondStepAt = run.endsAt = new Date(boundary(run.startedAt, run.policy, 1)).toISOString();
 }
@@ -91,6 +90,8 @@ export async function checkAnswers(db: D1Database, env: Bindings, state: State, 
     }
     if (telling(run)) {
       const came = outcome(look, now);
+      // The update of an alert older than a day has no run left to wait in.
+      if (came === 'waiting' && run.state !== 'running') soon.push(alert.id);
       if (came === 'waiting' && now >= Date.parse(run.endsAt)) endAt(run, now + minute);
       if (came !== 'failed') continue;
     } else if (rows.some(row => row.alert === alert.id && row.member === member && row.status === 'sending')) {
