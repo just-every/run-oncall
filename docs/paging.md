@@ -10,6 +10,7 @@ Oncall does not watch your site itself. You need a monitor that notices a fault 
 2. In **Settings → Team**, give each person an email contact and a high-urgency rule with zero delay. Oncall cannot make phone calls: a phone rule is kept but sends nothing. Saving a rule says when it cannot send, and **On call** and **Settings → Team** name everyone on a rota, or with a rule of their own, who cannot be paged today.
 3. On the rota page, open **Paging policy**. Set in seconds how long Oncall waits for the first person, then choose **Page the backup after these waits**. Until you save them, the backup is never paged.
 4. Rehearse with a **critical** event: a warning has low urgency and does not use a high-urgency rule. Watch the mail arrive on each phone, open its link there and sign in. Let the first person stay silent once, so you see the backup's page too.
+5. Rehearse once while people sleep, in a week they have agreed to. A mail that rings by day may not wake somebody at night, and Oncall has nothing louder. Somebody it does not wake should not be first or second at night: keep a pager that calls for those nights. Let a [monitor outside Oncall](#watch-oncall-from-outside) call somebody when nobody answers.
 
 A due page leaves on the next full minute. Each person gets one mail per rule. Someone who sleeps heavily can be [mailed again](#mail-somebody-again-until-they-answer). If the backup stays silent too, the run ends and nobody else is paged until the rota changes hands. Let the sender's mail ring at night in your phone's own settings.
 
