@@ -12,7 +12,7 @@ export const toldDetail = 'Told by mail; not paged again';
 export const togetherDetail = 'Paged once for this outage, through another of its alerts';
 const recent = 5 * 60_000;
 // An alert accepted just before a sweep may have been stored just after that sweep read its alerts.
-export const margin = 10_000;
+const margin = 10_000;
 
 /** Decided when a message is due, from what was really sent. Only an accepted page that already showed something at least
  * as bad, at this step, spares a person another one. A page that failed spares nobody. Once the escalation that sent it
@@ -41,6 +41,10 @@ const waited = (service: string) => `Waited for the ${service}; sent as one page
 export const waitedDetail = {email: waited('mail service'), text: waited('text relay')};
 /** What a page that was not sent says when another message told the same person. */
 export const told: readonly (string | null)[] = [togetherDetail, toldDetail, ...Object.values(waitedDetail)];
+
+/** Whether a message about one alert of an outage, written after another had opened, named that other alert too. */
+export const namesToo = (row: {status: string; at: number}, outage: Outage, alert: Alert) =>
+  row.status === 'sent' && row.at >= outage.find(down => down.alert.id === alert.id)!.opened + margin;
 
 /** The due pages in the order they are sent: one queue for each outage, its worst alert first. */
 export function queues<T extends {page: DuePage}>(state: State, attempts: T[], now: number): {outage: Outage | null; attempts: T[]}[] {

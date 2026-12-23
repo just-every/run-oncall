@@ -11,6 +11,7 @@ import {tellOwnerMailIsSilent} from './mail-silent';
 import {answersToCheck, checkAnswers} from './answered';
 import {advanceOnCall, endStepWait, startOnCall, telling, type DuePage} from './model';
 import {handOver} from './handover';
+import {unheard} from './late-rule';
 import {lapseQuiets} from '../../../quiet/model';
 import {holdDue} from '../../../hold-due';
 import {lapseWindows} from '../window-end';
@@ -65,7 +66,7 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
     for (const page of refused) endStepWait(state, page, at);
     const looks = await answersToCheck(db, state, new Set([...due, ...refused.map(page => page.alert)]), at);
     const undecided = await checkAnswers(db, env, state, looks, snapshot.archive, at, channels);
-    const next = advanceOnCall(state, snapshot.archive.schedules, at, channels);
+    const next = advanceOnCall(state, snapshot.archive.schedules, at, channels, await unheard(db, state, new Set(due)));
     const handover = handOver(state, new Set(due), snapshot.archive.policies, snapshot.archive.schedules, at, channels), pages = [...next, ...handover.pages];
     // What becomes of an update is known after this sweep has sent it.
     const told = next.filter(({run}) => telling(run) && run.state === 'running').map(({alert}) => alert.id);
