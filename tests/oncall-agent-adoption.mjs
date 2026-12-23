@@ -36,8 +36,13 @@ export async function adoptionConsent() {
       assert.ok(!reply.result?.structuredContent)
     }
     await policy()
-    const file=await readFile('tests/fixtures/pagerduty-aster-quay.json')
-    const sourceId=JSON.parse(file).users[0].users[0].id
+    const account=JSON.parse(await readFile('tests/fixtures/pagerduty-aster-quay.json'))
+    const sourceId=account.users[0].users[0].id
+    account.users[0].users[2].role='admin'
+    // One vendor monitor, so the owner can be asked to let it in after the move.
+    Object.assign(account.integrations[0].integration,{type:'vendor_inbound_integration',name:'Ticket page check'})
+    account.services[0].services[0].integrations[0].type='vendor_inbound_integration_reference'
+    const file=Buffer.from(JSON.stringify(account))
     const owner=(await json('/api/workspace')).member
     // A company agent learns from each refusal what to send instead.
     const reason=async(action,input)=>(await call(action,input)).result?._meta?.['com.runeditrun/error']?.reason
@@ -57,11 +62,12 @@ export async function adoptionConsent() {
     asking.rules=[{id:'prepare',class:'standard',do:'autonomous'},{id:'ask-access',class:'access',do:'approval',approver:['sponsor'],wait:'PT1H'}]
     assert.equal((await w.adopt(asking)).status,200)
     const held=(await call('account-adopt',args)).result._meta['com.runeditrun/approval']
-    const {items}=(await json('/agents/api/approvals/'+held.id)).summary
+    const {items}=(await json('/agents/api/approvals/'+held.id)).approval.summary
     const named=title=>items.find(item=>item.startsWith(title+': '))?.slice(title.length+2).split(', ')??[]
     assert.deepEqual(named('Already here, unchanged'),[preview.people.find(p=>p.pagerdutyUserId===sourceId).name])
     assert.equal(['Already here, unchanged','New administrators','New responders','New viewers','Added without access'].flatMap(named).length,preview.people.length)
     assert.ok(named('New administrators').length&&named('New responders').length)
+    assert.ok(items.some(item=>/A new administrator needs their own sign-in to open an alert/.test(item)))
     await policy(preview.people.length-1)
     await refused(call('account-adopt',args),'policy_blocked')
     assert.deepEqual(await accessState(),before)
@@ -79,6 +85,22 @@ export async function adoptionConsent() {
     assert.deepEqual(after.members.find(member=>member.id===owner.id),owner)
     assert.equal((await success('account-adopt',args)).alreadyAdopted,true)
     assert.deepEqual(await accessState(),after)
+    // A monitor's approval names it. Unrelated work in the workspace does not spoil it; a change to its own service does.
+    asking.rules.push({id:'alerts',class:'live',do:'autonomous'})
+    assert.equal((await w.adopt(asking)).status,200)
+    const bind=(credential,service='pagerduty:PSV0000')=>w.tool('oncall.integrations.bind_receiver',{planId:plan.planId,reviewedFingerprint:plan.fingerprint,integration:'PIN0000',service,provider:'pingdom',
+      revision:0,activate:true,credential:{sha256:credential},idempotency_key:randomUUID()},{scope:'endpoints:write imports:write'})
+    const waiting=async reply=>{
+      const handle=reply.result?._meta?.['com.runeditrun/approval'];assert.ok(handle,JSON.stringify(reply))
+      return (await json('/agents/api/approvals/'+handle.id)).approval
+    }
+    const request=await waiting(await bind('a'.repeat(64)))
+    assert.ok(request.summary.items.some(item=>item.includes('Pingdom “Ticket page check”')),JSON.stringify(request.summary))
+    assert.ok(request.summary.items.some(item=>item.includes('Ticket exchange')))
+    const other=await w.tool('oncall.services.create',{id:'unrelated',name:'Unrelated',environment:'production',owner:null,runbook:[],pager:'',dependencies:[],revision:0,idempotency_key:randomUUID()},{scope:'services:write'})
+    assert.equal(other.result?.isError,false,JSON.stringify(other))
+    const pressed=await w.http('/agents/api/approvals/'+request.id+'/approve',{revision:request.revision,summary_sha256:request.summary_sha256})
+    assert.equal((await pressed.json()).approval.state,'executed','Unrelated work leaves a waiting monitor approval valid')
     assert.deepEqual(await w.outboundRequests(),[])
     console.log('PASS signed adoption consent: standard-only policy, undersized people limit and missing access scope retain membership and subscriptions; authorized adoption adds 35 profiles and 4 active subscriptions, replay adds zero, zero outbound requests')
   } finally {await w.close()}
