@@ -55,7 +55,7 @@ export function receiverTools(env:Bindings):ToolDefinition[] {
     },
   },{
     ...base,name:'oncall.integrations.bind_receiver',scope:write,readOnly:false,classes:['access','live'],
-    title:'Bind a reviewed integration to an adopted service',
+    title:'Accept alerts from a monitor that PagerDuty listens to',
     description:'Requires imports:write. Use activate false without a credential at revision 0 or, after cancellation, at the current revision only when review returns canRestage true. Use a fresh key. Use activate true with a credential on a new or staged route at the reviewed revision. Pingdom and Cloudflare also support a SHA-256 digest. Never supply plaintext. Does not change the provider or enable paging.',
     inputSchema:input(create,[...Object.keys(fields),'revision','activate']),revisionType:'integer',
     authority:async(args,ctx)=>({subject:(await inspect(args,ctx,write)).id,widens:true}),
@@ -66,10 +66,14 @@ export function receiverTools(env:Bindings):ToolDefinition[] {
       return [{class:'access',facts:{measure:1,direction:'widens'}},{class:'live',facts:{measure:1,service:request.service}}]
     },
     summary:async(args,ctx)=>{
-      const {id,request,witness,source}=await inspect(args,ctx,write)
+      const {id,request,witness,source,name,access}=await inspect(args,ctx,write)
       if(args.revision!==(source?.revision??0)) throw new ToolRefusal('revision_conflict')
-      return {target:{id},items:[(args.activate?'Activate ':args.revision?'Prepare inactive at revision '+args.revision+' · ':'Stage inactive ')+request.provider+' receiver for PagerDuty '+request.integration,
-        'Route authenticated alerts only to '+request.service,'Provider changes and paging are separate.','Import review '+witness]}
+      const service=access.state.services.find(s=>s.id===request.service)!.name
+      const sender=request.provider[0].toUpperCase()+request.provider.slice(1)+(name?' “'+name+'”':'')+' (PagerDuty integration '+request.integration+')'
+      return {target:{id},items:[(args.activate?'Accept alerts from ':'Prepare, without accepting alerts yet, ')+sender+(args.revision?' · revision '+args.revision:''),
+        'Its alerts go to '+service+' ('+request.service+') in Oncall and nowhere else',
+        args.activate?'Nothing arrives until somebody points '+request.provider+' at Oncall. PagerDuty keeps what it has.':'Nothing can arrive yet. PagerDuty keeps what it has.',
+        'Import review '+witness]}
     },
     run:(args,ctx)=>nativeCall(async()=>{
       const review=await inspect(args,ctx,write,true)

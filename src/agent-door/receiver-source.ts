@@ -51,5 +51,6 @@ export async function receiverSource(env:Bindings, access:NativeAccess, request:
   const staged=!!source && !source.active && !!await env.DB.prepare(
     'SELECT 1 FROM oc_receiver_stages WHERE source=? AND binding=?').bind(id,await stageKey(revision)).first()
   const credentialBinding=revision>1?JSON.stringify([binding,revision]):binding
-  return {id,marker,binding,witness,source,staged,stageKey,credentialBinding}
+  const name=[data.name,data.summary].find(value=>typeof value==='string' && value.trim())?.slice(0,200)
+  return {id,name,marker,binding,witness,source,staged,stageKey,credentialBinding}
 }
