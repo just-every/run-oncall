@@ -72,7 +72,7 @@ export function installCommand(api: ReturnType<typeof createApi>) {
       if(snapshot){guard.sql+=' AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)';guard.values.push(snapshot.revision);}
       const created=(state.apiOutbox??[]).slice(priorOutbox);
       await saveWorkspace(c.env.DB,state,revision,guard,token=>actor.agent||actor.machine?[]:
-        recordNativeOrigins(c.env.DB,token,actor.id,created.map(item=>item.id)));
+        recordNativeOrigins(c.env.DB,token,actor.id,created.map(item=>item.id)),input.type==='transition');
       return result;
     };
     if(input.type==='manual-page'){
