@@ -166,11 +166,13 @@ function chooseEscalation(state:State,alert:Alert,policies:EscalationPolicy[],sc
   const policy = saved ? {...saved,secondStep:saved.secondStep??'backup'} : rulePolicy(state,alert.service!,target,urgency,channels);
   return policy&&{policy,target};
 }
-// A raise keeps the run's saved or direct policy; configuration changes cannot rewrite it.
-function keptEscalation(state:State,alert:Alert,policy:OnCallRun['policy'],schedules:Schedule[],t0:number):Escalation|undefined {
+// A raise keeps the run's saved or direct policy; configuration changes cannot rewrite it. A step that ended early for a
+// refused page gets its saved wait back, because this run asks the step again.
+function keptEscalation(state:State,alert:Alert,policy:OnCallRun['policy'],policies:EscalationPolicy[],schedules:Schedule[],t0:number):Escalation|undefined {
   if(policy.secondStep==='direct'){const direct=currentDirect(state,policy);return direct&&{direct};}
-  const schedule = schedules.find(s=>s.id===policy.scheduleId);
-  return {policy,target:alert.coordination?.assignee ?? alert.owner ?? (schedule ? coverage(schedule,state.members,t0).primary : null)};
+  const schedule = schedules.find(s=>s.id===policy.scheduleId), saved = servicePolicy(policies,alert.service!);
+  const waits = saved?.revision===policy.revision&&saved.scheduleId===policy.scheduleId ? saved : {...policy,backupWaitSeconds:policy.thirdWaitSeconds??policy.backupWaitSeconds};
+  return {policy:{...waits,secondStep:policy.secondStep},target:alert.coordination?.assignee ?? alert.owner ?? (schedule ? coverage(schedule,state.members,t0).primary : null)};
 }
 function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,now:number,urgency:OnCallRun['urgency'],channels:EnabledChannels,origin:Pick<OnCallRun,'raise'|'after'>={}) {
   const {raise} = origin;
@@ -213,7 +215,7 @@ function raiseOnCall(state:State,alert:Alert,eventId:string,policies:EscalationP
   // Stopped work and answered alerts stay as they are. A high run never repeats.
   if(!event||alert.urgency!=='high'||prior&&(prior.urgency==='high'||prior.state==='stopped'&&!wasReleased(state,alert))||endReason(state,alert)||answerReason(state,alert))return;
   const t0 = Date.parse(event.acceptedAt);
-  const escalation = prior&&prior.policy.revision!==0 ? keptEscalation(state,alert,prior.policy,schedules,t0)
+  const escalation = prior&&prior.policy.revision!==0 ? keptEscalation(state,alert,prior.policy,policies,schedules,t0)
     : chooseEscalation(state,alert,policies,schedules,t0,'high',channels,null);
   if(!escalation)return;
   let epoch:OnCallEpoch|null = null;
@@ -236,7 +238,7 @@ function moveQuiet(state:State,alert:Alert,{quiet,edge}:QuietEdge,policies:Escal
   const t0 = Date.parse(edge==='start'?quiet.at:quietEnd(quiet)), urgency = alert.urgency??'high';
   // The person this escalation picked earlier may be off call by now.
   if(prior&&!alert.coordination?.assignee&&alert.owner===prior.assignee&&first.decision.owner!==alert.owner)alert.owner=null;
-  const escalation = prior&&prior.policy.revision!==0&&keptEscalation(state,alert,prior.policy,schedules,t0)||chooseEscalation(state,alert,policies,schedules,t0,urgency,channels,first);
+  const escalation = prior&&prior.policy.revision!==0&&keptEscalation(state,alert,prior.policy,policies,schedules,t0)||chooseEscalation(state,alert,policies,schedules,t0,urgency,channels,first);
   if(!escalation)return;
   if(alert.obligation?.target.kind==='user')alert.obligation.target={kind:'service',id:alert.service};
   openRun(state,alert,escalation,t0,now,urgency,channels,{after:{quiet:quiet.id,edge,prior:prior??null}});
@@ -320,7 +322,7 @@ export function endStepWait(state:State,{alert:id,record:recordId}:{alert:string
   const policy = run.policy, refused = run.records.find(r=>r.id===recordId);
   const step = run.records.filter(r=>r.step===run.step&&currentRecord(run,r));
   if(!refused||!step.includes(refused)||step.some(r=>r.state==='pending'))return;
-  const from = policy.secondStep==='direct' ? boundary(run.startedAt,policy,run.step-1) : Date.parse(run.startedAt);
+  const from = boundary(run.startedAt,policy,run.step-1);
   const last = Math.max(...step.map(r=>Date.parse(r.dueAt)))-from;
   if(policy.secondStep==='direct') {
     // Later passes reuse the level's wait, so only the first pass may shorten it.
@@ -330,9 +332,12 @@ export function endStepWait(state:State,{alert:id,record:recordId}:{alert:string
     run.secondStepAt = iso(boundary(run.startedAt,policy,1));run.endsAt = iso(boundary(run.startedAt,policy,run.step));
   } else {
     const wait = Math.max(1,Math.floor((now-from)/1000),last/1000+1);
-    if(run.step!==1||policy.secondStep!=='backup'||wait>=policy.primaryWaitSeconds)return;
-    policy.primaryWaitSeconds = wait;
-    run.secondStepAt = iso(from+wait*1000);run.endsAt = iso(from+(wait+policy.backupWaitSeconds)*1000);
+    const waits = run.step===1 ? 'primaryWaitSeconds' : 'backupWaitSeconds';
+    // Asking the first person once more helps only when somebody else follows them.
+    if(run.step===totalSteps(policy)||policy.secondStep==='primary'&&!policy.thirdStep||wait>=policy[waits])return;
+    if(run.step===2)policy.thirdWaitSeconds = policy.backupWaitSeconds;
+    policy[waits] = wait;
+    run.secondStepAt = iso(boundary(run.startedAt,policy,1));run.endsAt = iso(boundary(run.startedAt,policy,2));
   }
   refused.outcome = 'Refused by the mail service; the next step began without waiting';
 }

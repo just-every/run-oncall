@@ -57,9 +57,11 @@ function validateEpoch(state:State,alert:Alert,run:any,keys:readonly string[],st
   const member = (id:any) => id===null||state.members.some(m=>m.id===id);
   const named = !direct&&!!run?.policy&&typeof run.policy==='object'&&Object.hasOwn(run.policy,'thirdStep');
   if(named&&(typeof run.policy.thirdStep!=='string'||!member(run.policy.thirdStep)||run.policy.revision===0))fail('Invalid third step in an on-call run');
+  const early = named&&Object.hasOwn(run.policy,'thirdWaitSeconds');
+  if(early&&(!Number.isSafeInteger(run.policy.thirdWaitSeconds)||run.policy.thirdWaitSeconds<1||run.step<2))fail('Invalid third step in an on-call run');
   if(!shape(run,keys)||run.id!=='on-call:'+alert.id||
     run.paging!=='off'||run.automatic!==false||run.label!=='no sender'||!['running','stopped','completed'].includes(run.state)||
-    !run.policy||run.policy.service!==alert.service||!direct&&(!shape(run.policy,['service','revision','scheduleId','secondStep','primaryWaitSeconds','backupWaitSeconds','retrySeconds','maxAttempts',...(named?['thirdStep']:[])])||typeof run.policy.scheduleId!=='string'||
+    !run.policy||run.policy.service!==alert.service||!direct&&(!shape(run.policy,['service','revision','scheduleId','secondStep','primaryWaitSeconds','backupWaitSeconds','retrySeconds','maxAttempts',...(named?['thirdStep']:[]),...(early?['thirdWaitSeconds']:[])])||typeof run.policy.scheduleId!=='string'||
     !['backup','primary','none'].includes(run.policy.secondStep)||[run.policy.primaryWaitSeconds,run.policy.backupWaitSeconds,run.policy.retrySeconds,run.policy.maxAttempts].some(n=>!Number.isSafeInteger(n)||n<1))||
     !['high','low'].includes(run.urgency)||run.incident!==null&&!state.incidents.some(i=>i.id===run.incident)||!member(run.assignee)||
     ![run.startedAt,run.secondStepAt,run.endsAt].every(date)||!direct&&(![1,2,...(named?[3]:[])].includes(run.step)||Date.parse(run.secondStepAt)!==boundary(run.startedAt,run.policy,1)||
@@ -71,7 +73,7 @@ function validateEpoch(state:State,alert:Alert,run:any,keys:readonly string[],st
       run.policy.backupWaitSeconds!==1||run.policy.retrySeconds!==1||run.policy.maxAttempts!==1||
       records.some((record:any)=>!pageChannel(record?.contact??null)&&!state.members.some(m=>m.id===record?.member&&m.erased)))
       fail('Invalid notification run without an escalation policy');
-  } else if(!direct)validatePolicy(run.policy);
+  } else if(!direct){const {thirdWaitSeconds:_,...saved}=run.policy;validatePolicy(saved);}
   if(!start||run.startedAt!==start.acceptedAt||run.incident!==null&&!state.incidents.some(i=>i.id===run.incident&&i.service===alert.service)||run.state==='completed'&&(run.step!==totalSteps(run.policy)||Date.parse(run.endedAt)<Date.parse(run.endsAt)))fail('Invalid on-call run provenance');
   for(const r of records) {
     if(run.policy.secondStep==='none'&&r.step===2)fail('Single-step policy cannot record a second step');
