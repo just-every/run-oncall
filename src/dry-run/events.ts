@@ -58,11 +58,17 @@ function checked(events: OldEvent[], period: Period) {
 export function importedEvents(plan: ImportPlan, period: Period): OldEvent[] {
   const account = pagerdutyAccount(plan), people = new Map(account.records.filter(row => row.kind === 'users').map(row => [row.id, row.name]));
   const services = new Map(account.records.filter(row => row.kind === 'services').map(row => [row.id, row.name]));
+  // Every log entry names its own incident. Only a file saved with parent bindings links the two as records.
+  const logs = new Map<string, Record<string, any>[]>();
+  for (const {id} of account.records.filter(row => row.kind === 'log_entries')) {
+    const {source, parent} = account.detail('log_entries', id)!, entry = source as Record<string, any>, incident = String(parent?.id ?? entry.incident?.id ?? '');
+    logs.set(incident, [...(logs.get(incident) ?? []), entry]);
+  }
   return checked(account.records.filter(row => row.kind === 'incidents').flatMap((row): OldEvent[] => {
-    const {source, related} = account.detail(row.kind, row.id)!, incident = source as Record<string, any>;
+    const incident = account.detail(row.kind, row.id)!.source as Record<string, any>;
     const at = new Date(Date.parse(incident.created_at));
     if (!(at.toISOString() >= period.from && at.toISOString() < period.to)) return [];
-    const log = related.filter(entry => entry.kind === 'log_entries').map(entry => entry.source as Record<string, any>)
+    const log = [...(logs.get(row.id) ?? [])]
       .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
     const entries = (type: string) => log.filter(entry => entry.type === type + '_log_entry' && Date.parse(entry.created_at) >= at.getTime());
     const answered = entries('acknowledge')[0], who = answered?.agent;
