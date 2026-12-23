@@ -182,6 +182,14 @@ export async function pagerDutyWorkspace() {
     assert.equal(ownStatus.subscription.active,true)
     ok(await w.request('/api/password',{member:id(users.at(-1).id),password},owner.cookie),400)
     ok(await w.request('/api/status'),401)
+    // The imported window is over, so an alarm belongs to the rota and never to the window's author.
+    const routing_key='synthetic-quay-monitor-'.padEnd(40,'0')
+    ok(await w.request('/api/intake/sources',{id:'quay-monitor',name:'Quay monitor',provider:'pagerduty',service:rota.service,key:routing_key,revision:0},owner.cookie),201)
+    const duty=await previewAt(new Date().toISOString())
+    ok(await w.request('/v2/enqueue',{routing_key,event_action:'trigger',dedup_key:'quay-link',payload:{summary:'Quay link down',source:'monitor',severity:'critical'}}),202)
+    const alarm=(await read('/api/state')).alerts.find(row=>row.key==='quay-link')
+    assert.ok(duty);assert.notEqual(duty,maintenance.owner)
+    assert.deepEqual([alarm.owner,alarm.suppressed],[duty,false])
     console.log('PagerDuty workspace adoption passed: native records, active and inactive subscriptions, transactional rollback, concurrency, replay, no outbound requests')
   }finally{await w.close()}
   await directoryAdoption()

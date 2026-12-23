@@ -2,6 +2,7 @@ import type { Bindings } from '../auth.server'
 import { type NativeAccess } from '../agent-door/native'
 import { ToolRefusal } from '../modules/agent-door/index.ts'
 import { servicePolicy } from '../family/response-operations/escalation'
+import { importedWindow, insideWindow } from '../family/response-operations/imported-window'
 import { coverage, scheduleServices } from '../family/response-operations/schedules'
 import { memberNotificationRules } from '../family/response-operations/on-call-notifications/rules'
 import { pagingSnapshot } from '../paging-store'
@@ -42,7 +43,8 @@ export async function intakePolicy(env: Bindings, access: NativeAccess, source: 
     return {id:s.id,revision:s.revision,primary,backup}
   })
   const policies = state.policies.filter(p=>p.service===service)
-  const responders = new Set([...rotas.flatMap(s=>[s.primary,s.backup]),...policies.map(p=>p.owner)].filter((id): id is string=>Boolean(id)))
+  const windows = new Set(policies.filter(importedWindow).map(p=>p.id))
+  const responders = new Set([...rotas.flatMap(s=>[s.primary,s.backup]),...policies.filter(p=>!windows.has(p.id)).map(p=>p.owner)].filter((id): id is string=>Boolean(id)))
   const response = ordinary.responsePolicies?.at(-1)
   const fallbackRecipient=escalation ? rotas.find(r=>r.id===escalation.scheduleId)?.primary : unmatchedRotaPrimary(state,service,archive.schedules,now)?.primary
   const urgency=Object.fromEntries(['info','warning','critical'].map(severity=>
@@ -58,7 +60,7 @@ export async function intakePolicy(env: Bindings, access: NativeAccess, source: 
 
   return {endpoint,scope,authentication,unmatchedRecipient:fallbackRecipient??null,urgency,routing:ordinaryRouting,
     service, coordination:policies.map(({id,version,severity,action,owner,suppressionWindow,correlation})=>{
-      const effective=suppressionWindow ? Date.parse(suppressionWindow.start)<=now && now<Date.parse(suppressionWindow.end) ? 'suppress':'route' : action
+      const effective=suppressionWindow ? insideWindow(suppressionWindow,now) ? 'suppress':windows.has(id) ? 'unmatched':'route' : action
       const available=state.members.some(m=>m.id===owner && m.active && ['admin','responder'].includes(m.role))
       return {id,version,severity,action,owner,suppressionWindow:suppressionWindow??null,correlation:correlation??null,
         currentAction:effective==='route' && !available ? 'unmatched' : effective}

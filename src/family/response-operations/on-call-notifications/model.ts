@@ -6,6 +6,7 @@ import {coverage,scheduleServices,type Schedule} from '../schedules.ts';
 import {servicePolicy,type EscalationPolicy} from '../escalation.ts';
 import {fail,updateAdmissionDecision,type Alert,type Event,type State} from '../domain.ts';
 import {isPageAlert} from '../../../manual-pages/page-alert.ts';
+import {openingEvent} from '../imported-window.ts';
 import {memberNotificationRules,type Contact,type NotificationRule} from './rules.ts';
 
 /** The alert retains the recipients, rules and times held for each step of its notification run. */
@@ -215,7 +216,7 @@ function moveQuiet(state:State,alert:Alert,{quiet,edge}:QuietEdge,policies:Escal
   const prior = alert.onCall, running = prior?.state==='running';
   if(running)end(prior,'stopped',now,edge==='start'?quietedText(quiet):'Stopped: the quiet time ended');
   if(edge==='start'&&(quiet.mode==='hold'||!running)||alert.state!=='active'||alert.suppressed||alert.service===null||stopReason(state,alert))return;
-  const first = state.events.find(e=>e.id===alert.events[0]);if(!first)return;
+  const first = openingEvent(state,alert);if(!first)return;
   const t0 = Date.parse(edge==='start'?quiet.at:quietEnd(quiet)), urgency = alert.urgency??'high';
   // The person this escalation picked earlier may be off call by now.
   if(prior&&!alert.coordination?.assignee&&alert.owner===prior.assignee&&first.decision.owner!==alert.owner)alert.owner=null;
@@ -238,7 +239,7 @@ export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Sc
   for(const [id,eventId] of ids??[]) {
     const alert = state.alerts.find(a=>a.id===id);
     if(!alert||alert.state!=='active'||alert.suppressed||alert.service===null)continue;
-    const first = state.events.find(e=>e.id===alert.events[0]);
+    const first = openingEvent(state,alert);
     if(!first||liveQuiet(state,alert,now)?.mode==='hold')continue;
     if(eventId!==first.id){raiseOnCall(state,alert,eventId,policies,schedules,now,channels);continue;}
     if(alert.onCall)continue;

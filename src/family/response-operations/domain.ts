@@ -35,6 +35,7 @@ import { validateIntakeArchive, type IntakeSource, type IntakeReceipt } from '..
 import { reviewCommand, validateReviewFields, validateLifecycleEntry } from '../../reviews/review-controls.ts';
 import { dependencies, validateChangeArchive, type ChangeRecord, type ChangeSource } from "../../changes/model.ts";
 import { incidentControl, isResponseChange, validateIncidentControls } from "./incident-controls.ts";
+import { heldByImportedWindow, importedWindow, insideWindow, openingEvent } from "./imported-window.ts";
 import { validateTriageRecords, type TriageRecord } from "./triage.ts";
 import type { AlertUrgencyEntry, Urgency, UrgencyDecision, UrgencyRule } from '../../urgency/types.ts';
 import { admitAlertUrgency, declarationUrgency, serviceUrgency } from '../../urgency/model.ts';
@@ -296,7 +297,8 @@ export function route(state: State, signal: Signal, at=new Date().toISOString(),
   const policy = state.policies.find(
     (p) =>
       p.service === signal.service &&
-      (p.severity === "*" || p.severity === signal.severity),
+      (p.severity === "*" || p.severity === signal.severity) &&
+      (!importedWindow(p) || insideWindow(p.suppressionWindow, Date.parse(at))),
   );
   if (!policy)
     return {
@@ -433,7 +435,12 @@ export function admit(state: State, input: any, at = new Date().toISOString(), e
   if (alert) {
     const priorEvent=state.events.find(e=>e.id===alert.events.at(-1));
     const wasWindowed=priorEvent?.routingSnapshot.policies.some(p=>p.id===priorEvent.decision.policy&&(p.suppressionWindow||p.correlation));
-    if(signal.intent==='trigger'&&(wasWindowed||event.decision.correlation||state.policies.find(p=>p.id===event.decision.policy)?.suppressionWindow)){alert.suppressed=event.decision.action==='suppress';alert.owner=event.decision.owner;}
+    if(signal.intent==='trigger'&&(wasWindowed||event.decision.correlation||state.policies.find(p=>p.id===event.decision.policy)?.suppressionWindow)){
+      const opening=openingEvent(state,alert);
+      alert.suppressed=event.decision.action==='suppress';
+      // An imported window holds an alert that opened outside it without taking it from its responder.
+      if(!opening||heldByImportedWindow(opening)||![priorEvent,event].some(e=>e&&importedWindow(e.routingSnapshot.policies.find(p=>p.id===e.decision.policy))))alert.owner=event.decision.owner;
+    }
     admitUnderQuiet(state, alert, event);
     admitAlertUrgency(state, alert, event, created);
     if(event.intent==='trigger'&&event.decision.transformation?.priority)alert.priority=event.decision.transformation.priority;

@@ -9,6 +9,7 @@ import { decideResponse, historicalResponsePolicy, publishedResponsePolicy, resp
 import { latestRecovery, receiptForEvent, responseReceipt } from './receipts.ts';
 import type { ResponsePolicy } from './types.ts';
 import { isPageAlert } from '../manual-pages/page-alert.ts';
+import { openingEvent } from '../family/response-operations/imported-window.ts';
 import type { AlertUrgencyEntry } from '../urgency/types.ts';
 
 export { decideResponse, publishedResponsePolicy, responsePolicyAuditText } from './rules.ts';
@@ -59,7 +60,7 @@ export function finishResponseAdmission(state: State, alert: Alert, event: Event
     obligation.policy = decideResponse(policy, first ? responseAdmissionUrgency(state, alert, first) : 'high', first?.decision.transformation?.severity ?? first?.severity ?? 'critical', first?.decision.policy ?? null);
   }
   if (!event) return;
-  if (event.intent === 'trigger' && (alert.events[0] === event.id || raisedHigh(state, alert, event)) && !alert.suppressed && automatic) markOnCallStart(state,alert,event);
+  if (event.intent === 'trigger' && (openingEvent(state, alert)?.id === event.id || raisedHigh(state, alert, event)) && !alert.suppressed && automatic) markOnCallStart(state,alert,event);
   if (alert.state === 'recovered') {
     const recovered = state.events.find(e => alert.events.includes(e.id) && e.intent === 'recover');
     if (recovered && !obligation.stoppedAt) {

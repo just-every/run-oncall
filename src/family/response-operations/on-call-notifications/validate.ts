@@ -3,6 +3,7 @@ import {currentRecord,epochKeys,recordBase,runs} from './epoch.ts';
 import {problemQuiets,quietEnd} from '../../../quiet/model.ts';
 import {assignedText,onCallActor,pageChannel} from './model.ts';
 import {validatePolicy} from '../escalation.ts';
+import {openingEvent} from '../imported-window.ts';
 import {fail,type Alert,type Entry,type Event,type Incident,type State} from '../domain.ts';
 import {validateNotificationRules} from './rules.ts';
 
@@ -22,7 +23,7 @@ export function validOnCallEntry(state:State,incident:Incident,entry:Entry) {
 /** A run is one epoch from its first admission, or a high epoch from the raising trigger with the closed earlier epoch kept beside it. */
 export function validateOnCall(state:State,alert:Alert) {
   const run:any = alert.onCall;if(run===undefined)return;
-  const opened = state.events.find(e=>e.id===alert.events[0]);
+  const opened = openingEvent(state,alert);
   const after = run&&typeof run==='object'&&Object.hasOwn(run,'after') ? run.after : undefined;
   const quiet = after&&problemQuiets(state,alert).find(q=>q.id===after.quiet);
   if(after!==undefined) {
@@ -35,7 +36,7 @@ export function validateOnCall(state:State,alert:Alert) {
   const raise = run&&typeof run==='object'&&Object.hasOwn(run,'raise') ? run.raise : undefined;
   if(raise===undefined)return validateEpoch(state,alert,run,keys,first,run?.records);
   const event = state.events.find(e=>e.id===raise?.event);
-  if(!shape(raise,['event','prior'])||!event||event.intent!=='trigger'||event.id===first?.id||!alert.events.includes(event.id)||run.urgency!=='high'||!Array.isArray(run.records)||
+  if(!shape(raise,['event','prior'])||!event||event.intent!=='trigger'||event.id===alert.events[0]||!alert.events.includes(event.id)||run.urgency!=='high'||!Array.isArray(run.records)||
     raise.prior!==null&&(!shape(raise.prior,epochKeys)||raise.prior.urgency!=='low'||!['stopped','completed'].includes(raise.prior.state)))fail('Invalid on-call urgency raise');
   const current = (r:any) => typeof r?.id==='string'&&currentRecord(run,r);
   const earlier = run.records.filter((r:any)=>!current(r));
