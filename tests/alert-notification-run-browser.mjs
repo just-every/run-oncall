@@ -24,7 +24,14 @@ export async function alertNotificationRunBrowser(page,context,{worker,setTime})
  await request('/api/members/'+backup.id+'/notification-rules',{revision:0,contacts:[{...contacts[0],address:'synthetic-backup@example.test'}],rules:[rules[1]]});
  const rotation=members=>({anchorLocal:'2026-01-01T00:00',periodDays:1,members,ambiguity:'earlier'});
  const schedule=await request('/api/paging/schedules',{id:service,name:'Support rota',service,revision:0,timezone:'UTC',validFrom:'2026-01-01T00:00:00.000Z',validUntil:null,primary:rotation([primary.id]),backup:rotation([backup.id]),overrides:[]});
- await request('/api/paging/policies',{service,scheduleId:schedule.id,revision:0,primaryWaitSeconds:300,backupWaitSeconds:180,retrySeconds:10,maxAttempts:1});
+ // Agreeing with the suggested waits puts them in force; before that the backup is never paged.
+ await page.goto(worker.origin+'/on-call/'+schedule.id);await page.getByText('Paging policy',{exact:true}).click();
+ await expect(page.getByText('Until you save them, the backup is not paged.')).toBeVisible();
+ await page.getByRole('button',{name:'Page the backup after these waits',exact:true}).click();
+ await expect(page.getByText('Primary, then backup.')).toBeVisible();
+ const agreed=(await request('/api/paging/state')).policies.find(row=>row.service===service);
+ assert.deepEqual([agreed.revision,agreed.secondStep,agreed.primaryWaitSeconds,agreed.backupWaitSeconds],[1,'backup',180,300]);
+ await request('/api/paging/policies',{service,scheduleId:schedule.id,revision:1,primaryWaitSeconds:300,backupWaitSeconds:180,retrySeconds:10,maxAttempts:1});
  const key=randomBytes(32).toString('hex');
  await request('/api/intake/sources',{id:service,name:'Synthetic support monitoring',provider:'pagerduty',service,key,revision:0},201);
  await setTime(start);

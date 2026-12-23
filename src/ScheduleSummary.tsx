@@ -1,9 +1,10 @@
 import {autosaveRequest,useAutosave} from './app/autosave/useAutosave'
 import {SavedState,SaveFeedback} from './app/autosave/SavedState'
 import {useViewAnchor} from './app/useViewAnchor'
-import {FailureLine,useActionFailure} from './app/FailureLine'
+import {FailureLine,failureMessage,useActionFailure} from './app/FailureLine'
 import { useEffect,useState } from 'react'
 import {type Coverage, type Schedule} from './family/response-operations/schedules'
+import {servicePolicy} from './family/response-operations/escalation'
 import type { State } from './family/response-operations/domain'
 import {RotaStartTime} from './on-call/time'
 
@@ -54,7 +55,7 @@ export function ScheduleNowNext({schedule,state,coverageUntil,request}:ReadProps
 
 const escalationFields = ['primaryWaitSeconds','backupWaitSeconds','retrySeconds','maxAttempts'] as const;
 const escalationLabels = {primaryWaitSeconds:'Primary wait (seconds)',backupWaitSeconds:'Backup wait (seconds)',retrySeconds:'Retry (seconds)',maxAttempts:'Maximum attempts'};
-function EscalationSummary({schedule,policies,admin,request,onSaveStart,showCalendar=true}:{showCalendar?:boolean;schedule:Schedule;policies:import("./family/response-operations/escalation").EscalationPolicy[];admin:boolean;request:(path:string,data?:unknown)=>Promise<any>;onSaveStart?:()=>void;onSaved?:()=>void}) {
+function EscalationSummary({schedule,policies,admin,request,onSaveStart,onSaved,showCalendar=true}:{showCalendar?:boolean;schedule:Schedule;policies:import("./family/response-operations/escalation").EscalationPolicy[];admin:boolean;request:(path:string,data?:unknown)=>Promise<any>;onSaveStart?:()=>void;onSaved?:()=>void}) {
  const policy=policies.find(p=>p.service===schedule.service);
  const snapshot=(policies:import("./family/response-operations/escalation").EscalationPolicy[])=>{
   const policy=policies.find(p=>p.service===schedule.service)??{scheduleId:schedule.id,revision:0,secondStep:'backup',primaryWaitSeconds:180,backupWaitSeconds:300,retrySeconds:10,maxAttempts:3};
@@ -65,11 +66,21 @@ function EscalationSummary({schedule,policies,admin,request,onSaveStart,showCale
   const result=await autosaveRequest('/api/paging/policies',{service:schedule.service,scheduleId:values.scheduleId,secondStep:values.secondStep,revision,...Object.fromEntries(escalationFields.map(field=>[field,Number(values[field])]))});
   return snapshot([result]);
  }});
+ // The fields show suggested waits before anything is saved; agreeing with them must be a save too.
+ const [starting,setStarting]=useState(false),[refused,setRefused]=useState('');
+ const start=async()=>{
+  setStarting(true);setRefused('');
+  try{await autosaveRequest('/api/paging/policies',{service:schedule.service,scheduleId:schedule.id,secondStep:'backup',revision:0,...Object.fromEntries(escalationFields.map(field=>[field,Number(save.values[field])]))});onSaved?.();}
+  catch(error){setRefused(failureMessage(error));}
+  finally{setStarting(false);}
+ };
  return <section className="scheduling-panel scheduling-summary">
  {showCalendar&&<><p className="scheduling-feed"><a href={`/api/schedules/${encodeURIComponent(schedule.id)}/calendar.ics`}>Open private ICS feed (next 7 days)</a></p><p>The feed uses your session. Download it into a calendar; no bearer URL or public feed is created.</p></>}
  <h2>Who to contact, in order</h2>
- <p>{!policy?'Save the waits to set an escalation policy. Until then, matching paging rules apply to the assigned responder in one step.':policy.secondStep==='none'?'One primary step.':policy.secondStep==='primary'?'Two primary steps.':'Primary, then backup.'} Oncall follows the notification rules for each step.</p>
+ <p>{!policy?'These waits are not in use yet. Until you save them, the backup is not paged.':policy.secondStep==='none'?'One primary step.':policy.secondStep==='primary'?'Two primary steps.':'Primary, then backup.'} Oncall follows the notification rules for each step.</p>
  <div className="scheduling-escalation autosave-form"><fieldset disabled={!admin}>{escalationFields.map(field=><div key={field}><label className="scheduling-field"><span>{escalationLabels[field]} <SavedState state={save.states[field]}/></span><input aria-label={escalationLabels[field]} type="number" required min="1" value={save.values[field]} onChange={e=>save.change(field,e.target.value,'text')} onBlur={()=>save.blur(field)}/></label><SaveFeedback state={save.states[field]} retry={()=>save.retry(field)} useMine={()=>save.useMine(field)}/></div>)}</fieldset></div>
+ {!servicePolicy(policies,schedule.service)&&admin&&<p><button type="button" className="primary" disabled={starting||Object.values(save.states).some(state=>state?.status==='pending')} onClick={()=>void start()}>Page the backup after these waits</button></p>}
+ {refused&&<p role="alert">{refused}</p>}
  </section>;
 }
 

@@ -10,11 +10,12 @@ import {useViewAnchor} from '../app/useViewAnchor';
 import {request, HttpFailure, InterruptedTransport} from '../useWorkspace';
 import {ScheduleNowNext, ScheduleSummary} from '../ScheduleSummary';
 import {usePagingChannels} from '../paging/usePagingChannels';
+import {pagingEnabled} from '../paging/words';
 import {ScheduleCoordination} from '../schedule-coordination/Controls';
 import {ReviewedChange} from '../schedule-coverage/ReviewedChange';
 import type {ScheduleReview} from '../schedule-coverage/review';
 import type {Member, State} from '../family/response-operations/domain';
-import {policyServices} from '../family/response-operations/escalation';
+import {policyServices, servicePolicy} from '../family/response-operations/escalation';
 import {coverage, resolveLocal, scheduleServices, type Coverage, type Schedule} from '../family/response-operations/schedules';
 import type {PagingArchive} from '../family/response-operations/paging-archive';
 import {teamCoverage,memberPTO} from '../teams/model';
@@ -56,6 +57,9 @@ export function RotaPage({id, state, actor, value, pagingRevision, refresh, edit
   }, [id, from]);
   useEffect(() => {void load().catch(error => failures.show(error, {read: true, target: null, retry: load}));return () => {++generation.current;};}, [load, state, pagingRevision]);
   const changed = async () => {await refresh();await load();};
+  // Without a saved policy a page stops at the first person, while the form below already shows waits.
+  const backupUnpaged = !data || !schedule || !paging.channels || !pagingEnabled(paging.channels) ? [] : scheduleServices(schedule).filter(service => !servicePolicy(data.policies, service)
+    && !(state.scheduleRecords ?? []).some(record => record.kind === 'direct-escalation' && record.active && record.data.services.includes(service)));
   const canEdit = !!schedule && (schedule.services?.length?actor.role==='admin':teamCoverage(state, actor, schedule.service)), responsive = ['admin','responder'].includes(actor.role);
   const person = (id: string | null) => state.members.find(person => person.id === id);
   const shifts: OnCallBand[] = windows.flatMap((window, index) => (['primary','backup'] as const).map(role => ({role, member: window[role] && person(window[role]) ? {id: window[role]!, name: person(window[role])!.name} : null, from: new Date(window.at).toISOString(), to: new Date(windows[index + 1]?.at ?? from + 14 * 86_400_000).toISOString()})));
@@ -128,6 +132,7 @@ export function RotaPage({id, state, actor, value, pagingRevision, refresh, edit
       <div className="oc-rota-actions">{canEdit && <button type="button" onClick={openCover}>Cover a shift</button>}{responsive && <button type="button" onClick={() => openSwap()}>Request a swap</button>}</div>
       {schedule.overrides.length > 0 && <section className="oc-card"><h2>Cover</h2><ul className="oc-cover-list">{schedule.overrides.filter(override=>Date.parse(override.start)<from+14*86_400_000&&Date.parse(override.end)>from).map(override => <li key={override.id}><div><strong>{person(override.member)?.name ?? 'Nobody on call'}</strong><p>{override.role} · {shortTime(override.start, schedule.timezone)} – {shortTime(override.end, schedule.timezone)}</p></div>{canEdit && <Tooltip label="Remove cover"><button type="button" aria-label="Remove cover" onClick={() => {setSheet('cover');void reviewChange({...schedule, overrides:schedule.overrides.filter(row => row.id !== override.id)});}}>×</button></Tooltip>}</li>)}</ul></section>}
       <div className="oc-coordination"><ScheduleCoordination rotaPage onRequestSwap={() => openSwap()} schedule={schedule} state={state} actor={actor} onChanged={changed}/></div>
+      {backupUnpaged.length > 0 && <p data-backup-unpaged>The backup is not paged yet{scheduleServices(schedule).length > 1 && ' for ' + backupUnpaged.map(id => state.services.find(service => service.id === id)?.name ?? id).join(', ')}. Open <strong>Paging policy</strong> to set how long Oncall waits before it pages them.</p>}
       <details className="oc-card oc-paging"><summary>Paging policy</summary>{policyGroups(schedule,data?.policies??[]).map((services,_,groups)=><div key={services[0]}>
         {groups.length>1&&<h3>{services.map(id=>state.services.find(service=>service.id===id)?.name??id).join(', ')}</h3>}
         <ScheduleSummary showCalendar={false} schedule={{...schedule,service:services[0]}} policies={data?.policies ?? []} admin={canEdit} request={request} onSaved={() => {void load();}}/></div>)}</details>
