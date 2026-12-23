@@ -97,7 +97,7 @@ export async function adoptionConsent() {
     const request=await waiting(await bind('a'.repeat(64)))
     assert.ok(request.summary.items.some(item=>item.includes('Pingdom “Ticket page check”')),JSON.stringify(request.summary))
     assert.ok(request.summary.items.some(item=>item.includes('Ticket exchange')))
-    const other=await w.tool('oncall.services.create',{id:'unrelated',name:'Unrelated',environment:'production',owner:null,runbook:[],pager:'',dependencies:[],revision:0,idempotency_key:randomUUID()},{scope:'services:write'})
+    const other=await w.tool('oncall.services.create',{id:'unrelated',name:'Unrelated',environment:'production',owner:null,runbook:[],pager:'',revision:0,idempotency_key:randomUUID()},{scope:'services:write'})
     assert.equal(other.result?.isError,false,JSON.stringify(other))
     const pressed=await w.http('/agents/api/approvals/'+request.id+'/approve',{revision:request.revision,summary_sha256:request.summary_sha256})
     assert.equal((await pressed.json()).approval.state,'executed','Unrelated work leaves a waiting monitor approval valid')
