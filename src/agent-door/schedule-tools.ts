@@ -1,7 +1,8 @@
 import type { Bindings } from '../auth.server'
 import type { Entry, State } from '../family/response-operations/domain'
 import { fail } from '../family/response-operations/domain'
-import { coverage, preview, validateSchedule, type Schedule } from '../family/response-operations/schedules'
+import { coverage, coverageSpans, preview, validateSchedule, type Coverage, type CoverageSpan, type Schedule } from '../family/response-operations/schedules'
+import { onCallLine } from './coordination-summary'
 import { bound, canonical, pagingSnapshot, putSchedule, type PagingSnapshot } from '../paging-store'
 import { reviewSchedule, type ScheduleReview } from '../schedule-coverage/review'
 import { scheduleChanges } from '../schedule-coordination/model'
@@ -164,14 +165,47 @@ function changedPeople(proposal: Proposal) {
   return proposal.access.state.members.filter(row => ids.has(row.id)).map(row => `${row.name} (${row.id})`)
 }
 
+const shownChanges = 14
+/** Who has the watch, in words a person can check before approving. Fixed by the proposal alone, so the
+ * same text is rebuilt when the approval runs. Without an old schedule every period is new. */
+function watchLines(old: Schedule | undefined, next: Schedule, members: State['members'], from: number, to: number): string[] {
+  const day = new Intl.DateTimeFormat('en-GB', { timeZone: next.timezone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  const name = (id: string | null, empty: string) => id === null ? empty : members.find(row => row.id === id)?.name ?? id
+  const pair = (value?: Coverage) => `${name(value?.primary ?? null, 'nobody')} first, ${name(value?.backup ?? null, 'nobody')} second`
+  const after = coverageSpans(next, members, from, to), before = old ? coverageSpans(old, members, from, to) : []
+  // Both lists run forward in time, and so do the edges.
+  const reader = (spans: CoverageSpan[]) => { let index = 0; return (time: number) => { while (index + 1 < spans.length && spans[index + 1].start <= time) index++; return spans[index]?.coverage } }
+  const readAfter = reader(after), readBefore = reader(before)
+  const edges = [...new Set([...after, ...before].flatMap(span => [span.start, span.end]))].sort((a, b) => a - b)
+  const periods: { start: number; end: number; now: string; was: string }[] = []
+  for (let index = 0; index + 1 < edges.length; index++) {
+    const now = pair(readAfter(edges[index])), was = old ? pair(readBefore(edges[index])) : '', last = periods.at(-1)
+    if (last && last.now === now && last.was === was) last.end = edges[index + 1]
+    else periods.push({ start: edges[index], end: edges[index + 1], now, was })
+  }
+  const changed = periods.filter(row => row.now !== row.was), more = changed.length - shownChanges
+  // A change within one day names that day once.
+  const span = (start: number, end: number) => { const a = day.format(start), b = day.format(end); return `${a} to ${a.slice(0, -5) === b.slice(0, -5) ? b.slice(-5) : b}` }
+  const range = span(from, to)
+  return [
+    ...changed.slice(0, shownChanges).map(row => `${span(row.start, row.end)}: ${row.now}${row.was && ` (before: ${row.was})`}`),
+    ...(more > 0 ? [`${more} more ${more === 1 ? 'change' : 'changes'} until ${day.format(changed.at(-1)!.end)}`] : []),
+    old ? changed.length ? `Everything else from ${range} stays as it is` : `Nobody’s watch changes from ${range}` : `Shown from ${range}`,
+    `Times are ${next.timezone} time`,
+  ].map(line => onCallLine + line)
+}
+
 function changeSummary(proposal: Proposal) {
   const service = proposal.access.state.services.find(row => row.id === proposal.schedule.service)!
   const participants = changedPeople(proposal)
+  const added = proposal.next.overrides.at(-1)
+  const [from, to] = proposal.review ? [proposal.review.from, proposal.review.to] : [Date.parse(added!.start), Date.parse(added!.end)]
   return {
     target: { id: proposal.schedule.id, name: proposal.schedule.name }, recipients: participants,
     items: [`Coordination schedule for ${service.name} (${service.id}); ${reach}`, `Native revision ${proposal.schedule.revision} → ${proposal.next.revision}`,
       ...(participants.length ? [`Changed coverage participants: ${participants.join(', ')}`] : ['No named participant assignment changes in the evaluated proposal']),
       ...(proposal.review ? [`Review SHA-256 ${proposal.review.digest}; range ${new Date(proposal.review.from).toISOString()} to ${new Date(proposal.review.to).toISOString()}`] : proposal.next.overrides.slice(proposal.schedule.overrides.length).map(row => `${row.role} override ${row.start} to ${row.end}; ${row.member === null ? 'explicit coverage gap' : proposal.access.state.members.find(person => person.id === row.member)?.name ?? row.member}`)),
+      ...watchLines(proposal.schedule, proposal.next, proposal.access.state.members, from, to),
     ],
   }
 }
@@ -187,6 +221,7 @@ function createSummary(proposal: NewSchedule, ctx: ToolContext) {
     items: [`Create coordination schedule for ${service.name} (${service.id}); native revision 0 → 1; ${reach}`,
       `Current primary: ${holder(now.primary)}; current backup: ${holder(now.backup)}`,
       ...(participants.length ? [`Schedule participants: ${participants.join(', ')}`] : ['No named participant assignments']),
+      ...watchLines(undefined, next, access.state.members, Date.parse(next.validFrom), Math.min(Date.parse(next.validFrom) + 28 * 86_400_000, next.validUntil === null ? Infinity : Date.parse(next.validUntil))),
     ],
   }
 }
@@ -222,7 +257,7 @@ export function scheduleTools(env: Bindings): ToolDefinition[] {
   const mutations = (['update', 'override'] as const).map(operation => {
     const prepare = (args: Record<string, unknown>, ctx: ToolContext) => operation === 'update' ? reviewed(env, ctx, args, true) : overridden(env, ctx, args)
     return {
-      name: `oncall.schedules.${operation}`, title: operation === 'update' ? 'Apply a reviewed coordination schedule' : 'Add a coordination coverage override',
+      name: `oncall.schedules.${operation}`, title: operation === 'update' ? 'Change who is on call' : 'Change who is on call for a time',
       description: operation === 'update' ? 'Update an existing schedule using the exact digest returned by oncall.schedules.review for the complete proposal, current workspace and range. A digest is change-review evidence, never person approval. Later alerts can page the people it puts on call.' : 'Append a native primary or backup override to an existing schedule at its exact native revision. Explicit empty coverage uses member:null. Later alerts can page the person it puts on call.',
       scope: 'schedules:write', readOnly: false, untrusted: true, classes: ['standard', 'sensitive', 'live'], clauses: operation === 'update' ? ['OC-011', 'OC-024', 'OC-077'] : ['OC-003', 'OC-011', 'OC-012', 'OC-024', 'OC-053'],
       inputSchema: operation === 'update' ? object({ ...reviewFields, digest: { type: 'string', pattern: '^[a-f0-9]{64}$' } }) : object({ id, revision, override }), outputSchema: { type: 'object' }, revisionType: 'integer',
@@ -239,7 +274,7 @@ export function scheduleTools(env: Bindings): ToolDefinition[] {
   })
   return [
     {
-      name: 'oncall.schedules.create', title: 'Create a coordination schedule', description: 'Create a native schedule with an unused identity and initial revision 0, within the granted service and owning-team authority. This preserves the existing native machine schedule capability. The rota has one time zone; coverage returns UTC windows. Without a saved escalation, an unassigned alert goes once to the primary on call, or to nobody if live rotas for the service disagree. oncall.policies.save_rota adds the backup. Subsequent updates require a native review digest.',
+      name: 'oncall.schedules.create', title: 'Create an on-call rota', description: 'Create a native schedule with an unused identity and initial revision 0, within the granted service and owning-team authority. This preserves the existing native machine schedule capability. The rota has one time zone; coverage returns UTC windows. Without a saved escalation, an unassigned alert goes once to the primary on call, or to nobody if live rotas for the service disagree. oncall.policies.save_rota adds the backup. Subsequent updates require a native review digest.',
       scope: 'schedules:write', readOnly: false, untrusted: true, classes: ['standard', 'sensitive', 'live'], clauses: ['OC-003', 'OC-011', 'OC-012', 'OC-024', 'OC-053'],
       inputSchema: object({ schedule: { ...scheduleSchema, properties: { ...scheduleSchema.properties, revision: { type: 'integer', const: 0 } } } }), outputSchema: { type: 'object' }, revisionType: 'integer',
       revision: (args, ctx) => nativeCall(async () => { await created(env, ctx, args); return 0 }),

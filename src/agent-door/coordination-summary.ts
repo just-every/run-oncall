@@ -2,6 +2,9 @@ import type {ApprovalDisplaySummary, ApprovalSummary} from '../modules/agent-doo
 import type {Incident, State} from '../family/response-operations/domain';
 import {incidentStateLabel, severityLabel, urgencyLabel} from '../reviews/display';
 
+/** Marks the lines of a rota change that say who has the watch. */
+export const onCallLine = 'On call: ';
+
 /** Display only: original arguments, revision and raw summary retain custody. */
 export function coordinationSummary(operation: string, args: Record<string, unknown>, state: Pick<State, 'members' | 'services'>, incident?: Incident): string[] {
   const service = state.services.find(row => row.id === (incident?.service ?? args.service));
@@ -52,6 +55,12 @@ export function coordinationSummary(operation: string, args: Record<string, unkn
 /** Project existing saved summaries too, without changing their approval hash. */
 export async function presentCoordinationSummary(db: D1Database, tool: string, summary: ApprovalDisplaySummary): Promise<ApprovalSummary | undefined> {
   const operation = tool.replace(/^oncall\./, '');
+  if (/^schedules\.(create|update|override)$/.test(operation) && 'items' in summary) {
+    const watch = summary.items?.filter(item => item.startsWith(onCallLine)).map(item => item.slice(onCallLine.length)) ?? [];
+    const service = /schedule for (.+) \([^()]+\); /.exec(summary.items?.[0] ?? '')?.[1];
+    // Requests held before these lines existed keep their recorded summary.
+    return watch.length ? {target:summary.target, items:[...(service ? [`Alerts for ${service} can page whoever is on call.`] : []), ...watch]} : undefined;
+  }
   if (!['incidents.declare', 'incidents.update', 'incidents.acknowledge', 'incidents.resolve', 'notes.add', 'reviews.update', 'actions.create', 'actions.submit'].includes(operation) || !('items' in summary)) return;
   if (summary.items?.[0] === 'Return the current link only') return {target:summary.target, items:summary.items};
   const args: Record<string, unknown> = {};;
