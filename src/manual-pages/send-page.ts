@@ -4,6 +4,7 @@ import {startOnCall, pageChannel, unmatchedRotaPrimary, type OnCallRun} from '..
 import {currentDirect, boundary} from '../family/response-operations/on-call-notifications/direct';
 import {reach, type Reach} from '../family/response-operations/on-call-notifications/reach';
 import {memberNotificationRules} from '../family/response-operations/on-call-notifications/rules';
+import {available} from '../schedule-coordination/direct';
 import {coverage} from '../family/response-operations/schedules';
 import {servicePolicy} from '../family/response-operations/escalation';
 import {pagingInputs} from '../paging/channels';
@@ -91,15 +92,16 @@ function plannedSteps(snapshot: PagingSnapshot, run: OnCallRun): Slot[] {
       ? run.records.filter(record => record.step === run.step).map(record => record.member) : level.targets.map(target => target.member))
       .map(member => ({step: index + 1, role: 'responder' as const, member, at: boundary(run.startedAt, timing, index)})));
   }
-  const at = Date.parse(run.secondStepAt), role = run.policy.secondStep;
-  if (run.step === 2 || role === 'none') return [];
+  const at = Date.parse(run.secondStepAt), {secondStep: role, thirdStep: named} = run.policy, slots: Slot[] = [];
   const schedule = snapshot.archive.schedules.find(row => row.id === run.policy.scheduleId);
-  return [{step: 2, role, member: (schedule && coverage(schedule, state.members, at)[role]) ?? null, at}];
+  if (run.step === 1 && role !== 'none') slots.push({step: 2, role, member: (schedule && coverage(schedule, state.members, at)[role]) ?? null, at});
+  if (run.step < 3 && named) slots.push({step: 3, role: 'responder', member: available(state, named) ? named : null, at: boundary(run.startedAt, run.policy, 2)});
+  return slots;
 }
 
 async function describe(env: Bindings, snapshot: PagingSnapshot, incident: Incident, alert: Alert, rows: Delivery[], outcome: PageOutcome, now: number, names: Names, probe: boolean): Promise<PageResult> {
   const state = snapshot.workspace, run = alert.onCall!, channels = pagingInputs(env);
-  const roleOf = (step: number) => run.policy.secondStep === 'direct' ? 'responder' as const : step === 1 ? 'primary' as const : run.policy.secondStep === 'primary' ? 'primary' as const : 'backup' as const;
+  const roleOf = (step: number) => run.policy.secondStep === 'direct' || step === 3 ? 'responder' as const : step === 1 ? 'primary' as const : run.policy.secondStep === 'primary' ? 'primary' as const : 'backup' as const;
   const recipients: PageRecipient[] = [];
   const reaches = new Map<string, Reach>();
   const canReach = async (id: string) => {
@@ -145,13 +147,13 @@ function sentence(outcome: PageOutcome, recipients: PageRecipient[], run: OnCall
   const sent = recipients.filter(item => item.status === 'accepted'), next = recipients.filter(item => ['queued', 'sending', 'retry'].includes(item.status));
   const soon = next.filter(item => Date.parse(item.at) <= now + 60_000), delayed = next.filter(item => !soon.includes(item));
   const later = recipients.filter(item => item.status === 'planned');
-  const first = Math.min(...later.map(item => Date.parse(item.at)));
+  const [first, ...then] = [...new Set(later.map(item => item.at))].sort().map(at => ({who: unique(later.filter(item => item.at === at)), at: shortUtc(Date.parse(at))}));
   return [
     outcome === 'already_paged' ? `This incident was already paged. ${run.outcome}.` : outcome === 'already_paging' ? 'This incident is already being paged.' : '',
     sent.length ? `The sender accepted the message for ${unique(sent)}. That does not show it arrived.` : '',
     soon.length ? `Paging ${unique(soon)}: the message leaves within about a minute.` : '',
     delayed.length ? `${unique(delayed)}: paged at ${shortUtc(Math.min(...delayed.map(item => Date.parse(item.at))))}, as their own rules ask.` : '',
-    later.length ? `If nobody acknowledges, ${unique(later)} ${sent.length || next.length ? 'is' : 'is the first person'} paged at ${shortUtc(first)}.` : '',
+    first ? `If nobody acknowledges, ${first.who} ${sent.length || next.length ? 'is' : 'is the first person'} paged at ${first.at}${then.map(row => `, then ${row.who} at ${row.at}`).join('')}.` : '',
     why ? `${why}.` : '',
   ].filter(Boolean).join(' ');
 }

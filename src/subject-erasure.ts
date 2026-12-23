@@ -7,6 +7,7 @@ import {runs as onCallRuns} from './family/response-operations/on-call-notificat
 import { addressRanges } from './move-in/address-match'
 import { upgradeD1ImportErasureIndex } from './modules/import-kit/src/d1/index'
 import { validateSchedule } from './family/response-operations/schedules'
+import { validatePolicy } from './family/response-operations/escalation'
 import { eraseManualMember } from './manual-pages/archive'
 import { eraseDeadlineMember } from './incident-deadlines/archive'
 import { eraseBusinessMember } from './business-status/model'
@@ -263,7 +264,16 @@ export async function eraseSubject({secret,db,state,actor,guard,input,kind,id,im
      statements.push(guardStatement(db,'EXISTS(SELECT 1 FROM paging_schedules WHERE id=? AND data=?)',row.id,row.data),db.prepare('UPDATE paging_schedules SET data=?,revision=? WHERE id=?').bind(JSON.stringify(schedule),schedule.revision,row.id));ptoChanged=true
     }
    }
-   if(ptoChanged){remember('paging_schedules');remember('paging_control');statements.push(guardStatement(db,'EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)',pagingControl!.revision),db.prepare('UPDATE paging_control SET revision=revision+1 WHERE id=1'))}
+   // The third step named only this person, so it ends with them.
+   let namedStep=false
+   for(const row of (await db.prepare("SELECT service,data FROM paging_policies WHERE json_extract(data,'$.thirdStep')=?").bind(id).all<{service:string;data:string}>()).results){
+    const {thirdStep,...rest}=validatePolicy(JSON.parse(row.data)),policy={...rest,revision:rest.revision+1}
+    updated.paging_policies=(updated.paging_policies??0)+1;namedStep=true
+    statements.push(guardStatement(db,'EXISTS(SELECT 1 FROM paging_policies WHERE service=? AND data=?)',row.service,row.data),db.prepare('UPDATE paging_policies SET data=?,revision=? WHERE service=?').bind(JSON.stringify(policy),policy.revision,row.service))
+   }
+   if(namedStep)remember('paging_policies')
+   if(ptoChanged)remember('paging_schedules')
+   if(ptoChanged||namedStep){remember('paging_control');statements.push(guardStatement(db,'EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)',pagingControl!.revision),db.prepare('UPDATE paging_control SET revision=revision+1 WHERE id=1'))}
    for(const alert of state.alerts)eraseOnCallMember(alert,id);remember('oc_alerts')
    for(const entry of state.audit)if(entry.actor===id){
     if(entry.kind==='checklist-standing')removeStanding(state,entry)

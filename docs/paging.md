@@ -45,7 +45,20 @@ The line at the top of every page says who wakes people here, and [Readiness](re
 
 A page counts as answered when its sender accepted it and the person it went to acknowledged the alert or its incident themselves. An agent's acknowledgment does not count. Changing the escalation of a service asks for a new test. An answered page shows that the way worked that day. It does not measure delivery, and Oncall sends mail and texts only: it never phones. When to give up the other pager stays your decision.
 
-The scheduled job processes due email rules once. When an alert's email and text rules have the same due time, email goes first. A saved escalation policy controls when the next step begins and whether it pages the primary again or the backup. Rules whose delay falls outside their step are skipped. When there is no saved policy, the assigned person's matching rules run as one step. When a later trigger raises an open alert from low to high urgency, the high-urgency rules start from that trigger, at the first step of the same escalation policy. Low-urgency pages already sent stay in the log and pending ones stop. An acknowledged, resolved or recovered alert gets no new pages. Acknowledgment, resolution or source recovery stops later pages. The email contains the alert title, service, urgency, a link to the alert and the evidence link its source sent, if any. Someone without a sign-in can still open that evidence where the other tool allows it. The alert's delivery log shows the provider outcome, including refusal or failure.
+The scheduled job processes due email rules once. When an alert's email and text rules have the same due time, email goes first. A saved escalation policy controls when the next step begins and whether it pages the primary again or the backup. It can also name [one more person](#name-one-more-person-when-nobody-answers). Rules whose delay falls outside their step are skipped. When there is no saved policy, the assigned person's matching rules run as one step. When a later trigger raises an open alert from low to high urgency, the high-urgency rules start from that trigger, at the first step of the same escalation policy. Low-urgency pages already sent stay in the log and pending ones stop. An acknowledged, resolved or recovered alert gets no new pages. Acknowledgment, resolution or source recovery stops later pages. The email contains the alert title, service, urgency, a link to the alert and the evidence link its source sent, if any. Someone without a sign-in can still open that evidence where the other tool allows it. The alert's delivery log shows the provider outcome, including refusal or failure.
+
+### Name one more person when nobody answers
+
+A rota escalation pages the primary, then the backup, and then it ends. To add one named person after them, open the rota from **On call**, open **Paging policy** and choose who under **If nobody has answered, page**. An agent sets the same person with `thirdStep` in `oncall.policies.save_rota`.
+
+* Oncall pages that person when the backup wait ends and nobody has acknowledged. Their own notification rules apply, for as long again as the backup wait. Then the escalation ends.
+* It stays the same person whoever is on call. Choose an active responder or administrator, and ask them first.
+* **Nobody else** takes the step away. Escalations saved without a person work as before, and no update adds one.
+* An alert that is already being escalated keeps the steps it started with.
+* When that person is deactivated or becomes a viewer, the third step records that nobody could be paged. Erasing them removes the step.
+* It needs a second step, so an escalation with only a primary step cannot have one.
+
+Before you go back to a version of Oncall without this step, choose **Nobody else** on every rota. An older version refuses an archive that holds a third step, including the record of an alert that used one.
 
 ### Page about an incident no check caught
 

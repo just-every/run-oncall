@@ -1,5 +1,5 @@
-import {directPolicies,type DirectPolicy} from '../../../schedule-coordination/direct.ts'
-import {boundary,currentDirect,enterLevel,totalSteps,type DirectTiming} from './direct.ts'
+import {available,directPolicies,type DirectPolicy} from '../../../schedule-coordination/direct.ts'
+import {boundary,currentDirect,enterLevel,totalSteps,type DirectTiming,type RotaTiming} from './direct.ts'
 import {epochKeys,raisedText,recordBase,runs,type OnCallAfter,type OnCallEpoch,type OnCallRaise} from './epoch.ts';
 import {liveQuiet,quietEnd,type Quiet} from '../../../quiet/model.ts';
 import {coverage,scheduleServices,type Schedule} from '../schedules.ts';
@@ -16,7 +16,7 @@ export type OnCallRecord = {
 };
 export type OnCallRun = {
   id:string; paging:'off'; automatic:false; label:'no sender'; state:'running'|'stopped'|'completed';
-  policy:DirectTiming|{retrySeconds:number;maxAttempts:number;service:string;revision:number;scheduleId:string;secondStep:'backup'|'primary'|'none';primaryWaitSeconds:number;backupWaitSeconds:number};
+  policy:DirectTiming|RotaTiming;
   urgency:'high'|'low'; incident:string|null; assignee:string|null;
   startedAt:string; secondStepAt:string; endsAt:string; step:number; endedAt:string|null; outcome:string; records:OnCallRecord[];
   /** Present when a later trigger in the generation raised the alert to high urgency and the run restarted at that event. */
@@ -126,7 +126,7 @@ function assignRotaPrimary(state:State,alert:Alert,first:Event,schedules:Schedul
 }
 
 // Without a saved escalation policy the assignee's email and text rules have one step.
-function rulePolicy(state:State,service:string,member:string|null,urgency:OnCallRun['urgency'],channels:EnabledChannels):Exclude<OnCallRun['policy'],DirectTiming>|undefined {
+function rulePolicy(state:State,service:string,member:string|null,urgency:OnCallRun['urgency'],channels:EnabledChannels):RotaTiming|undefined {
   if(!member)return;
   const {contacts,rules} = memberNotificationRules(state,member);
   const delays = rules.filter(rule=>{
@@ -137,7 +137,7 @@ function rulePolicy(state:State,service:string,member:string|null,urgency:OnCall
   return {service,scheduleId:'',revision:0,secondStep:'none',primaryWaitSeconds:(Math.max(...delays)+1)*60,backupWaitSeconds:1,retrySeconds:1,maxAttempts:1};
 }
 
-type Escalation = {direct:DirectPolicy} | {direct?:undefined;policy:Exclude<OnCallRun['policy'],DirectTiming>;target:string|null};
+type Escalation = {direct:DirectPolicy} | {direct?:undefined;policy:RotaTiming;target:string|null};
 // The saved configuration now. Only an opening admission may assign the rota primary.
 function chooseEscalation(state:State,alert:Alert,policies:EscalationPolicy[],schedules:Schedule[],t0:number,urgency:OnCallRun['urgency'],channels:EnabledChannels,first:Event|null):Escalation|undefined {
   const saved = servicePolicy(policies,alert.service!);
@@ -170,10 +170,10 @@ function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,now:num
     return alert.onCall=run;
   }
   const {policy,target} = escalation;
-  const {revision,scheduleId,secondStep,primaryWaitSeconds,backupWaitSeconds,retrySeconds,maxAttempts} = policy;
+  const {revision,scheduleId,secondStep,primaryWaitSeconds,backupWaitSeconds,retrySeconds,maxAttempts,thirdStep} = policy;
   const incident = runIncident(state,alert,raise);
   const run:OnCallRun = {id:'on-call:'+alert.id,paging:'off',automatic:false,label:'no sender',state:'running',
-    policy:{service:alert.service!,revision,scheduleId,secondStep,primaryWaitSeconds,backupWaitSeconds,retrySeconds,maxAttempts},
+    policy:{service:alert.service!,revision,scheduleId,secondStep,primaryWaitSeconds,backupWaitSeconds,retrySeconds,maxAttempts,...(thirdStep?{thirdStep}:{})},
     urgency,incident:incident?.id??null,assignee:target,startedAt:iso(t0),
     secondStepAt:iso(t0+primaryWaitSeconds*1000),endsAt:iso(t0+(primaryWaitSeconds+(secondStep==='none'?0:backupWaitSeconds))*1000),
     step:1,endedAt:null,outcome:'Step 1 recorded',records:[],...origin};
@@ -296,7 +296,16 @@ export function advanceOnCall(state:State,schedules:Schedule[],now:number) {
       run.step = 2;run.outcome = `Step 2 (${run.policy.secondStep} on call) recorded`;
     }
     recordDue(alert,run,now,ends-1,{due});
-    if(now>=ends)end(run,'completed',now,'Escalation ended after step 2; no repeat');
+    if(now<ends)continue;
+    const named = run.policy.thirdStep;
+    if(named&&run.step===2) {
+      for(const r of run.records)if(r.state==='pending'){r.state='stopped';r.outcome='Step 2 wait ended';}
+      run.records.push(...stepRecords(state,run,3,available(state,named)?named:null,ends,now));
+      // As in a direct escalation, endsAt moves to the end of the step under way.
+      run.step = 3;run.endsAt = iso(boundary(run.startedAt,run.policy,3));run.outcome = 'Step 3 (named person) recorded';
+      recordDue(alert,run,now,Date.parse(run.endsAt)-1,{due});
+    }
+    if(now>=Date.parse(run.endsAt))end(run,'completed',now,`Escalation ended after step ${run.step}; no repeat`);
   }
   return due;
 }

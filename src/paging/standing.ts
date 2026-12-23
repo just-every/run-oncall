@@ -14,7 +14,7 @@ function escalation(state: State, policies: EscalationPolicy[], schedules: Sched
   const saved = servicePolicy(policies, service);
   if (saved) {
     const schedule = schedules.find(row => row.id === saved.scheduleId), duty = schedule && coverage(schedule, state.members, now);
-    return {people: duty ? [duty.primary, saved.secondStep === undefined || saved.secondStep === 'backup' ? duty.backup : null] : [],
+    return {people: duty ? [duty.primary, saved.secondStep === undefined || saved.secondStep === 'backup' ? duty.backup : null, saved.thirdStep ?? null] : [],
       same: policy => policy.secondStep !== 'direct' && policy.scheduleId === saved.scheduleId && policy.revision === saved.revision};
   }
   const direct = directPolicies(state).find(row => row.active && row.data.services.includes(service));

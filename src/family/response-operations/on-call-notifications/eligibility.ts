@@ -9,13 +9,12 @@ import {pageAuthority} from '../../../manual-pages/page-authority';
 export type Claim = {id: string; page: DuePage; attempt: 1 | 2};
 
 export function stepEnd({run, record}: DuePage) {
-  return Date.parse(record.step === 1 && run.policy.secondStep !== 'direct' ? run.secondStepAt : run.endsAt);
+  return run.policy.secondStep === 'direct' ? Date.parse(run.endsAt) : boundary(run.startedAt, run.policy, record.step);
 }
 
 export function inWindow({page, attempt}: Claim, now: number) {
   const {run, record} = page, policy = run.policy, direct = policy.secondStep === 'direct';
-  const from = direct ? boundary(run.startedAt, policy, record.step - 1)
-    : Date.parse(record.step === 1 ? run.startedAt : run.secondStepAt);
+  const from = boundary(run.startedAt, policy, record.step - 1);
   const due = Date.parse(record.dueAt), recorded = Date.parse(record.recordedAt ?? ''), end = stepEnd(page);
   // A record from before an urgency raise belongs to a closed epoch and is never claimed again.
   if (!currentRecord(run, record) || !(from <= due && due <= recorded && recorded < end && recorded <= now)) return false;

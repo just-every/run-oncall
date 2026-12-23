@@ -6,6 +6,7 @@ import { useEffect,useState } from 'react'
 import {type Coverage, type Schedule} from './family/response-operations/schedules'
 import type { State } from './family/response-operations/domain'
 import {RotaStartTime} from './on-call/time'
+import {available} from './schedule-coordination/direct'
 
 // Keep the schedule's named clock and the offset at this hand-over visible.
 function handoffLabel(instant:string|null|undefined,timezone:string,changesHolder=true) {
@@ -54,22 +55,28 @@ export function ScheduleNowNext({schedule,state,coverageUntil,request}:ReadProps
 
 const escalationFields = ['primaryWaitSeconds','backupWaitSeconds','retrySeconds','maxAttempts'] as const;
 const escalationLabels = {primaryWaitSeconds:'Primary wait (seconds)',backupWaitSeconds:'Backup wait (seconds)',retrySeconds:'Retry (seconds)',maxAttempts:'Maximum attempts'};
-function EscalationSummary({schedule,policies,admin,request,onSaveStart,showCalendar=true}:{showCalendar?:boolean;schedule:Schedule;policies:import("./family/response-operations/escalation").EscalationPolicy[];admin:boolean;request:(path:string,data?:unknown)=>Promise<any>;onSaveStart?:()=>void;onSaved?:()=>void}) {
- const policy=policies.find(p=>p.service===schedule.service);
+function EscalationSummary({schedule,policies,members,admin,request,onSaveStart,showCalendar=true}:{showCalendar?:boolean;schedule:Schedule;members:State['members'];policies:import("./family/response-operations/escalation").EscalationPolicy[];admin:boolean;request:(path:string,data?:unknown)=>Promise<any>;onSaveStart?:()=>void;onSaved?:()=>void}) {
+ const [saved,setSaved]=useState(false),stored=saved||policies.some(p=>p.service===schedule.service);
  const snapshot=(policies:import("./family/response-operations/escalation").EscalationPolicy[])=>{
-  const policy=policies.find(p=>p.service===schedule.service)??{scheduleId:schedule.id,revision:0,secondStep:'backup',primaryWaitSeconds:180,backupWaitSeconds:300,retrySeconds:10,maxAttempts:3};
-  return {values:{scheduleId:policy.scheduleId,secondStep:policy.secondStep??'backup',primaryWaitSeconds:String(policy.primaryWaitSeconds),backupWaitSeconds:String(policy.backupWaitSeconds),retrySeconds:String(policy.retrySeconds),maxAttempts:String(policy.maxAttempts)},revision:policy.revision};
+  const policy:import("./family/response-operations/escalation").EscalationPolicy=policies.find(p=>p.service===schedule.service)??{service:schedule.service,scheduleId:schedule.id,revision:0,secondStep:'backup',primaryWaitSeconds:180,backupWaitSeconds:300,retrySeconds:10,maxAttempts:3};
+  return {values:{scheduleId:policy.scheduleId,secondStep:policy.secondStep??'backup',thirdStep:policy.thirdStep??'',primaryWaitSeconds:String(policy.primaryWaitSeconds),backupWaitSeconds:String(policy.backupWaitSeconds),retrySeconds:String(policy.retrySeconds),maxAttempts:String(policy.maxAttempts)},revision:policy.revision};
  };
  const save=useAutosave({storageKey:'escalation:'+schedule.service,snapshot:snapshot(policies),read:async()=>snapshot((await request('/api/paging/state')).policies),write:async({values,revision},{keepalive})=>{
   onSaveStart?.();
-  const result=await autosaveRequest('/api/paging/policies',{service:schedule.service,scheduleId:values.scheduleId,secondStep:values.secondStep,revision,...Object.fromEntries(escalationFields.map(field=>[field,Number(values[field])]))});
+  const result=await autosaveRequest('/api/paging/policies',{service:schedule.service,scheduleId:values.scheduleId,secondStep:values.secondStep,thirdStep:values.thirdStep||null,revision,...Object.fromEntries(escalationFields.map(field=>[field,Number(values[field])]))});
+  setSaved(true);
   return snapshot([result]);
  }});
+ const named=save.values.thirdStep,label=(id:string)=>members.find(m=>m.id===id)?.name??id;
+ const choices=members.filter(m=>available({members},m.id));
  return <section className="scheduling-panel scheduling-summary">
  {showCalendar&&<><p className="scheduling-feed"><a href={`/api/schedules/${encodeURIComponent(schedule.id)}/calendar.ics`}>Open private ICS feed (next 7 days)</a></p><p>The feed uses your session. Download it into a calendar; no bearer URL or public feed is created.</p></>}
  <h2>Who to contact, in order</h2>
- <p>{!policy?'Save the waits to set an escalation policy. Until then, matching paging rules apply to the assigned responder in one step.':policy.secondStep==='none'?'One primary step.':policy.secondStep==='primary'?'Two primary steps.':'Primary, then backup.'} Oncall follows the notification rules for each step.</p>
- <div className="scheduling-escalation autosave-form"><fieldset disabled={!admin}>{escalationFields.map(field=><div key={field}><label className="scheduling-field"><span>{escalationLabels[field]} <SavedState state={save.states[field]}/></span><input aria-label={escalationLabels[field]} type="number" required min="1" value={save.values[field]} onChange={e=>save.change(field,e.target.value,'text')} onBlur={()=>save.blur(field)}/></label><SaveFeedback state={save.states[field]} retry={()=>save.retry(field)} useMine={()=>save.useMine(field)}/></div>)}</fieldset></div>
+ <p>{!stored?'Save the waits to set an escalation policy. Until then, matching paging rules apply to the assigned responder in one step.':save.values.secondStep==='none'?'One primary step.':(save.values.secondStep==='primary'?'Two primary steps':'Primary, then backup')+(named?', then '+label(named):'')+'.'} Oncall follows the notification rules for each step.</p>
+ <div className="scheduling-escalation autosave-form"><fieldset disabled={!admin}>{escalationFields.map(field=><div key={field}><label className="scheduling-field"><span>{escalationLabels[field]} <SavedState state={save.states[field]}/></span><input aria-label={escalationLabels[field]} type="number" required min="1" value={save.values[field]} onChange={e=>save.change(field,e.target.value,'text')} onBlur={()=>save.blur(field)}/></label><SaveFeedback state={save.states[field]} retry={()=>save.retry(field)} useMine={()=>save.useMine(field)}/></div>)}
+  {save.values.secondStep!=='none'&&<div className="scheduling-third-step"><label className="scheduling-field"><span>If nobody has answered, page <SavedState state={save.states.thirdStep}/></span><select aria-label="If nobody has answered, page" value={named} onChange={e=>save.change('thirdStep',e.target.value,'choice')}>
+    <option value="">Nobody else</option>{choices.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}{named&&!choices.some(m=>m.id===named)&&<option value={named}>{label(named)} (cannot be paged)</option>}
+   </select><small>One named person, paged when the backup wait ends. Their own notification rules apply, for as long again.</small></label><SaveFeedback state={save.states.thirdStep} retry={()=>save.retry('thirdStep')} useMine={()=>save.useMine('thirdStep')}/></div>}</fieldset></div>
  </section>;
 }
 

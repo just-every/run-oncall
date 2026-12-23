@@ -49,13 +49,15 @@ function validateEpoch(state:State,alert:Alert,run:any,keys:readonly string[],st
   const direct:DirectTiming|undefined=run?.policy?.secondStep==='direct'?run.policy:undefined;
   if(direct)validateTiming(run,direct);
   const member = (id:any) => id===null||state.members.some(m=>m.id===id);
+  const named = !direct&&!!run?.policy&&typeof run.policy==='object'&&Object.hasOwn(run.policy,'thirdStep');
+  if(named&&(typeof run.policy.thirdStep!=='string'||!member(run.policy.thirdStep)||run.policy.revision===0))fail('Invalid third step in an on-call run');
   if(!shape(run,keys)||run.id!=='on-call:'+alert.id||
     run.paging!=='off'||run.automatic!==false||run.label!=='no sender'||!['running','stopped','completed'].includes(run.state)||
-    !run.policy||run.policy.service!==alert.service||!direct&&(!shape(run.policy,['service','revision','scheduleId','secondStep','primaryWaitSeconds','backupWaitSeconds','retrySeconds','maxAttempts'])||typeof run.policy.scheduleId!=='string'||
+    !run.policy||run.policy.service!==alert.service||!direct&&(!shape(run.policy,['service','revision','scheduleId','secondStep','primaryWaitSeconds','backupWaitSeconds','retrySeconds','maxAttempts',...(named?['thirdStep']:[])])||typeof run.policy.scheduleId!=='string'||
     !['backup','primary','none'].includes(run.policy.secondStep)||[run.policy.primaryWaitSeconds,run.policy.backupWaitSeconds,run.policy.retrySeconds,run.policy.maxAttempts].some(n=>!Number.isSafeInteger(n)||n<1))||
     !['high','low'].includes(run.urgency)||run.incident!==null&&!state.incidents.some(i=>i.id===run.incident)||!member(run.assignee)||
-    ![run.startedAt,run.secondStepAt,run.endsAt].every(date)||!direct&&(Date.parse(run.secondStepAt)!==Date.parse(run.startedAt)+run.policy.primaryWaitSeconds*1000||
-    Date.parse(run.endsAt)!==Date.parse(run.secondStepAt)+(run.policy.secondStep==='none'?0:run.policy.backupWaitSeconds)*1000||![1,2].includes(run.step))||
+    ![run.startedAt,run.secondStepAt,run.endsAt].every(date)||!direct&&(![1,2,...(named?[3]:[])].includes(run.step)||Date.parse(run.secondStepAt)!==boundary(run.startedAt,run.policy,1)||
+    Date.parse(run.endsAt)!==boundary(run.startedAt,run.policy,Math.max(run.step,2)))||
     (run.state==='running'?run.endedAt!==null:!date(run.endedAt))||typeof run.outcome!=='string'||run.outcome.length>1000||
     !Array.isArray(run.records)||records.length>(direct?totalSteps(direct)*20*40:200)||new Set(run.records.map((r:any)=>r?.id)).size!==run.records.length)fail('Invalid on-call notification run');
   if(run.policy.revision===0) {
@@ -64,7 +66,7 @@ function validateEpoch(state:State,alert:Alert,run:any,keys:readonly string[],st
       records.some((record:any)=>!pageChannel(record?.contact??null)&&!state.members.some(m=>m.id===record?.member&&m.erased)))
       fail('Invalid notification run without an escalation policy');
   } else if(!direct)validatePolicy(run.policy);
-  if(!start||run.startedAt!==start.acceptedAt||run.incident!==null&&!state.incidents.some(i=>i.id===run.incident&&i.service===alert.service)||run.state==='completed'&&(run.step!==(direct?totalSteps(direct):run.policy.secondStep==='none'?1:2)||Date.parse(run.endedAt)<Date.parse(run.endsAt)))fail('Invalid on-call run provenance');
+  if(!start||run.startedAt!==start.acceptedAt||run.incident!==null&&!state.incidents.some(i=>i.id===run.incident&&i.service===alert.service)||run.state==='completed'&&(run.step!==totalSteps(run.policy)||Date.parse(run.endedAt)<Date.parse(run.endsAt)))fail('Invalid on-call run provenance');
   for(const r of records) {
     if(run.policy.secondStep==='none'&&r.step===2)fail('Single-step policy cannot record a second step');
     if(!shape(r,['id','step','member','contact','rule','dueAt','recordedAt','state','sender','outcome'])||typeof r.id!=='string'||!r.id.startsWith(recordBase(run)+':')||r.id.length>400||
@@ -72,8 +74,7 @@ function validateEpoch(state:State,alert:Alert,run:any,keys:readonly string[],st
       !['pending','recorded','stopped'].includes(r.state)||(r.state==='recorded')!==date(r.recordedAt)||r.state!=='recorded'&&r.recordedAt!==null||r.state==='pending'&&run.state!=='running'||
       r.member===null&&(r.contact!==null||r.rule!==null)||r.rule!==null&&r.contact!==null&&r.rule.contact!==r.contact.id)fail('Invalid on-call notification record');
     if((r.contact===null)!==(r.rule===null))fail('Incomplete notification contact/rule snapshot');
-    const from=direct?boundary(run.startedAt,direct,r.step-1):Date.parse(r.step===1?run.startedAt:run.secondStepAt);
-    const until=direct?boundary(run.startedAt,direct,r.step):Date.parse(r.step===1?run.secondStepAt:run.endsAt);
+    const from=boundary(run.startedAt,run.policy,r.step-1),until=boundary(run.startedAt,run.policy,r.step);
     if(r.rule!==null&&(r.rule.urgency!==run.urgency||r.dueAt!==iso(from+r.rule.delayMinutes*60000)))fail('Invalid notification rule due time');
     if(r.recordedAt!==null&&(Date.parse(r.recordedAt)<Date.parse(r.dueAt)||Date.parse(r.dueAt)>=until))fail('Invalid notification recording time');
     if(r.contact!==null)validateNotificationRules({contacts:[r.contact],rules:[r.rule]});

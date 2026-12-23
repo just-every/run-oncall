@@ -42,7 +42,7 @@ export async function intakePolicy(env: Bindings, access: NativeAccess, source: 
     return {id:s.id,revision:s.revision,primary,backup}
   })
   const policies = state.policies.filter(p=>p.service===service)
-  const responders = new Set([...rotas.flatMap(s=>[s.primary,s.backup]),...policies.map(p=>p.owner)].filter((id): id is string=>Boolean(id)))
+  const responders = new Set([...rotas.flatMap(s=>[s.primary,s.backup]),escalation?.thirdStep,...policies.map(p=>p.owner)].filter((id): id is string=>Boolean(id)))
   const response = ordinary.responsePolicies?.at(-1)
   const fallbackRecipient=escalation ? rotas.find(r=>r.id===escalation.scheduleId)?.primary : unmatchedRotaPrimary(state,service,archive.schedules,now)?.primary
   const urgency=Object.fromEntries(['info','warning','critical'].map(severity=>
@@ -65,7 +65,8 @@ export async function intakePolicy(env: Bindings, access: NativeAccess, source: 
     }),
     rotas, escalation: escalation ? {schedule:escalation.scheduleId,secondStep:escalation.secondStep??'backup',
       primaryWaitSeconds:escalation.primaryWaitSeconds,backupWaitSeconds:escalation.backupWaitSeconds,
-      retrySeconds:escalation.retrySeconds,maxAttempts:escalation.maxAttempts} : null,
+      retrySeconds:escalation.retrySeconds,maxAttempts:escalation.maxAttempts,
+      ...(escalation.thirdStep?{thirdStep:escalation.thirdStep}:{})} : null,
     channels:pagingInputs(env),emailRecipients:pagingMailMode(env),textRecipients:pagingInputs(env).text?'owner':null, notifications:[...responders].sort().map(member=>{
       const {rules,contacts}=memberNotificationRules(state,member)
       return {member,rules:rules.map(r=>({urgency:r.urgency,delayMinutes:r.delayMinutes,channel:contacts.find(c=>c.id===r.contact)?.type}))}

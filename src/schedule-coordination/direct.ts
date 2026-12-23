@@ -15,7 +15,7 @@ export type DirectPolicy=ScheduleRecord & {kind:'direct-escalation';data:{
 }}
 export const directPolicies=(state:State)=>(state.scheduleRecords??[]).filter((r):r is DirectPolicy=>r.kind==='direct-escalation')
 export const strategy=(value:unknown):value is Strategy=>value==='assign_to_everyone'||value==='round_robin'
-export const available=(state:State,id:string)=>state.members.some(m=>m.id===id&&m.active&&!m.erased&&!m.machine&&['responder','admin'].includes(m.role))
+export const available=(state:Pick<State,'members'>,id:string)=>state.members.some(m=>m.id===id&&m.active&&!m.erased&&!m.machine&&['responder','admin'].includes(m.role))
 const exact=(v:any,keys:string)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join()===keys
 export const sourceId=(v:unknown):v is string=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,89}$/.test(v)
 export function validateDirect(state:State,row:ScheduleRecord,services:Set<string>){
