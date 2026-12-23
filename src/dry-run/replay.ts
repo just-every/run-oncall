@@ -18,6 +18,11 @@ export type Replayed = {
   admission: 'opened' | 'joined' | 'refused' | 'no-service';
   /** The case whose alert this event belongs to. */
   alertCase: number | null;
+  /** What Oncall was doing about the alert when this event joined it: still asking, or left alone because somebody
+   * was already on it. `over` means neither: its steps were used up, or the old service had finished with it. */
+  joined: 'asking' | 'answered' | 'over' | null;
+  /** The alert was closed by hand or by a timeout before this event, and no clear from the monitor is on record. */
+  leftOpen: boolean;
   urgency: 'high' | 'low' | null; incident: boolean;
   held: {reason: string; flapping: boolean; first: number | null} | null;
   pages: PlannedPage[];
@@ -50,7 +55,7 @@ function rehearsal(workspace: State, saved: Schedule[], from: number, now: numbe
   return {state, answerer, schedules};
 }
 
-type Moment = {at: number; order: number; index: number; kind: 'trigger' | 'answer' | 'clear'};
+type Moment = {at: number; order: number; index: number; kind: 'trigger' | 'answer' | 'close' | 'clear'};
 function timeline(events: OldEvent[]): Moment[] {
   const moments: Moment[] = [];
   events.forEach((event, index) => {
@@ -58,7 +63,8 @@ function timeline(events: OldEvent[]): Moment[] {
     moments.push({at, order: 1, index, kind: 'trigger'});
     if (event.acknowledged_at) moments.push({at: Date.parse(event.acknowledged_at), order: 2, index, kind: 'answer'});
     // A problem that clears in the instant another opens has cleared first, but never before itself.
-    if (cleared !== null) moments.push({at: cleared, order: cleared === at ? 3 : 0, index, kind: 'clear'});
+    // A person closes an alert after answering it. A timeout of the old service tells Oncall nothing.
+    if (cleared !== null && event.closed_by !== 'timeout') moments.push(event.closed_by === 'person' ? {at: cleared, order: 3, index, kind: 'close'} : {at: cleared, order: cleared === at ? 3 : 0, index, kind: 'clear'});
   });
   return moments.sort((a, b) => a.at - b.at || a.order - b.order || a.index - b.index);
 }
@@ -69,7 +75,7 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
   const {state, answerer, schedules} = rehearsal(workspace, archive.schedules, Date.parse(period.from), now);
   const channels = {email: true, text: true};
   const alertOf: (Alert | null)[] = events.map(() => null), admissions: Replayed['admission'][] = events.map(() => 'no-service');
-  const refusals = new Map<number, string>(), opener = new Map<string, number>(), openEvents = new Map<string, Set<number>>();
+  const refusals = new Map<number, string>(), opener = new Map<string, number>(), joins = new Map<number, Pick<Replayed, 'joined' | 'leftOpen'>>();
   const sent = new Map<string, PlannedPage[]>(), eventCase = new Map<string, number>(), answered = new Map<string, number>();
   let clock = Date.parse(period.from);
 
@@ -113,10 +119,13 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
         alertOf[index] = admitted;
         eventCase.set(receipt.event!, index);
         if (!opener.has(admitted.id)) opener.set(admitted.id, index);
-        openEvents.set(admitted.id, (openEvents.get(admitted.id) ?? new Set()).add(index));
         // Admission freezes the settings beside every event. Here they never change, so one copy serves all.
         state.events.at(-1)!.routingSnapshot = {policies: state.policies, members: [], evaluatedAt: iso(at)};
         startOnCall(state, archive.policies, schedules, at, channels);
+        if (opener.get(admitted.id) !== index) {
+          const open = events.filter((row, other) => other < index && alertOf[other] === admitted && !(row.resolved_at && Date.parse(row.resolved_at) <= at));
+          joins.set(index, {joined: admitted.onCall?.state === 'running' ? 'asking' : open.some(row => row.acknowledged_at && Date.parse(row.acknowledged_at) <= at) ? 'answered' : 'over', leftOpen: !open.length});
+        }
       } catch (error) {
         if (!(error instanceof Fault)) throw error;
         // The live door refuses the whole request, so nothing of it stays.
@@ -131,10 +140,12 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
       else if (!incident && alert.state === 'active' && (alert.coordination?.state ?? 'open') === 'open')
         coordinateAlert(state, answerer, {id: alert.id, revision: alert.revision ?? 1, action: 'acknowledge', reason: 'Answered in the old service', operationId: 'dry-run:' + index}, iso(at));
       stopOnCall(state, at);
+    } else if (alert && kind === 'close') {
+      // Closing by hand stops the pages and leaves the alert waiting for its monitor, as in the live workspace.
+      if (alert.state === 'active' && alert.coordination?.state !== 'closed' && !state.incidents.some(row => row.alerts.includes(alert.id)))
+        coordinateAlert(state, answerer, {id: alert.id, revision: alert.revision ?? 1, action: 'resolve', reason: 'Closed in the old service', operationId: 'dry-run:close:' + index}, iso(at));
+      stopOnCall(state, at);
     } else if (alert) {
-      const open = openEvents.get(alert.id)!;
-      open.delete(index);
-      if (open.size) continue;
       receiveCompatible(state, {...source, service}, 'pagerduty-v2', signal(event, index, 'recover'), iso(at));
       stopOnCall(state, at);
     }
@@ -144,7 +155,7 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
   const incidents = new Set(state.incidents.flatMap(incident => incident.alerts));
   return events.map((event, index): Replayed => {
     const alert = alertOf[index], none = {alertCase: null, urgency: null, incident: false, held: null, pages: [], dueAt: null, escalatedAt: null, answeredAt: null, reasons: []};
-    const base = {event, service: services[index], admission: admissions[index]};
+    const base = {event, service: services[index], admission: admissions[index], ...(joins.get(index) ?? {joined: null, leftOpen: false})};
     if (!alert) return {...base, ...none, reasons: refusals.has(index) ? [{member: null, text: `Oncall would have refused this event: ${refusals.get(index)}`}] : []};
     const run = alert.onCall, first = state.events.find(row => row.id === alert.events[0])!;
     const correlation = first.decision.correlation, group = correlation?.group ? eventCase.get(correlation.group) ?? null : null;

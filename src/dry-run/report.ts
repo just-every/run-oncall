@@ -34,7 +34,7 @@ function oldText(event: OldEvent) {
   const at = Date.parse(event.at), after = (time: string) => duration(Date.parse(time) - at);
   return [
     event.acknowledged_at ? `${event.acknowledged_by ?? 'Somebody'} acknowledged it after ${after(event.acknowledged_at)}.` : event.incomplete ? 'Its record is incomplete, and names no usable acknowledgement.' : 'No acknowledgement was recorded.',
-    event.resolved_at ? `It was over after ${after(event.resolved_at)}.` : 'No end was recorded.',
+    event.resolved_at ? `${event.closed_by === 'timeout' ? 'It gave up' : 'It was over'} after ${after(event.resolved_at)}.` : 'No end was recorded.',
     event.pages === undefined ? '' : `${plural(event.pages, 'message')} sent${event.escalations ? `, passed on ${plural(event.escalations, 'time')}` : ''}.`,
     event.asked?.length ? `It last asked after ${after(event.asked.at(-1)!.at)}.` : '',
   ].filter(Boolean).join(' ');
@@ -62,7 +62,13 @@ function unanswered(event: OldEvent, pages: PlannedPage[]): {better: Better; not
   if (event.incomplete) return {better: null, note: 'The old service’s record of this event is incomplete, so nobody can tell whether, when or by whom it was answered.'};
   if (!event.asked && event.pages === undefined) return {better: null, note: 'The history records neither an answer nor a message, so it does not say what the old service did.'};
   const at = Date.parse(event.at), last = event.asked?.length ? Date.parse(event.asked.at(-1)!.at) : null;
-  return {better: 'same', ...(last !== null && last > pages.at(-1)!.until ? {note: `Nobody answered. The old service went on asking until ${duration(last - at)}, Oncall until ${duration(pages.at(-1)!.at - at)}.`} : {})};
+  return {better: 'same', ...(last !== null && pages.length && last > pages.at(-1)!.until ?{note: `Nobody answered. The old service went on asking until ${duration(last - at)}, Oncall until ${duration(pages.at(-1)!.at - at)}.`} : {})};
+}
+
+/** Oncall would have told nobody at all. Only an old service known to have asked nobody either did no better. */
+function neverTold(event: OldEvent): Better {
+  if (event.acknowledged_at) return event.asked?.length === 0 ? 'same' : 'old';
+  return event.urgency === 'high' ? event.asked?.length === 0 ? 'same' : 'old' : unanswered(event, []).better;
 }
 
 type Judged = {row: Replayed; outcome: Outcome; pages: PlannedPage[]; first: PlannedPage | null; text: string; note?: string; better: Better; samePerson: boolean};
@@ -77,7 +83,7 @@ export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt,
 
   const judged: Judged[] = [];
   const judge = (row: Replayed, index: number): Judged => {
-    const {event} = row, at = Date.parse(event.at), answered = !!event.acknowledged_at, high = event.urgency === 'high';
+    const {event} = row, at = Date.parse(event.at), answered = !!event.acknowledged_at;
     const pages = row.pages.filter(page => sendable(page).ok), first = pages[0] ?? null;
     const told = {row, pages, first, samePerson: false};
     if (row.admission === 'no-service') return {...told, outcome: 'no-service', better: 'old', text: 'Oncall has no service for this event, so it would not have arrived.', note: `Add a service for “${event.service_name ?? event.service}” before switching.`};
@@ -87,8 +93,17 @@ export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt,
         text: row.held.flapping ? `Left silent as a flapping repeat${earlier ? ` of ${caseLink(row.held.first!)}` : ''}.` : 'Left silent by a rule on this service.',
         note: row.held.flapping ? answered ? known ? 'Somebody did answer this repeat in the old service.' : 'Nobody had been paged about it, and somebody did answer it in the old service.' : undefined : `The rule says: ${row.held.reason}`};
     }
-    if (!first && row.admission === 'joined' && judged[row.alertCase!].outcome === 'late')
-      return {...told, outcome: 'joined', better: null, text: `Joined ${caseLink(row.alertCase!)}, which was still open, so it would have started no pages of its own.`};
+    if (row.admission === 'joined') {
+      const joined = `Joined ${caseLink(row.alertCase!)}, `;
+      if (row.joined === 'answered') return {...told, outcome: 'joined', better: first ? 'new' : null, text: `${joined}which somebody had already answered, so it would have started no pages of its own.`};
+      if (row.joined === 'asking' && pages.some(page => page.until > at)) {
+        const late = answered ? afterSilence(event, pages) : null;
+        return {...told, outcome: 'joined', better: late ? late.better : 'new', text: `${joined}for which Oncall was still asking, so it would have started no pages of its own.`, ...(late ? {note: late.note} : {})};
+      }
+      return {...told, outcome: 'nobody', better: neverTold(event),
+        text: `${joined}${row.leftOpen ? 'which had been closed by hand or by a timeout and which the monitor had never cleared' : first ? 'which was still open with every step used up' : 'which was still open and had reached nobody'}, so nobody would have been told of this one.`,
+        ...(row.leftOpen ? {note: 'Had the monitor sent its clear after that, this would have paged as a new problem. The history does not show such a clear.'} : {})};
+    }
     if (!first) {
       const due = row.dueAt, over = [event.acknowledged_at, event.resolved_at].filter(value => value !== undefined).map(value => Date.parse(value!)).sort((a, b) => a - b)[0];
       const refused = row.pages.map(page => ({member: page.member, text: sendable(page).reason}));
@@ -97,9 +112,8 @@ export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt,
           note: answered ? 'The old service got an answer sooner than Oncall would have asked.' : undefined};
       }
       const why = [...new Set([...refused, ...row.reasons].map(reasonText))];
-      return {...told, outcome: 'nobody', better: answered || high ? 'old' : null, text: `Nobody would have been paged. ${why.length ? why.join('. ') : 'No rule was due'}.`};
+      return {...told, outcome: 'nobody', better: neverTold(event), text: `Nobody would have been paged. ${why.length ? why.join('. ') : 'No rule was due'}.`};
     }
-    if (row.admission === 'joined') return {...told, outcome: 'joined', better: 'new', text: `Joined ${caseLink(row.alertCase!)}, which was still open, so it would have started no pages of its own.`};
     const steps = [...new Set(pages.map(page => page.step))].map(step => pages.filter(page => page.step === step));
     const sentence = (step: PlannedPage[], lead: string) => {
       const people = [...new Set(step.map(page => page.member))].map(member => `${nameOf(member)} by ${listed([...new Set(step.filter(page => page.member === member).map(page => page.channel))])}`);

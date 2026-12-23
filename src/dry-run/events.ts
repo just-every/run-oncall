@@ -10,6 +10,8 @@ export type OldEvent = {
   /** Repeats of one problem share a key, as in the monitor that sent them. */
   key?: string; severity?: 'critical' | 'warning' | 'info';
   acknowledged_at?: string; acknowledged_by?: string; resolved_at?: string;
+  /** What ended it. Only the monitor's own clear closes the alert in Oncall. Left out, the monitor is assumed. */
+  closed_by?: 'monitor' | 'person' | 'timeout';
   /** How many messages the old service sent, and how often it moved on to the next person. */
   pages?: number; escalations?: number;
   /** Each message up to the answer, and whom it went to. Counts cannot stand in for it: three messages may be
@@ -49,6 +51,8 @@ function checked(events: OldEvent[], period: Period) {
   events.forEach((event, index) => {
     if (event.at < period.from || event.at >= period.to) fail(`events[${index}] is outside the period from "from" up to "to"`);
     if (event.acknowledged_at && event.acknowledged_at < event.at || event.resolved_at && event.resolved_at < event.at) fail(`events[${index}] was answered or resolved before it began`);
+    // Whoever closes a problem without acknowledging it first has answered it.
+    if (event.closed_by === 'person' && event.resolved_at && !event.acknowledged_at) event.acknowledged_at = event.resolved_at;
     // A message after the answer asked nobody for it.
     if (event.asked) event.asked = event.asked.filter(ask => ask.at >= event.at && (!event.acknowledged_at || ask.at <= event.acknowledged_at)).sort((a, b) => a.at.localeCompare(b.at));
     if (event.acknowledged_by && !event.acknowledged_at) fail(`events[${index}] names who acknowledged it but not when`);
@@ -79,7 +83,9 @@ export function importedEvents(plan: ImportPlan, period: Period): {events: OldEv
     // Without a start or a service there is nothing to replay, and guessing either would invent an answer.
     if (!at || !incident.service?.id) {unreadable++; return [];}
     // A monitor or a workflow can acknowledge too. Only a person's acknowledgement is an answer.
-    const answered = entries('acknowledge').find(entry => !entry.agent || /^user(?:_reference)?$/.test(String(entry.agent.type))), ended = entries('resolve').at(-1);
+    const person = (who: any) => /^user(?:_reference)?$/.test(String(who?.type)), ended = entries('resolve').at(-1), closer = ended ? ended.agent : incident.last_status_change_by;
+    const closed_by = ended?.channel?.type === 'timeout' ? 'timeout' as const : person(closer) ? 'person' as const : 'monitor' as const;
+    const answered = entries('acknowledge').find(entry => !entry.agent || person(entry.agent)) ?? (closed_by === 'person' ? ended : undefined);
     const cleared = ended?.at ?? read(incident.resolved_at) ?? (incident.status === 'resolved' ? read(incident.last_status_change_at) : undefined);
     const early = !!answered && answered.at < at, answer = early ? undefined : answered, who = nameOf(answer?.agent);
     // A log that never says how the incident reached its own status was cut short, or not saved at all.
@@ -93,7 +99,7 @@ export function importedEvents(plan: ImportPlan, period: Period): {events: OldEv
       title: String(incident.title ?? row.name).slice(0, 300), urgency: incident.urgency === 'low' ? 'low' : 'high',
       ...(typeof incident.incident_key === 'string' && incident.incident_key ? {key: incident.incident_key.slice(0, 200)} : {}),
       ...(answer ? {acknowledged_at: answer.at, ...(who ? {acknowledged_by: who} : {})} : {}),
-      ...(cleared && cleared >= at ? {resolved_at: cleared} : {}),
+      ...(cleared && cleared >= at ? {resolved_at: cleared, closed_by} : {}),
       ...(messages.length ? {pages: messages.length} : {}), ...(messages.length || handed.length ? {escalations: entries('escalate').filter(until).length, asked: asked.map(({at, to}) => ({at, ...(to ? {to} : {})}))} : {}),
       ...(incomplete ? {incomplete: true as const} : {})}];
   });
