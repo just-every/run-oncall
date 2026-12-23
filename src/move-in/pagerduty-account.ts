@@ -14,7 +14,7 @@ import { sourceStanding, type PersonLinks } from './pagerduty-people'
 const incidentStates=new Map<string,Incident['state']>([['triggered','declared'],['acknowledged','acknowledged'],['resolved','resolved']])
 const contactTypes=new Map<string,Contact['type']>([['email_contact_method','email'],['sms_contact_method','sms'],['phone_contact_method','phone']])
 // PagerDuty API role names: limited_user is Responder, user is Manager, read_only_user is Full Stakeholder.
-const roles = new Map<string,Role>([['owner','admin'],['admin','admin'],['user','responder'],['limited_user','responder'],['observer','viewer'],['read_only_user','viewer']])
+export const roles = new Map<string,Role>([['owner','admin'],['admin','admin'],['user','responder'],['limited_user','responder'],['observer','viewer'],['read_only_user','viewer']])
 // Named PagerDuty roles with no equivalent. Each stays an inactive viewer: an Oncall role is workspace-wide, so taking either would widen access.
 const scopedRoles = new Map([
   ['restricted_access','Restricted Access is limited to the teams and objects it is granted. Inactive viewer profile.'],

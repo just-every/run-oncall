@@ -95,15 +95,19 @@ export function importTools(env: Bindings): ToolDefinition[] {
     async authority(args,ctx) {
       if(args.action!=='account-adopt') return null
       const people=await affected(args,ctx)
-      const subject=people.find(id=>id===ctx.agent.id || id===ctx.person.id)
+      const subject=people.find(({id})=>id===ctx.agent.id || id===ctx.person.id)?.id
       return {subject:subject??'pagerduty-import:'+String((args.input as Record<string,unknown>).planId),widens:people.length>0}
     },
     summary:async(args,ctx)=>{
       if(args.action!=='account-adopt') return {target:{name:'PagerDuty saved import'},items:[String(args.action)]}
       const people=await affected(args,ctx),input=args.input as Record<string,unknown>
+      const links=(input.peopleLinks??{}) as Record<string,string>,names=(rows:typeof people)=>rows.map(row=>row.name).join(', ')
+      const linked=people.filter(row=>Object.hasOwn(links,row.source)),added=people.filter(row=>!linked.includes(row))
+      const lines=[['Already here, unchanged',linked],['New administrators',added.filter(row=>row.role==='admin')],['New responders',added.filter(row=>row.role==='responder')],
+        ['New viewers',added.filter(row=>row.role==='viewer')],['Added without access',added.filter(row=>!row.role)]] as const
       return {target:{id:String(input.planId),name:'PagerDuty workspace adoption'},items:[
         'Publish native membership, team access and active status subscriptions',
-        `Reviewed people: ${people.length}`,`Plan: ${input.reviewedFingerprint}`,`Workspace: ${input.workspaceFingerprint}`,
+        `Reviewed people: ${people.length}`,...lines.filter(([,rows])=>rows.length).map(([title,rows])=>`${title}: ${names(rows)}`),`Plan: ${input.reviewedFingerprint}`,`Workspace: ${input.workspaceFingerprint}`,
       ]}
     },
     run, effectPolicy:importEffects(env,run),
