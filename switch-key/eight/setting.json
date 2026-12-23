@@ -1,0 +1,40 @@
+{
+  "about": "Tollen Water, an invented 5-person water works. Every person, address and number is invented. Written for the eight new cases only.",
+  "company": "Tollen Water",
+  "timezone": "Europe/Berlin",
+  "members": [
+    {"key": "ana", "pagerdutyId": "PWANA1", "name": "Ana Sorel", "role": "owner", "pagerdutyRole": "owner", "email": "ana@tollen.invalid", "owner": true,
+      "contacts": [{"id": "work", "type": "email", "label": "Work email", "address": "ana@tollen.invalid", "countryCode": null}],
+      "rules": [{"id": "high-now", "contact": "work", "delayMinutes": 0, "urgency": "high"}, {"id": "low-now", "contact": "work", "delayMinutes": 0, "urgency": "low"}]},
+    {"key": "bea", "pagerdutyId": "PWBOH1", "name": "Bo Harlan", "role": "admin", "pagerdutyRole": "admin", "email": "bo@tollen.invalid",
+      "contacts": [{"id": "work", "type": "email", "label": "Work email", "address": "bo@tollen.invalid", "countryCode": null}],
+      "rules": [{"id": "high-now", "contact": "work", "delayMinutes": 0, "urgency": "high"}, {"id": "low-now", "contact": "work", "delayMinutes": 0, "urgency": "low"}]},
+    {"key": "cy", "pagerdutyId": "PWCYD1", "name": "Cy Dammers", "role": "responder", "pagerdutyRole": "user", "email": "cy@tollen.invalid",
+      "contacts": [{"id": "work", "type": "email", "label": "Work email", "address": "cy@tollen.invalid", "countryCode": null}],
+      "rules": [{"id": "high-now", "contact": "work", "delayMinutes": 0, "urgency": "high"}, {"id": "high-again", "contact": "work", "delayMinutes": 5, "urgency": "high"}, {"id": "low-now", "contact": "work", "delayMinutes": 0, "urgency": "low"}]},
+    {"key": "dov", "pagerdutyId": "PWDOV1", "name": "Dov Imhof", "role": "responder", "pagerdutyRole": "user", "email": "dov@tollen.invalid",
+      "contacts": [{"id": "work", "type": "email", "label": "Work email", "address": "dov@tollen.invalid", "countryCode": null}],
+      "rules": [{"id": "high-now", "contact": "work", "delayMinutes": 0, "urgency": "high"}, {"id": "low-now", "contact": "work", "delayMinutes": 0, "urgency": "low"}]},
+    {"key": "eli", "pagerdutyId": "PWELI1", "name": "Eli Wendt", "role": "responder", "pagerdutyRole": "user", "email": "eli@tollen.invalid",
+      "note": "Has a rule for high urgency only.",
+      "contacts": [{"id": "work", "type": "email", "label": "Work email", "address": "eli@tollen.invalid", "countryCode": null}],
+      "rules": [{"id": "high-now", "contact": "work", "delayMinutes": 0, "urgency": "high"}]}
+  ],
+  "services": [
+    {"pagerdutyId": "PWPUMP", "name": "Pump station", "steps": "direct policy, two levels, shorter steps than the old service"},
+    {"pagerdutyId": "PWBILL", "name": "Billing site", "steps": "rota policy with a second step"},
+    {"pagerdutyId": "PWLABF", "name": "Lab freezer", "steps": "direct policy, one person at a time"},
+    {"pagerdutyId": "PWMETR", "name": "Meter readings", "steps": "one step of Eli Wendt's own rules"}
+  ],
+  "rotas": [
+    {"id": "billing-rota", "service": "PWBILL", "name": "Billing rota", "anchorLocal": "2026-10-05T09:00", "periodDays": 7, "primary": ["cy", "dov"], "backup": ["eli"], "overrides": []}
+  ],
+  "rotaPolicies": [
+    {"service": "PWBILL", "rota": "billing-rota", "secondStep": "backup", "primaryWaitSeconds": 600, "backupWaitSeconds": 600}
+  ],
+  "directPolicies": [
+    {"pagerdutyId": "PWEPUMP", "name": "Pump station", "service": "PWPUMP", "repeatCount": 0, "levels": [{"delayMinutes": 5, "people": ["dov"]}, {"delayMinutes": 10, "people": ["eli"]}]},
+    {"pagerdutyId": "PWELABF", "name": "Lab freezer", "service": "PWLABF", "repeatCount": 0, "levels": [{"delayMinutes": 10, "people": ["dov"]}, {"delayMinutes": 10, "people": ["cy"]}]}
+  ],
+  "ownRules": [{"service": "PWMETR", "member": "eli"}]
+}

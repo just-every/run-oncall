@@ -7479,6 +7479,50 @@
       "sha256": "d6dd38f8efb742a728e75c6c9dce0146348ac7563b74b5ffea958365f680082e",
       "executable": false
     },
+    "switch-key/compare.mjs": {
+      "sha256": "231226475518313ec14161fc501f1c32b66905bb96a9ebf440e78c2059f326e9",
+      "executable": false
+    },
+    "switch-key/convert.mjs": {
+      "sha256": "ba2f8591716b87ad8cc9e094b3f4f9ba25b646b03b87a81779ce986f45dbabe4",
+      "executable": false
+    },
+    "switch-key/eight/make-eight.mjs": {
+      "sha256": "b7025e421bda9ddb19f895fba99defee82feedffe7ab89fa9adc26e6bc0c9054",
+      "executable": false
+    },
+    "switch-key/eight/setting.json": {
+      "sha256": "56ede838d2609d0852c3d9caa3be1959ac8c79fff768aa4bb647737b71308cd6",
+      "executable": false
+    },
+    "switch-key/eight/truth.json": {
+      "sha256": "86121064c9417fbfae9990390e707fbcea6e360f6aec85c030a5a2f5de999312",
+      "executable": false
+    },
+    "switch-key/load.mjs": {
+      "sha256": "ad65bbf82bcad1c0b2fc46d0e9d6074481ae4f093aa59261911f80d22ace6335",
+      "executable": false
+    },
+    "switch-key/make-histories.mjs": {
+      "sha256": "c8370292e9d4794792adca09da55b41f6ac6c30e3e9cd3e37b2b135f4158d644",
+      "executable": false
+    },
+    "switch-key/measure.mjs": {
+      "sha256": "0d5ac6b51d01c367aba1f52f6fc4d2f0b590c2a354c612a3ddc2cfb7cdaf54b5",
+      "executable": false
+    },
+    "switch-key/run.md": {
+      "sha256": "34f801e524676943b2a5b6a42bff45aca9bde21fff8236588be45c1bd292528a",
+      "executable": false
+    },
+    "switch-key/setting.json": {
+      "sha256": "7976e8362627d10b22ee864a970b93ab3d4619316b5b76b32f781850facd530b",
+      "executable": false
+    },
+    "switch-key/truth.json": {
+      "sha256": "0252ddc8540f4410dd9be437cb2c70c4e492e73b930cba0a22a544d4f63ef50a",
+      "executable": false
+    },
     "test-budget.json": {
       "sha256": "0b68ccc1ab1100808ff641ae123daea39cf1214a0aa0d5b3d9c6aaf6a3800541",
       "executable": false

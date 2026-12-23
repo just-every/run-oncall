@@ -1,0 +1,61 @@
+{
+  "about": "Marrowby Freight, an invented 8-person parcel company. Every person, address and number is invented. Oncall sends mail through an ordinary sender that can reach everybody (Resend, MAIL_RECIPIENTS=any) and texts through the relay, which only ever reaches the installation owner.",
+  "company": "Marrowby Freight",
+  "timezone": "America/New_York",
+  "members": [
+    {"key": "alex", "pagerdutyId": "PMALEX", "name": "Alex Chen", "role": "owner", "pagerdutyRole": "owner", "email": "alex@example.invalid", "owner": true,
+      "contacts": [{"id": "work", "type": "email", "label": "Work email", "address": "alex@example.invalid", "countryCode": null}, {"id": "mobile", "type": "sms", "label": "Account mobile", "address": "", "countryCode": null}],
+      "rules": [{"id": "high-now", "contact": "work", "delayMinutes": 0, "urgency": "high"}, {"id": "high-text", "contact": "mobile", "delayMinutes": 2, "urgency": "high"}, {"id": "low-now", "contact": "work", "delayMinutes": 0, "urgency": "low"}]},
+    {"key": "bea", "pagerdutyId": "PMBEAL", "name": "Bea Lindqvist", "role": "admin", "pagerdutyRole": "admin", "email": "bea@marrowby.invalid",
+      "contacts": [{"id": "work", "type": "email", "label": "Work email", "address": "bea@marrowby.invalid", "countryCode": null}],
+      "rules": [{"id": "high-now", "contact": "work", "delayMinutes": 0, "urgency": "high"}, {"id": "low-now", "contact": "work", "delayMinutes": 0, "urgency": "low"}]},
+    {"key": "carlos", "pagerdutyId": "PMCARL", "name": "Carlos Mbeki", "role": "responder", "pagerdutyRole": "user", "email": "carlos@marrowby.invalid",
+      "contacts": [{"id": "work", "type": "email", "label": "Work email", "address": "carlos@marrowby.invalid", "countryCode": null}, {"id": "home", "type": "email", "label": "Home email", "address": "carlos.home@marrowby.invalid", "countryCode": null}],
+      "rules": [{"id": "high-now", "contact": "work", "delayMinutes": 0, "urgency": "high"}, {"id": "high-home", "contact": "home", "delayMinutes": 3, "urgency": "high"}, {"id": "low-now", "contact": "work", "delayMinutes": 0, "urgency": "low"}]},
+    {"key": "dina", "pagerdutyId": "PMDINA", "name": "Dina Farouk", "role": "responder", "pagerdutyRole": "user", "email": "dina@marrowby.invalid",
+      "contacts": [{"id": "work", "type": "email", "label": "Work email", "address": "dina@marrowby.invalid", "countryCode": null}],
+      "rules": [{"id": "high-now", "contact": "work", "delayMinutes": 0, "urgency": "high"}, {"id": "low-later", "contact": "work", "delayMinutes": 10, "urgency": "low"}]},
+    {"key": "edwin", "pagerdutyId": "PMEDWI", "name": "Edwin Pace", "role": "responder", "pagerdutyRole": "limited_user", "email": "edwin@marrowby.invalid",
+      "contacts": [{"id": "work", "type": "email", "label": "Work email", "address": "edwin@marrowby.invalid", "countryCode": null}],
+      "rules": [{"id": "high-now", "contact": "work", "delayMinutes": 0, "urgency": "high"}]},
+    {"key": "farah", "pagerdutyId": "PMFARA", "name": "Farah Nolan", "role": "responder", "pagerdutyRole": "user", "email": "farah@marrowby.invalid",
+      "contacts": [{"id": "work", "type": "email", "label": "Work email", "address": "farah@marrowby.invalid", "countryCode": null}, {"id": "home", "type": "email", "label": "Home email", "address": "farah.home@marrowby.invalid", "countryCode": null}],
+      "rules": [{"id": "high-now", "contact": "work", "delayMinutes": 0, "urgency": "high"}, {"id": "high-home", "contact": "home", "delayMinutes": 4, "urgency": "high"}, {"id": "low-now", "contact": "work", "delayMinutes": 0, "urgency": "low"}]},
+    {"key": "goran", "pagerdutyId": "PMGORA", "name": "Goran Vuk", "role": "responder", "pagerdutyRole": "limited_user", "email": "goran@marrowby.invalid",
+      "note": "No usable rule: the only contact on file is a telephone, and Oncall has no voice sender.",
+      "contacts": [{"id": "phone", "type": "phone", "label": "Yard telephone", "address": "2025550166", "countryCode": 1}],
+      "rules": [{"id": "high-now", "contact": "phone", "delayMinutes": 0, "urgency": "high"}]},
+    {"key": "hana", "pagerdutyId": "PMHANA", "name": "Hana Ito", "role": "responder", "pagerdutyRole": "user", "email": "hana@marrowby.invalid",
+      "note": "No consent: the rule came over from PagerDuty and is held until Hana turns it on. That never happened.",
+      "imported": {
+        "contact_methods": [{"id": "PCHANAE", "type": "email_contact_method", "label": "Work email", "address": "hana@marrowby.invalid", "enabled": true}],
+        "notification_rules": [{"id": "PNHANAE", "type": "assignment_notification_rule", "start_delay_in_minutes": 0, "urgency": "high", "contact_method": {"id": "PCHANAE", "type": "email_contact_method_reference"}}]
+      }}
+  ],
+  "services": [
+    {"pagerdutyId": "PSCHECK", "name": "Booking checkout", "steps": "rota policy with a second step"},
+    {"pagerdutyId": "PSTRACK", "name": "Parcel tracking", "steps": "rota policy without a second step"},
+    {"pagerdutyId": "PSLABEL", "name": "Label printing", "steps": "direct policy, three levels"},
+    {"pagerdutyId": "PSDEPOT", "name": "Depot scanners", "steps": "direct policy, two levels, two extra passes"},
+    {"pagerdutyId": "PSINVOI", "name": "Invoicing", "steps": "one step of Farah Nolan's own rules; no saved policy"},
+    {"pagerdutyId": "PSGATES", "name": "Depot gate control", "steps": "direct policy, three levels, two of whom Oncall cannot reach"},
+    {"pagerdutyId": "PSSTOCK", "name": "Warehouse stock sync", "steps": "rota policy whose second step is the primary again"}
+  ],
+  "rotas": [
+    {"id": "checkout-rota", "service": "PSCHECK", "name": "Checkout rota", "anchorLocal": "2026-10-05T09:00", "periodDays": 7, "primary": ["carlos", "dina"], "backup": ["edwin", "farah"],
+      "overrides": [{"id": "cover-22-oct", "role": "primary", "member": "bea", "start": "2026-10-22T13:00:00.000Z", "end": "2026-10-23T13:00:00.000Z"}]},
+    {"id": "tracking-rota", "service": "PSTRACK", "name": "Tracking rota", "anchorLocal": "2026-10-05T09:00", "periodDays": 7, "primary": ["farah", "carlos"], "backup": ["edwin"], "overrides": []},
+    {"id": "stock-rota", "service": "PSSTOCK", "name": "Stock rota", "anchorLocal": "2026-10-05T09:00", "periodDays": 7, "primary": ["bea", "dina"], "backup": ["carlos"], "overrides": []}
+  ],
+  "rotaPolicies": [
+    {"service": "PSCHECK", "rota": "checkout-rota", "secondStep": "backup", "primaryWaitSeconds": 600, "backupWaitSeconds": 600},
+    {"service": "PSTRACK", "rota": "tracking-rota", "secondStep": "none", "primaryWaitSeconds": 900, "backupWaitSeconds": 60},
+    {"service": "PSSTOCK", "rota": "stock-rota", "secondStep": "primary", "primaryWaitSeconds": 300, "backupWaitSeconds": 900}
+  ],
+  "directPolicies": [
+    {"pagerdutyId": "PELABEL", "name": "Label printing", "service": "PSLABEL", "repeatCount": 0, "levels": [{"delayMinutes": 5, "people": ["carlos"]}, {"delayMinutes": 10, "people": ["edwin"]}, {"delayMinutes": 15, "people": ["bea", "alex"]}]},
+    {"pagerdutyId": "PEDEPOT", "name": "Depot scanners", "service": "PSDEPOT", "repeatCount": 2, "levels": [{"delayMinutes": 5, "people": ["dina"]}, {"delayMinutes": 10, "people": ["farah"]}]},
+    {"pagerdutyId": "PEGATES", "name": "Depot gates", "service": "PSGATES", "repeatCount": 0, "levels": [{"delayMinutes": 5, "people": ["goran"]}, {"delayMinutes": 10, "people": ["edwin"]}, {"delayMinutes": 10, "people": ["hana"]}]}
+  ],
+  "ownRules": [{"service": "PSINVOI", "member": "farah"}]
+}
