@@ -7,6 +7,7 @@ import {notificationRulesView,writeNotificationRules} from './rules.ts';
 import {onCallNotifications} from './read.ts';
 import {pagingInputs, readPagingChannels} from '../../../paging/channels';
 import {ruleDelivery, unreachable} from './reach';
+import {nobodyReached} from '../../../paging/nobody-reached';
 import {withPages} from '../../../paging/run-pages.ts';
 
 type Dependencies = {
@@ -57,8 +58,14 @@ export function installOnCallNotifications(api: any, deps: Dependencies) {
     const state = await deps.state(c), {results} = await c.env.DB.prepare('SELECT data FROM paging_schedules').all();
     return c.json({people: await unreachable(c.env.DB, c.env, state, results.map((row: {data: string}) => JSON.parse(row.data)), Date.now())});
   });
+  api.get('/api/paging/nobody-reached', async (c: any) => {
+    const state = await deps.state(c);
+    return c.json({alerts: await nobodyReached(c.env, state, state.alerts)});
+  });
   api.get('/api/on-call/notifications', async (c: any) => {
     const state = await deps.state(c);
-    return c.json(await withPages(c.env.DB, c.env, onCallNotifications(state, {incident: c.req.query('incident'), alert: c.req.query('alert')})));
+    const view = await withPages(c.env.DB, c.env, onCallNotifications(state, {incident: c.req.query('incident'), alert: c.req.query('alert')}));
+    const missed = await nobodyReached(c.env, state, state.alerts.filter(alert => view.runs.some(run => run.alert === alert.id)));
+    return c.json({...view, runs: view.runs.map(run => ({...run, nobodyReached: missed.find(row => row.alert === run.alert)?.message ?? null}))});
   });
 }

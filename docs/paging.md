@@ -87,6 +87,8 @@ When a page carries a private sign-in link, each try brings a new one. The newes
 
 Text messages keep their own rule: one retry, only when the relay asks for it.
 
+When an escalation ends, its alert still waits for somebody and no sender took a page, the **Alerts** list and the alert say that nobody was reached. They also say whether Oncall still tries. An agent reads the same words in `nobodyReached`.
+
 ### Page about an incident no check caught
 
 A responder or an agent can [page the person on call](incidents.md#page-the-person-on-call) about a declared incident. The page uses the rules, sender, consent and limits on this page. Read its run and page log on the incident, or with `GET /api/on-call/notifications?incident=<id>`.

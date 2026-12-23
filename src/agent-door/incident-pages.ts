@@ -3,6 +3,7 @@ import type { Alert } from '../family/response-operations/domain'
 import { handoffOf, unknownOutcome, type Delivery } from '../paging/deliveries'
 import { toldDetail } from '../family/response-operations/on-call-notifications/together'
 import { missingOwnerPhone } from '../paging/text-relay'
+import { nobodyReached } from '../paging/nobody-reached'
 import { ToolRefusal, type ToolContext } from '../modules/agent-door/index'
 import { nativeAccess } from './native'
 import { pagingConfiguration, visibleIncidents } from './incident-list'
@@ -58,17 +59,18 @@ export async function readIncident(env: Bindings, ctx: ToolContext, id: unknown)
   const [incident] = data
   const linked = new Set(incident.alerts)
   const alerts = access.state.alerts.filter(alert => linked.has(alert.id) && alert.onCall &&
-    alert.service !== null && access.services.includes(alert.service)).map(alert => alert.id)
+    alert.service !== null && access.services.includes(alert.service))
 
   // Check the same sponsor, client, policy and workspace revision in the
   // snapshot that supplies these installation-local, mutable page outcomes.
   const [guard, deliveries] = await env.DB.batch<Page>([
     env.DB.prepare(`SELECT 1 FROM workspace_control WHERE id=1 AND revision=? AND (${access.guard.sql})`)
       .bind(access.state.revision, ...access.guard.values),
-    env.DB.prepare(pageRows).bind(JSON.stringify(alerts)),
+    env.DB.prepare(pageRows).bind(JSON.stringify(alerts.map(alert => alert.id))),
   ])
   if (!guard.results.length) throw new ToolRefusal('revision_conflict')
-  return { data, ...pagingConfiguration(env), pageEvidence: { incident: incident.id, ...summarize(deliveries.results) } }
+  return { data, ...pagingConfiguration(env), pageEvidence: { incident: incident.id, ...summarize(deliveries.results),
+    nobodyReached: await nobodyReached(env, access.state, alerts) } }
 }
 
 /** The same evidence before anyone declares an incident, naming who each page was for. */

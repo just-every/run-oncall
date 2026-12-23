@@ -573,12 +573,18 @@ async function exercise(w) {
   const waits=await waitingPages()
   assert.deepEqual([waits.state,waits.values.waiting,waits.values.ownerToldByText],['failing',2,false])
   assert.match(waits.reason,/nobody is told/)
+  // The list, the incident and the alert say so while nobody has been reached, and stop saying it once somebody is.
+  const missed=(await inspect('Long outage')).runs[0]
+  assert.equal(missed.nobodyReached,'Nobody was reached. The escalation ended, and Oncall still tries to send the page.')
+  assert.deepEqual((await api('paging/nobody-reached')).alerts.filter(row=>row.alert===missed.alert),[{alert:missed.alert,message:missed.nobodyReached}])
   unavailable=false
   await advance(60)
   await check('Long outage',[primary,[2,1,'sent']],true)
   assert.equal((await waitingPages()).state,'degraded','The gap is known before mail stops')
   const late=receipts.filter(r=>r.text.startsWith('Long outage'))
   assert.ok(late.length&&late.every(r=>r.text.includes('Paging began: '+beganAt.slice(0,16).replace('T',' ')+' UTC')),'A late page says when it was due')
+  assert.equal((await inspect('Long outage')).runs[0].nobodyReached,null)
+  assert.ok(!(await api('paging/nobody-reached')).alerts.some(row=>row.alert===missed.alert))
   console.log('PASS a relay outage longer than the whole rota escalation loses no page')
 
   // Ten alerts of one outage while the relay is silent for twenty minutes: one page a person, and one answer for all.
