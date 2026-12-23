@@ -538,7 +538,16 @@ async function exercise(w) {
     else assert.match(answer.value.error,/Workspace storage profile exceeded/)
   }
   assert.equal((await inspect('Full history again')).incident.state,'acknowledged')
+  // Readiness shows the room left, and warns before it is gone.
+  const room=async()=>(await api('readiness')).signals.find(row=>row.id==='records')
+  const none=await room()
+  assert.deepEqual([none.state,none.values.roomLeftBytes],['failing',0])
+  const spare=none.values.usedBytes-850000,rowBytes=(await worker.db.prepare("SELECT length(data)+1 AS n FROM oc_audit WHERE id='old-notice-1999'").first()).n
+  await worker.db.prepare("DELETE FROM oc_audit WHERE id IN (SELECT id FROM oc_audit WHERE id LIKE 'old-notice-%' ORDER BY ordinal DESC LIMIT ?)").bind(Math.ceil(spare/rowBytes)).run()
+  const little=await room()
+  assert.deepEqual([little.state,little.values.percentUsed],['degraded',84])
   await worker.db.prepare("DELETE FROM oc_audit WHERE id LIKE 'old-notice-%'").run()
+  assert.equal((await room()).state,'ok')
   console.log('PASS a full history refuses no alarm, no page and no acknowledgement')
   sender = senders.text
   await w.restart()

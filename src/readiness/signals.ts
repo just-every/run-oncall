@@ -2,6 +2,8 @@ import {deliveryCapacity} from '../automation/model';
 import {defaultAllowance} from '../intake-rate/model';
 import {directEvent,routedEvent,readinessWork,newest,oldest,age} from './storage';
 import {obligationMeasurements} from './obligations';
+import {authoredLimit} from '../workspace-profile';
+import {storedAuthoredBytes} from '../workspace-store';
 import {mailSilence,type PagingChannels} from '../paging/words';
 import type {Signal,SignalState} from './types';
 
@@ -70,6 +72,11 @@ export async function readinessSignals(db:D1Database,now:number,channels:PagingC
    const since=at===null?null:new Date(at).toISOString(),told=channels.text==='on'||channels.text==='unverified';
    return {state:n?'failing':channels.email&&!told?'degraded':'ok',at:since,values:{waiting:n,oldestWaitingAt:since,ownerToldByText:told},
     reason:channels.email?'Pages the mail service has not answered for. They are sent once it answers, while nobody has answered the alert.'+mailSilence(channels):'Email paging is off.'};
+  }},
+  {id:'records',name:'Room for people’s records',read:async()=>{
+   const usedBytes=await storedAuthoredBytes(db),percentUsed=Math.floor(usedBytes/authoredLimit*100);
+   return {state:percentUsed>=100?'failing':percentUsed>=80?'degraded':'ok',at:null,values:{usedBytes,limitBytes:authoredLimit,roomLeftBytes:Math.max(0,authoredLimit-usedBytes),percentUsed},
+    reason:'Incidents, notes, rotas, settings and their history that people and agents write. When full, new records and changes are refused; alarms, pages and answers are not. Export a copy and plan for more room at 80 per cent.'};
   }},
   {id:'obligations',name:'Failed and unanswered obligations',read:async()=>{
    const values=await obligationMeasurements(db,now,work);

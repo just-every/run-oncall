@@ -6,7 +6,7 @@ import { refreshBusinessStatus } from './business-status/model';
 import { restoreErasureFences, erasureFencesQuery } from './erasure-fence'
 import { storedReceipt, nativePrefixWrites } from './native-prefix-store'
 import { automationOrigins } from './automation/automation-origin'
-import { authoredWorkspace } from './workspace-profile'
+import { authoredBytes, authoredLimit, unmeasured } from './workspace-profile'
 import { empty, fail, type State } from './family/response-operations/domain'
 import { readTracked, type TrackedRead } from './read-cache'
 import { workspaceTables as tables, type WorkspaceCollection } from './workspace-tables'
@@ -103,8 +103,15 @@ export function workspaceWrite(db:D1Database,state:State,revision:number,authori
   return [db.prepare(`UPDATE workspace_control SET revision=?,write_token=? WHERE id=1 AND revision=? AND ${authority.sql}`).bind(state.revision,token,revision,...authority.values),...workspaceRows(db,state,token)]
 }
 
+/** What checkWorkspaceSize measures, read without the record kinds it leaves out or the workspace control row. */
+export async function storedAuthoredBytes(db:D1Database) {
+  const read=await db.batch<StoredRecord>([db.prepare(erasureFenceRead),...collections.filter(key=>!unmeasured.includes(key))
+    .map(key=>db.prepare(`SELECT '${key}' AS collection,ordinal,data FROM ${tables[key]}`))])
+  return authoredBytes(decodeWorkspace(read.flatMap(rows=>rows.results),false))
+}
+
 export function checkWorkspaceSize(state: State) {
   // Outbox history has its own provenance/field bounds. Charging it to the
   // authored workspace would let delivery backlog refuse human coordination.
-  if(new TextEncoder().encode(JSON.stringify(authoredWorkspace(state))).length>1000000) fail('Workspace storage profile exceeded; export before extending it',429)
+  if(authoredBytes(state)>authoredLimit) fail('Workspace storage profile exceeded; export before extending it',429)
 }

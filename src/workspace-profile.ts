@@ -34,6 +34,11 @@ export function authoredWorkspace(state:State) {
  return {...workspace,incidents,intakeSources:state.intakeSources?.filter(source=>!isNativeCustody(source)),audit:state.audit.filter(row=>!isIntakeAudit(row))};
 }
 
+/** What the authored records may hold in all, and the collections that never count towards it. */
+export const authoredLimit=1000000;
+export const unmeasured=['apiOutbox','apiOperations','events','alerts','intakeReceipts','emailReceipts','emailQuarantine','emailSamples'];
+export const authoredBytes=(state:State)=>new TextEncoder().encode(JSON.stringify(authoredWorkspace(state))).length;
+
 /** Bytes held for intake custody: stored records plus each native prefix kept in its own table. */
 export function intakeBytes(state:State):number {
  const json=(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)).length;

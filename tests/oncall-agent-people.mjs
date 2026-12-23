@@ -107,8 +107,12 @@ async function scenario(mode) {
 
     // A rota whose primary is the owner and backup the new person, then the two-level escalation.
     const start=new Date(stamp-86400000).toISOString(),side=member=>({anchorLocal:start.slice(0,16),periodDays:1,members:[member],ambiguity:'earlier'})
-    saved(await call('oncall.schedules.create',{schedule:{id:'checkout-rota',name:'Checkout rota',service:service.id,revision:0,timezone:'UTC',validFrom:start,validUntil:null,
+    const {notices}=saved(await call('oncall.schedules.create',{schedule:{id:'checkout-rota',name:'Checkout rota',service:service.id,revision:0,timezone:'UTC',validFrom:start,validUntil:null,
       primary:side(owner.id),backup:side(person.id),overrides:[]}}))
+    // Each person's duty notice is one record, and the change itself has one line of history.
+    const recorded=await json('/api/state')
+    assert.deepEqual(recorded.scheduleRecords.filter(row=>notices.includes(row.id)).map(row=>row.member).sort(),[owner.id,person.id].sort())
+    assert.deepEqual(recorded.audit.filter(row=>row.text.includes('Checkout rota')||notices.some(id=>row.text.includes(id))).map(row=>row.kind),['schedule-change'])
     const policy={service:service.id,scheduleId:'checkout-rota',revision:0,secondStep:'backup',primaryWaitSeconds:60,backupWaitSeconds:60,retrySeconds:60,maxAttempts:3}
     refused(await call('oncall.policies.save_rota',policy,{scope:'policies:read'}),'insufficient_scope')
     refused(await call('oncall.policies.save_rota',{...policy,scheduleId:'nope'}),'not_found')
