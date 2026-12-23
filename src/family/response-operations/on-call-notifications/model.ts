@@ -95,7 +95,7 @@ function recordDue(alert:Alert,run:OnCallRun,at:number,limit:number,options:{due
   }
 }
 /** The run of an alert that joined an answered outage. It mails the person at work on it and pages nobody. */
-const tellingText = 'Told by mail; this outage was already answered';
+export const tellingText = 'Told by mail; this outage was already answered';
 export const telling = (run:OnCallRun) => run.outcome===tellingText;
 function end(run:OnCallRun,state:'stopped'|'completed',at:number,outcome:string) {
   for(const r of run.records)if(r.state==='pending'){r.state='stopped';r.outcome=outcome;}

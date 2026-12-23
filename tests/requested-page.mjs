@@ -211,11 +211,20 @@ try{
  assert.deepEqual(await alertPress(w.http),['Alert changed. Reload before applying your edit.'],'Somebody else has it');
  await tick(6);assert.deepEqual(sent(),[],'The answer ends its pages');
  // When the minute job stops, a page that is due stays. The public health check says so, for a monitor outside Oncall.
- const overdue=async()=>(await (await fetch(w.origin+'/health')).json()).pagesLate;
+ const health=async()=>(await fetch(w.origin+'/health')).json(),overdue=async()=>(await health()).pagesLate,unanswered=async()=>(await health()).pagesUnanswered;
  assert.equal(await overdue(),false);
  await api('/v2/enqueue',{routing_key,event_action:'trigger',dedup_key:'stopped',payload:{summary:'Bookings down',source:'monitor',severity:'critical'}},202);
  assert.equal(await overdue(),false);now+=4*minute;await w.time(now);assert.equal(await overdue(),true);
  await tick(0);assert.deepEqual(sent(),[toTom]);assert.equal(await overdue(),false,'The job runs again');
+ // Three pages above ran out and nobody answered. Tom and Priya sleep through this one as well: once their time is over
+ // nobody else is paged, and the check says so until somebody answers.
+ assert.equal(await unanswered(),true);
+ for(const row of (await api('/api/state')).incidents.filter(row=>row.state==='declared'))await acknowledge(row.id);
+ await tick(2);assert.deepEqual(sent(),[toPriya]);assert.equal(await unanswered(),false);
+ await tick(4);assert.deepEqual(sent(),[]);assert.equal(await unanswered(),true);
+ const leftAlone=(await api('/api/state')).alerts.find(row=>row.key==='stopped');
+ await api('/api/triage/bulk',{operationId:randomUUID(),action:'acknowledge',items:[{id:leftAlone.id,revision:leftAlone.revision??1,kind:'alert'}],confirmedCount:1,reason:'Acknowledged from the alert'});
+ assert.equal(await unanswered(),false);
  await api('/v2/enqueue',{routing_key,event_action:'resolve',dedup_key:'stopped'},202);
 
  // Company policy decides whether the page goes. Held means nothing until a person approves.

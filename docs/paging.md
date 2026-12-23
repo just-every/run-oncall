@@ -186,7 +186,11 @@ The exercise uses the emitted Worker, migrated local D1 and a controlled clock. 
 
 ### Watch Oncall from outside
 
-Oncall cannot tell anybody that it has stopped. Let a monitor that does not page through Oncall request `GET /health` every minute and alarm when it gets no answer, a status other than 200, or a body without `"pagesLate":false`. `pagesLate` turns true when a page has waited three minutes: either the minute job has stopped, or the mail service has not taken it. The person it is for may not know of the alert yet, so let the monitor call the people on duty another way. While no page waits it stays false, also when the job or mail has stopped.
+Oncall cannot tell anybody that it has stopped. Let a monitor that does not page through Oncall request `GET /health` every minute and alarm when it gets no answer, a status other than 200, or a body without `"pagesLate":false` and `"pagesUnanswered":false`.
+
+`pagesUnanswered` turns true when the escalation of a high-urgency alert has ended, so Oncall pages nobody else, and nobody has answered. It stays true until somebody acknowledges the alert or it is over.
+
+`pagesLate` turns true when a page has waited three minutes: either the minute job has stopped, or the mail service has not taken it. The person it is for may not know of the alert yet, so let the monitor call the people on duty another way. While no page waits it stays false, also when the job or mail has stopped.
 
 ### Diagnose a missing page
 
