@@ -1,14 +1,12 @@
 import {snsConfiguration} from '../intake/sns-config';
 import { requireNewSubjectIdentity } from '../subject-erasure-identity.ts'
-import { runtimeBindings } from '../auth.server';
-import { sealCredential, sourceCustody } from '../changes/credentials';
 import { refuseKeyEcho } from '../native-sources';
 import { auditIdentity } from '../audit-store'
 import { workspaceWrite } from '../workspace-store.ts';
 import { authority, fail, text, type State } from '../family/response-operations/domain.ts';
-import { intakeHash } from '../intake/credentials.ts';
 import { intakeProviders, type IntakeSource } from '../intake/model.ts';
-import { exact, routingRules, routingScope } from './definition.ts';
+import { exact, routingScope } from './definition.ts';
+import { awaitingConfirmation, newRouting, routedKeyCustody, storeRoutedKey } from './routed-key.ts';
 import { installRoutingOperations } from './operations.ts';
 import { isReceiver, refusePendingReceiver } from '../intake/receiver-stage.ts';
 
@@ -46,17 +44,16 @@ export function installRoutingManagement(api:any,deps:RoutingDependencies) {
     const sns=input.provider==='sns'?(previous?.sns??snsConfiguration(input.sns)):undefined;
     if(input.provider!=='sns'&&input.sns!==undefined)fail('SNS settings require an SNS provider');
     const key=text(input.key,'Integration key',200);if(key.length<32)fail('Integration key needs at least 32 characters');
-    const at=new Date().toISOString(),definition=previous?.routing??{...(team?{team:team.id}:{}),scope,owner:input.owner,versions:[{version:1,...routingRules(scope,input.rules??[],input.catchAll??null),publishedBy:actor.id,publishedAt:at}]};
-    const source:IntakeSource={id,name:text(input.name,'Integration name',200),provider:input.provider,service:scope[0],active:true,revision:(previous?.revision??0)+1,createdBy:previous?.createdBy??actor.id,updatedAt:at,routing:{...definition,owner:input.owner},...(authentication?{authentication}:{} ),...(sns?{sns:{account:sns.account,region:sns.region,topic:sns.topic,status:'awaiting confirmation' as const,...(sns.lastNotification?{lastNotification:sns.lastNotification}:{})}}:{})};
+    const at=new Date().toISOString(),definition=previous?.routing??newRouting(scope,input.owner,actor.id,at,input.rules??[],input.catchAll??null,team?.id);
+    const source:IntakeSource={id,name:text(input.name,'Integration name',200),provider:input.provider,service:scope[0],active:true,revision:(previous?.revision??0)+1,createdBy:previous?.createdBy??actor.id,updatedAt:at,routing:{...definition,owner:input.owner},...(authentication?{authentication}:{} ),...(sns?{sns:awaitingConfirmation(sns)}:{})};
     refuseKeyEcho([JSON.stringify(source),team?.name??''],key);
-    const custody=authentication==='signed'?await sealCredential(key,runtimeBindings(c.env).SESSION_SECRET,sourceCustody):null;
-    const digest=await intakeHash(key),other=await c.env.DB.prepare('SELECT source FROM oc_intake_credentials WHERE key_digest=? AND source<>?').bind(digest,id).first();
+    const held=await routedKeyCustody(c.env,key),other=await c.env.DB.prepare('SELECT source FROM oc_intake_credentials WHERE key_digest=? AND source<>?').bind(held.digest,id).first();
     if(other)fail('Use a distinct key for each integration',409);
     if(await c.env.DB.prepare('SELECT id FROM sources WHERE id=?').bind('intake:'+id).first())fail('A held native source occupies this integration identity; choose another ID',409);
     if(previous)state.intakeSources![state.intakeSources!.indexOf(previous)]=source;else(state.intakeSources??=[]).push(source);
     state.audit.push({id:crypto.randomUUID(),at,actor:actor.id,kind:'routing-key',text:`Configured routed ${source.provider} key ${source.name}${team?` for team ${team.name}`:''}; revision ${source.revision}; rule version ${definition.versions.at(-1)!.version}`});
     auditIdentity(c.env.DB,{source:{kind:'intake-source',id:source.id},subject:{kind:'intake-source',id:source.id}});
-    const token=crypto.randomUUID(),result=await c.env.DB.batch([...workspaceWrite(c.env.DB,state,state.revision,guard,token),c.env.DB.prepare('INSERT INTO oc_intake_credentials(source,key_digest,signing_custody,key_custody) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM workspace_control WHERE write_token=?) ON CONFLICT(source) DO UPDATE SET key_digest=excluded.key_digest,signing_custody=excluded.signing_custody,key_custody=excluded.key_custody').bind(id,digest,custody,await sealCredential(key,runtimeBindings(c.env).SESSION_SECRET,sourceCustody),token)]);
+    const token=crypto.randomUUID(),result=await c.env.DB.batch([...workspaceWrite(c.env.DB,state,state.revision,guard,token),storeRoutedKey(c.env.DB,id,held,authentication==='signed',token)]);
     if(result[0].meta.changes!==1)fail('Workspace or authority changed; reload',409);
     return c.json(source,previous?200:201);
   });

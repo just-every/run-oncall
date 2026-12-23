@@ -1,21 +1,17 @@
 import assert from 'node:assert/strict';
-import {createSign,randomBytes} from 'node:crypto';
-import {execFileSync} from 'node:child_process';
-import {mkdtemp,readFile,rm,mkdir} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {randomBytes} from 'node:crypto';
+import {mkdir} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {snsSigner} from './sns-signer.mjs';
 import {automationRuntime} from './worker.mjs';
 
 // One synthetic public-door journey. The real regional AWS hostname is routed
 // only by Miniflare's network edge; application trust has no test-host override.
 export async function snsJourney() {
- const scratch=await mkdtemp(join(tmpdir(),'oncall-sns-'));
+ const {host,topic,account,region,now,certificate,signed,alarm,edge}=await snsSigner();
  let w,browser;
  try {
-  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',join(scratch,'private.pem'),'-out',join(scratch,'cert.pem'),'-subj','/CN=synthetic-oncall-sns','-days','2'],{stdio:'ignore'});
-  const privateKey=await readFile(join(scratch,'private.pem'),'utf8'),certificate=await readFile(join(scratch,'cert.pem'),'utf8');
-  const host='sns.us-east-1.amazonaws.com',topic='arn:aws:sns:us-east-1:123456789012:synthetic-oncall-1',account='123456789012',region='us-east-1';
   let edgeMode='normal';
   w=await automationRuntime(request=>{
    const url=new URL(request.url);
@@ -24,9 +20,9 @@ export async function snsJourney() {
    if(edgeMode==='redirect')return new Response('',{status:302,headers:{location:'http://169.254.169.254/latest/meta-data/'}});
    if(edgeMode==='large')return new Response('x'.repeat(65537));
    if(edgeMode==='slow')return new Promise(resolve=>setTimeout(()=>resolve(new Response(certificate)),6000));
-   if(url.pathname==='/SimpleNotificationService-synthetic.pem')return new Response(certificate);
-   if(url.pathname==='/'&&url.searchParams.get('Action')==='ConfirmSubscription')return new Response('<ConfirmSubscriptionResponse/>');
-   throw Error('Unexpected provider request');
+   const answer=edge(request);
+   assert.ok(answer,'Unexpected provider request');
+   return answer;
   });
   const ok=(response,status=200)=>{assert.equal(response.status,status,JSON.stringify(response.value));return response.value;};
   const setup=await w.request('/api/setup',{name:'Synthetic SNS operator',password:'synthetic-oncall-sns-password'});let cookie=setup.cookie;
@@ -38,15 +34,6 @@ export async function snsJourney() {
   ok(await req('/api/routing/keys',configuration),201);
   const path=()=>'/api/sns/synthetic-oncall-sns/'+key;
   const send=async message=>{const response=await fetch(w.origin+path(),{method:'POST',headers:{'content-type':'text/plain'},body:typeof message==='string'?message:JSON.stringify(message)});return {status:response.status,value:await response.json()};};
-  const now=Date.now();
-  function signed(Type,overrides={}) {
-   const Token='synthetic-oncall-token',SubscribeURL='https://'+host+'/?'+new URLSearchParams({Action:'ConfirmSubscription',TopicArn:topic,Token});
-   const message={Type,MessageId:'synthetic-oncall-'+randomBytes(8).toString('hex'),TopicArn:topic,Timestamp:new Date().toISOString(),Message:Type==='Notification'?'{}':'Synthetic subscription confirmation',SignatureVersion:'2',SigningCertURL:'https://'+host+'/SimpleNotificationService-synthetic.pem',...(Type==='Notification'?{}:{SubscribeURL,Token}),...overrides};
-   const fields=Type==='Notification'?['Message','MessageId',...(message.Subject!==undefined?['Subject']:[]),'Timestamp','TopicArn','Type']:['Message','MessageId','SubscribeURL','Timestamp','Token','TopicArn','Type'];
-   message.Signature=createSign(message.SignatureVersion==='1'?'RSA-SHA1':'RSA-SHA256').update(fields.map(name=>name+'\n'+message[name]+'\n').join('')).sign(privateKey,'base64');
-   return message;
-  }
-  const alarm=(state,offset=0,overrides={},envelope={})=>signed('Notification',{Message:JSON.stringify({AlarmName:'synthetic-oncall-cpu',AlarmDescription:'Synthetic CPU saturation',AlarmArn:'arn:aws:cloudwatch:us-east-1:'+account+':alarm:synthetic-oncall-cpu',NewStateValue:state,NewStateReason:'Synthetic threshold transition',StateChangeTime:new Date(now+offset).toISOString().replace('Z','+0000'),Region:'US East (N. Virginia)',AWSAccountId:account,Trigger:{Dimensions:[{name:'InstanceId',value:'synthetic-oncall-1'}]},...overrides}),...envelope});
   const snap=async()=>{const state=ok(await req('/api/state'));return {sources:state.intakeSources,receipts:state.intakeReceipts,alerts:state.alerts,events:state.events,audit:state.audit};};
   const beforeAudit=await snap(),beforeAuditCalls=(await w.outboundRequests()).length;
   await w.db.exec("CREATE TRIGGER sns_audit_fail BEFORE INSERT ON oc_admin_audit BEGIN SELECT RAISE(ABORT,'synthetic SNS audit failure'); END");
@@ -133,6 +120,6 @@ export async function snsJourney() {
   const beforeRevokeCalls=(await w.outboundRequests()).length;ok(await send(alarm('ALARM',7000)),401);assert.equal((await w.outboundRequests()).length,beforeRevokeCalls);
   ok(await w.request('/api/routing/keys',{...configuration,id:'unauthenticated'}),401);
   console.log('PASS SNS public-door subscription, RSA-SHA1/SHA256 signatures, alarm mapping, unknown state, replay/reorder, unsafe URLs, bounded provider fetches, foreign account/topic, oversize, rotation/revocation and restart; synthetic AWS edge only.');
- } finally {await browser?.close();await w?.close();await rm(scratch,{recursive:true,force:true});}
+ } finally {await browser?.close();await w?.close();}
 }
 if(import.meta.url===pathToFileURL(resolve(process.argv[1])).href)await snsJourney();

@@ -4,9 +4,11 @@ A routed key lets an existing PagerDuty v1/v2, Opsgenie or Splunk On-Call sender
 
 ## Create the key
 
-Open **Routing → Add routed key** as an administrator. Choose a name, provider, integration owner and explicit allowed services; Oncall assigns the key ID and generates the credential. Copy the credential into your sender from the confirmation: Oncall cannot display it again. The confirmation and the key’s routing page both show the **Key ID**, the ingress address and a sample request that uses a private-key placeholder, so a sender can be configured from the page alone. The key grants intake only, with no workspace read or human authority.
+Open **Routing → Add routed key** as an administrator. Choose a name, provider, integration owner and explicit allowed services; Oncall assigns the key ID and generates the credential. Copy the credential into your sender from the confirmation, or read it later with **Show key**. The confirmation and the key’s routing page both show the **Key ID**, the ingress address and a sample request that uses a private-key placeholder, so a sender can be configured from the page alone. The key grants intake only, with no workspace read or human authority.
 
 The provider and allowed scope stay fixed after creation. Create another key for a different scope. Rotate or revoke in the key’s management section; old credentials stop working on the next admission. An inactive restored key needs a replacement local credential before it can accept requests.
+
+Your company's agent can make a key for one service too, and hands you the address to paste. See [Connect a service that already sends alerts](agents.md#connect-a-service-that-already-sends-alerts). The key's page shows who opened it, for whom, when it was last used and who revoked it. You can revoke or rotate it like any other; after you rotate it, the agent can no longer change it.
 
 ## Publish ordered rules
 
@@ -48,7 +50,7 @@ Email retains its separate **60 new receipts per minute per address**. The insta
 
 ## Amazon CloudWatch through SNS
 
-A workspace administrator adds **Amazon SNS / CloudWatch** under **Settings → Routing → Add routed key**. Choose an integration owner and allowed services, and enter the twelve-digit AWS account ID, region and exact SNS topic ARN. Account, region, topic and routing scope remain fixed; create a separate integration for another topic. The sender setup shows **awaiting confirmation**, **confirmed**, **unsubscribed**, the last notification time and any failed confirmation notice. **Show SNS endpoint** is an audited administrator action; the endpoint contains the private routed credential and ordinary workspace reads and archives exclude it.
+A workspace administrator adds **Amazon SNS / CloudWatch** under **Settings → Routing → Add routed key**, or [the company's agent makes the endpoint](agents.md#connect-a-service-that-already-sends-alerts) for one service and topic and you start at the AWS step below. Choose an integration owner and allowed services, and enter the twelve-digit AWS account ID, region and exact SNS topic ARN. Account, region, topic and routing scope remain fixed; create a separate integration for another topic. The sender setup shows **awaiting confirmation**, **confirmed**, **unsubscribed**, the last notification time and any failed confirmation notice. **Show SNS endpoint** is an audited administrator action; the endpoint contains the private routed credential and ordinary workspace reads and archives exclude it.
 
 In AWS, subscribe the displayed HTTPS endpoint to the configured topic and leave raw message delivery disabled. The receiving door is `/api/sns/KEY_ID/PRIVATE_CREDENTIAL`. Oncall needs no AWS access key. The AWS administrator must authorize only the intended CloudWatch alarm publishers in the topic policy, constrained by the source account and alarm ARN, and retain the existing pager/alternate coverage. The allowed regions are `us-east-1`, `us-east-2`, `us-west-1`, `us-west-2`, both US GovCloud regions and `cn-north-1`/`cn-northwest-1`, with matching AWS partitions. Other regions are refused.
 

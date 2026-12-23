@@ -42,11 +42,39 @@ A company on the `rer-agent-classes/2` effect catalogue enrolls each tool by nam
 | Work | Tools that can be enrolled |
 | --- | --- |
 | Read | `services.list`, `services.read`, `responders.list`, `incidents.list`, `incidents.read`, `incidents.grouping`, `reviews.read`, `actions.list`, `actions.read`, `templates.read`, `alerts.list`, `triage.list`, `changes.read`, `integrations.read`, `analytics.read`, `drills.inspect` |
-| Quiet time and your own sources | `alerts.quieten`, `alerts.end_quiet`, `integrations.rotate_source`, `integrations.revoke_source` |
+| Quiet time and your own sources | `alerts.quieten`, `alerts.end_quiet`, `integrations.create_source`, `integrations.rotate_source`, `integrations.revoke_source` |
 | Replay of another pager's history | `history.dry_run` |
 | Incident records, follow-ups, templates, drills and paused imports | `incidents.declare`, `incidents.update`, `incidents.acknowledge`, `incidents.resolve`, `incidents.merge`, `incidents.split`, `notes.add`, `reviews.update`, `actions.create`, `actions.submit`, `templates.publish`, the other `drills` tools and `imports.pagerduty` |
 
-Every other tool answers `effect_surface_unsupported`, among them `integrations.create_source`, `incidents.page` and the schedule, policy, service, access and erasure writes. A person does that work in Oncall. `integrations.rotate_source` and `integrations.revoke_source` therefore reach only a source the same agent opened before its company moved to this catalogue.
+Every other tool answers `effect_surface_unsupported`, among them `incidents.page` and the schedule, policy, service, access and erasure writes. A person does that work in Oncall.
+
+## Connect a service that already sends alerts
+
+You can make the address yourself. The person you work for only pastes it into the other service.
+
+1. Call `oncall.integrations.create_source` (`endpoints:write`, administrator sponsor, access and live) with an unused `id`, one `service` and the `provider` that will send: `cloudflare`, `sns` (Amazon CloudWatch), `pagerduty`, `opsgenie`, `splunk`, `alertmanager`, `grafana`, `datadog` or `pingdom`. An optional `name` is what **Settings → Routing** calls it. Amazon also needs the topic:
+
+   ```json
+   {"name":"oncall.integrations.create_source","arguments":{"id":"cloudwatch","service":"checkout","provider":"sns","aws":{"account":"123456789012","region":"us-east-1","topic":"arn:aws:sns:us-east-1:123456789012:alerts"},"revision":0,"idempotency_key":"cloudwatch-1"}}
+   ```
+
+2. Read `address` in the answer: `url`, a `secret` with the field it belongs in (`null` when the key is part of `url`) and `paste`, which says where each goes. Give it to the person privately. Oncall shows it to you **once**. Never put it in an incident, a note or a log.
+3. Ask the person to paste it. Cloudflare sends a greeting when the webhook is saved, which opens no alert. Amazon asks for a confirmation, which Oncall checks and gives by itself.
+4. Call `oncall.integrations.read` with the `id`. `lastUsed` shows that something arrived, and `subscription` turns `confirmed` for Amazon. Then trigger a real alert and its recovery in the other service and find both with `oncall.alerts.list`.
+
+Every alert at this address goes to that one service. Its rules, rota and escalation decide who is paged, so check them with `oncall.policies.read_rota` first. An administrator can publish [routing rules](routed-intake.md#publish-ordered-rules) for the address.
+
+**If the answer is lost**, repeat the same call with the same `idempotency_key`. It never makes a second address:
+
+| `address` | Meaning |
+| --- | --- |
+| filled in | You had not been shown it. This is the one time. |
+| `null` with `shown_at` | It was sent to you at that time. If you do not have it, call `oncall.integrations.rotate_source` with the `id` and a new key: the old address stops and you see the new one once. An administrator can also read it with **Show key**. |
+| `null` without `shown_at` | Not shown yet, or `next` says that the address was closed or given another key since. |
+
+A held call is made when a person approves it. The approval never contains the address; repeat your call to see it. Pause, Stop and withdrawal of your access show nothing.
+
+Oncall keeps the digest of the key and a sealed copy that only an administrator can open, as for a key made in Settings. Its history names you and your sponsor for the making, the showing, a new key and the closing, and **Settings → Routing** shows who opened it, when it was last used and who revoked it. You can rotate or close only an address you opened. When an administrator rotates it, it becomes theirs. Sentry makes its own secret, so an administrator adds that one.
 
 ## Page the person on call
 
@@ -303,7 +331,7 @@ Use this when a tracker, log or report shows a problem that no monitor sees. Dec
    | `held_by_rule` | A coordination rule or maintenance window is holding notifications. |
 
    `policy` is null when no escalation is saved. A rota alone still pages its primary once, with no backup, so [add an escalation](#adding-a-person-to-be-paged-a-service-and-a-two-level-escalation) if a second person should follow. The answer comes from the pager's own code for an alert at this moment. A later rota change, an open incident, a quiet time or a rule about that alert's own text can change it. Pages leave on the next scheduled minute.
-3. **Open a sender once.** `oncall.integrations.create_source` (`endpoints:write`, administrator sponsor, access and live) opens a source for one service. Generate a random key of 32 bytes, keep it in the sender's own secret storage and pass only the SHA-256 digest of its text form:
+3. **Open a sender once.** If the tool can send alerts itself, [make it an address](#connect-a-service-that-already-sends-alerts) instead. Otherwise `oncall.integrations.create_source` (`endpoints:write`, administrator sponsor, access and live) opens a source for one service. Generate a random key of 32 bytes, keep it in the sender's own secret storage and pass only the SHA-256 digest of its text form:
 
    ```sh
    key=$(openssl rand -hex 32); printf %s "$key" | sha256sum
@@ -393,7 +421,7 @@ A Business agent with a current administrator sponsor can set up paging for a ne
 * `oncall.services.create` (`services:write`) creates a native service with an unused ID. It pages nobody until a rota or an escalation covers it.
 * `oncall.policies.save_rota` (`policies:write`, standard, sensitive and live) saves a primary-then-backup escalation for a service from an existing rota (`oncall.schedules.create`), with explicit waits. `oncall.policies.read_rota` reads it back with who each level reaches, and says who a new alert would page now, with or without a saved escalation.
 * `oncall.policies.request_email_choice` (`policies:write`, external and sensitive) mails the private opt-in link to the person. It never returns the link or turns a rule on. When the installation's sender needs no opt-in, it returns `requested: false`.
-* `oncall.integrations.create_source` (`endpoints:write`, access and live) registers one alert sender for one service. `oncall.integrations.rotate_source` and `oncall.integrations.revoke_source` (access) change or close a sender the same agent opened. `oncall.integrations.read` shows who opened each one.
+* `oncall.integrations.create_source` (`endpoints:write`, access and live) registers one alert sender for one service, or makes [the address another service sends to](#connect-a-service-that-already-sends-alerts). `oncall.integrations.rotate_source` and `oncall.integrations.revoke_source` (access) change or close a sender the same agent opened. `oncall.integrations.read` shows who opened each one.
 
 Each person gets a **reach verdict**. The stock Business relay checks the verified owner or an allowed, confirmed and unrevoked email in this Business. Team responders must also [opt into immediate high-urgency email](paging.md#business-email-and-consent). The sponsor statement leaves the new rule held. An agent can request the choice with `oncall.policies.request_email_choice`, or an administrator can do so in Team, and the recipient can opt in or stop without a password. Text stays owner-only. Phone calls are unavailable.
 

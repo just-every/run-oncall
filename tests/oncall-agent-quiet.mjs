@@ -103,7 +103,7 @@ export async function effectCatalogueJourney() {
   try {
     const json=async(path,input,status=200)=>{const r=await w.http(path,input);assert.equal(r.status,status,path);return r.json()}
     const alerts='incidents:read incidents:write',sources='endpoints:write integrations:read',history='analytics:read'
-    const names={[history]:['history.dry_run'],[alerts]:['alerts.list','alerts.quieten','alerts.end_quiet','triage.list'],[sources]:['integrations.read','integrations.rotate_source','integrations.revoke_source']}
+    const names={[history]:['history.dry_run'],[alerts]:['alerts.list','alerts.quieten','alerts.end_quiet','triage.list'],[sources]:['integrations.create_source','integrations.read','integrations.rotate_source','integrations.revoke_source']}
     const release=await localRelease(w,true,Object.entries(names)),{signer,business}=w.context
     assert.equal((await w.adopt()).status,200)
     let key=randomBytes(32).toString('hex'),sent=0
@@ -134,6 +134,12 @@ export async function effectCatalogueJourney() {
     assert.deepEqual((await call('integrations.rotate_source',{id:'probe',credential:{sha256:sha(key)}})).services,['agent-service'])
     assert.deepEqual([await send(previous),await send()],[401,201],'Only the new key admits events')
     assert.equal((await call('integrations.read',{id:'probe'})).data.openedBy.you,true)
+    // It can make the address another service sends to, sees it once and closes it.
+    const make={id:'edge',service:'agent-service',provider:'cloudflare',revision:0,idempotency_key:randomUUID()}
+    const made=async()=>(await w.tool('oncall.integrations.create_source',make,grant(sources))).result.structuredContent
+    assert.equal((await made()).address.url,w.origin+'/api/monitoring/edge')
+    assert.equal((await made()).address,null)
+    assert.equal((await call('integrations.revoke_source',{id:'edge'})).active,false)
     // A person's source stays theirs, and a scope the company did not grant stays closed.
     await json('/api/sources',{id:'typed-in-settings',key:randomBytes(32).toString('hex'),scopes:['agent-service']})
     assert.equal((await call('integrations.revoke_source',{id:'typed-in-settings'})).refused,'native_authority_required')
