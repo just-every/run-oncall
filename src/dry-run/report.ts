@@ -45,10 +45,11 @@ function oldText(event: OldEvent) {
 const answersWithin = 30 * minute;
 /** Asking the same person this much later is worth telling an owner. Less is lost in how often each service looks. */
 const noticeable = 5 * minute;
+const plain = (name: string) => name.trim().toLowerCase();
 
 /** Somebody answered when nobody was waiting on a page Oncall had sent. Which service did better then depends
  * on whether the old one had asked again since, which only the times of its messages can show. */
-function afterSilence(event: OldEvent, pages: PlannedPage[]): {better: Better; note: string} | null {
+function afterSilence(event: OldEvent, pages: PlannedPage[], nameOf: (id: string) => string): {better: Better; note: string} | null {
   const at = Date.parse(event.at), answer = Date.parse(event.acknowledged_at!), until = Math.max(...pages.filter(page => page.at <= answer).map(page => page.until));
   if (answer <= until) return null;
   const silent = `Oncall would have stopped asking after ${duration(until - at)}, before this was answered.`;
@@ -56,6 +57,9 @@ function afterSilence(event: OldEvent, pages: PlannedPage[]): {better: Better; n
   const last = event.asked.length ? Date.parse(event.asked.at(-1)!.at) : null;
   if (last === null || last <= until) return {better: 'same', note: `${silent} The old service had not asked again either.`};
   if (answer - last > answersWithin) return {better: 'same', note: `${silent} The old service went on until ${duration(last - at)}, but the answer came long after that too.`};
+  // Somebody who answered the first time they were asked would not have needed asking again, had Oncall asked them sooner.
+  const by = event.acknowledged_by, theirs = by ? event.asked.filter(row => row.to && plain(row.to) === plain(by)).map(row => Date.parse(row.at)) : [], now = by ? pages.find(page => plain(nameOf(page.member)) === plain(by)) : undefined;
+  if (now && theirs.length && theirs.at(-1)! - theirs[0] <= noticeable && theirs[0] - now.at >= noticeable) return {better: 'new', note: `${silent} But it would have asked ${by} ${duration(theirs[0] - now.at)} sooner, and the old service got its answer when it first asked them.`};
   return {better: 'old', note: `${silent} The old service asked again after ${duration(last - at)} and got the answer.`};
 }
 
@@ -70,7 +74,7 @@ function unanswered(event: OldEvent, pages: PlannedPage[]): {better: Better; not
 type Who = {better: Better; reached: boolean; note?: string};
 /** Whether the person who answered would have heard of it from Oncall by then. `reached` are the names it had asked. */
 function whoAnswered(event: OldEvent, pages: {name: string; at: number}[], member: (name: string) => boolean): Who {
-  const reached = pages.map(page => page.name), by =event.acknowledged_by, plain = (name: string) => name.trim().toLowerCase(), has = (names: string[], name: string) => names.some(row => plain(row) === plain(name));
+  const reached = pages.map(page => page.name), by = event.acknowledged_by, has = (names: string[], name: string) => names.some(row => plain(row) === plain(name));
   const asked = event.asked?.flatMap(row => row.to ? [row.to] : []) ?? [], named = !!event.asked && asked.length === event.asked.length, others = listed([...new Set(reached)]);
   if (!by) return named && asked.length && asked.every(name => has(reached, name)) ? {better: 'same', reached: false}
     : {better: null, reached: false, note: `The history does not name who answered, so nobody can tell whether Oncall had asked them.`};
@@ -123,7 +127,7 @@ export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt,
       const joined = `Joined ${caseLink(row.alertCase!)}, `;
       if (row.joined === 'answered') return {...told, outcome: 'joined', better: first ? 'new' : null, text: `${joined}which somebody had already answered, so it would have started no pages of its own.`};
       if (row.joined === 'asking' && pages.some(page => page.until > at)) {
-        const late = answered ? afterSilence(event, pages) : null;
+        const late = answered ? afterSilence(event, pages, nameOf) : null;
         return {...told, outcome: 'joined', better: late ? late.better : 'new', text: `${joined}for which Oncall was still asking, so it would have started no pages of its own.`, ...(late ? {note: late.note} : {})};
       }
       return {...told, outcome: 'nobody', better: neverTold(event),
@@ -148,7 +152,7 @@ export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt,
     };
     const failed = row.pages.filter(page => !sendable(page).ok && !pages.some(sent => sent.step === page.step && sent.member === page.member)).map(page => reasonText({member: page.member, text: sendable(page).reason}));
     const skipped = row.reasons.map(reasonText), problems = [...new Set([...failed, ...skipped])];
-    const late = answered ? afterSilence(event, pages) : unanswered(event, pages);
+    const late = answered ? afterSilence(event, pages, nameOf) : unanswered(event, pages);
     // An answer long after both had stopped was prompted by neither. Any other depends on who had been asked.
     const decided = late && (late.better !== 'same' || !answered || !event.asked?.length || Date.parse(event.acknowledged_at!) - Date.parse(event.asked.at(-1)!.at) > answersWithin) ? late : who!;
     const notes = [
