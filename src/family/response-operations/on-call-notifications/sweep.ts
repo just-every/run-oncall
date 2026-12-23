@@ -4,11 +4,11 @@ import {textRelay} from '../../../paging/text-relay';
 import {pagingSnapshot} from '../../../paging-store';
 import {workspaceWrite} from '../../../workspace-store';
 import {claimEmailPages, sendClaimedEmailPage, type Outcome} from './email';
-import {closeInterruptedEmailPages, resumeEmailPages, waitingEmailPages} from './waiting';
+import {closeInterruptedEmailPages, refusedEmailPages, resumeEmailPages, waitingEmailPages} from './waiting';
 import {dispatchPages, type Attempt, type Isolated} from './dispatch';
 import {claimTextPages, closeInterruptedTextPages, dueTextRetries, retryTextPages, sendClaimedTextPage} from './text';
 import {tellOwnerMailIsSilent} from './mail-silent';
-import {advanceOnCall, startOnCall, type DuePage} from './model';
+import {advanceOnCall, endStepWait, startOnCall, type DuePage} from './model';
 import {handOver} from './handover';
 import {lapseQuiets} from '../../../quiet/model';
 import {holdDue} from '../../../hold-due';
@@ -37,12 +37,13 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
   const at = Date.now(), mail = pagingMail(env), relay = textRelay(env);
   if (mail) await closeInterruptedEmailPages(db, at);
   if (relay) await closeInterruptedTextPages(db, at);
-  const [due, retries, waiting] = await Promise.all([
+  const [due, retries, waiting, refused] = await Promise.all([
     db.prepare('SELECT alert FROM oc_on_call_due WHERE due_at<=julianday(?)').bind(new Date(at).toISOString()).all<{alert: string}>().then(read => read.results.map(row => row.alert)),
     dueTextRetries(db, at),
     mail ? waitingEmailPages(db) : [],
+    mail ? refusedEmailPages(db, at) : [],
   ]);
-  if (!due.length && !retries.length && !waiting.some(row => row.next <= at)) return;
+  if (!due.length && !retries.length && !refused.length && !waiting.some(row => row.next <= at)) return;
   await expirePageBudgets(db, at);
 
   const snapshot = await pagingSnapshot(db), state = snapshot.workspace;
@@ -55,13 +56,14 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
   const attempts: Attempt[] = [];
   // Pages that waited for the mail service join what this sweep claims. A sweep that lost its write leaves them waiting.
   let saved = true, wakes: ReturnType<typeof handOver>['wakes'] = [];
-  if (due.length) {
+  if (due.length || refused.length) {
     const before = JSON.stringify(state.alerts), revision = state.revision;
     // An alert still open when its maintenance or quiet time ends pages now, before its due rules are collected.
     lapseWindows(state, new Set(due), at);
     lapseQuiets(state, new Set(due), at);
     const channels = {email: !!mail, text: !!relay};
     startOnCall(state, snapshot.archive.policies, snapshot.archive.schedules, at, channels);
+    for (const page of refused) endStepWait(state, page, at);
     const next = advanceOnCall(state, snapshot.archive.schedules, at, channels);
     const handover = handOver(state, new Set(due), snapshot.archive.policies, snapshot.archive.schedules, at, channels), pages = [...next, ...handover.pages];
     wakes = handover.wakes;

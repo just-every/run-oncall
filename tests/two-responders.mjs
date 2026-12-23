@@ -618,6 +618,15 @@ async function exercise(w) {
   await api('command',{type:'service',id:service,field:'pageTogether',from:(await api('state')).services.find(row=>row.id===service).pageTogether.minutes,to:null})
   console.log('PASS ten alerts held through twenty minutes without mail send each person one page, and one answer ends them all')
 
+  // A refusal does not change with waiting, so the backup hears the next minute instead of after 300 seconds.
+  receivers.get(addresses[0]).next={status:403,accepted:false}
+  await trigger('Refused first')
+  await tick()
+  await check('Refused first',[[1,0,'failed']])
+  await advance(60)
+  await check('Refused first',[[1,0,'failed'],[2,1,'sent']])
+  await ack('Refused first')
+  console.log('PASS a refused address does not keep the backup waiting')
   // People's own records may fill up. An alarm still arrives, still reaches the backup and can still be answered.
   await worker.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<1999) INSERT INTO oc_audit(id,ordinal,data)
     SELECT 'old-notice-'||i,1000000+i,json_object('id','old-notice-'||i,'at','2026-01-01T00:00:00.000Z','actor',?,'kind','schedule-change-notice','text',hex(zeroblob(300))) FROM n`).bind(owner).run()

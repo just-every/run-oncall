@@ -66,7 +66,7 @@ What waits for one person about one alert, or about [one outage](#one-page-for-a
 | Took the mail | Nothing more. The page is sent. |
 | Answered with an error (a 5xx status), asked Oncall to slow down (429), or the Business relay gave no answer about the address | Tries again the next minute. |
 | Gave no answer after the mail was handed over: a time-out, a lost connection, a missing receipt, or Oncall was interrupted | Tries again after 1 minute, then after 2, then every 5 minutes. The first mail may have arrived, so somebody can get the page twice. That is a smaller harm than nobody hearing. |
-| Refused the address, the sender or the mail key | Does not try again. The page log gives the HTTP status. |
+| Refused the address, the sender or the mail key | Does not try again. The page log gives the HTTP status. If nobody else was told at that step, the next person is paged the next minute instead of after the saved wait. |
 
 Waiting pages stop at once when the alert is acknowledged, closed or recovered, when its pages are put on hold (the end of the hold pages again) or its urgency changes, or when the person may no longer be paged. Oncall gives up after 24 hours.
 

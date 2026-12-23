@@ -1,9 +1,11 @@
 import type {Bindings} from '../../../auth.server';
 import {liveQuiet} from '../../../quiet/model';
+import {unknownOutcome} from '../../../paging/deliveries';
 import {pageStarts} from '../../../paging/page-starts';
 import type {State} from '../domain';
 import {eligibility, inWindow} from './eligibility';
-import {emailComposer, sendClaimedEmailPage, unknown, type Mail, type Outcome} from './email';
+import {emailComposer, notAllowed, refused, sendClaimedEmailPage, unknown, type Mail, type Outcome} from './email';
+import {told} from './together';
 import type {Attempt} from './dispatch';
 
 /** A page nobody answered in a day is no longer news, and the longest a provider here remembers its delivery ID. */
@@ -17,6 +19,16 @@ type Row = {id: string; alert: string; status: 'retry' | 'sending'; tries: numbe
 export async function waitingEmailPages(db: D1Database) {
   return (await db.prepare(`SELECT id,alert,status,attempts AS tries,next_attempt AS next,created_at AS made FROM oc_page_deliveries
     WHERE id GLOB 'email:*' AND status IN ('retry','sending') ORDER BY next_attempt,created_at,id`).all<Row>()).results;
+}
+
+/** Pages of running escalations that the mail service refused in the last minutes, where nobody else in the step can have been told. */
+export async function refusedEmailPages(db: D1Database, at: number) {
+  return (await db.prepare(`SELECT d.alert,substr(d.id,7) AS record FROM oc_page_deliveries d
+    WHERE d.id GLOB 'email:*' AND d.status IN ('failed','skipped') AND d.next_attempt>=? AND (d.detail GLOB ? OR d.detail=?)
+    AND EXISTS(SELECT 1 FROM oc_on_call_due q WHERE q.alert=d.alert)
+    AND NOT EXISTS(SELECT 1 FROM oc_page_deliveries WHERE alert=d.alert AND step=d.step
+      AND (status IN ('sending','sent','retry') OR ${unknownOutcome} OR detail IN (SELECT value FROM json_each(?))))`)
+    .bind(at - 600_000, refused + '*', notAllowed, JSON.stringify(told)).all<{alert: string; record: string}>()).results;
 }
 
 /** Ends waiting pages. Final only if nothing was written since this sweep read the workspace; otherwise the next one decides. */
