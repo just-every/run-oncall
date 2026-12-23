@@ -19,7 +19,10 @@ export async function agentEffectSnapshot({db,http}){
   ? 'SELECT id,name,specialist,sponsor,sponsor_name,revoked FROM agent_door_agents'
   : name==='oc_admin_audit'
    ? 'SELECT * FROM oc_admin_audit WHERE workspace_before<>workspace_after OR paging_before<>paging_after OR handoff_before<>handoff_after'
-   : 'SELECT * FROM "'+name.replaceAll('"','""')+'"'));
+   // This snapshot reads as the signed-in owner, and a session in use ends later: that end is no effect of a call.
+   : name==='oa_sessions'
+    ? 'SELECT id,token_hash,operator_id,operator_version,kind,source_token_id,created_at,revoked_at FROM oa_sessions'
+    : 'SELECT * FROM "'+name.replaceAll('"','""')+'"'));
  const records=Object.fromEntries((await db.batch(statements)).map((row,index)=>[tables[index],row.results.sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))]));
  return {application,records};
 }
