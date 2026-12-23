@@ -92,6 +92,7 @@ export function validatePagingArchive(input: unknown, workspace?: State): Paging
   for (const policy of policies) {
     const schedule = schedules.find(schedule => schedule.id === policy.scheduleId);
     if (!schedule || (workspace && policyServices(policy).some(id=>!services.has(id)))) fail("Unknown archive policy references");
+    if (workspace && policy.thirdStep && !workspace.members.some(member => member.id === policy.thirdStep && !member.erased)) fail("The person named in a third step is not in this workspace; nothing restored", 409);
     validatePolicy(policy, schedule);
   }
   const jobsById = new Map(jobs.map(job => [job.id, job]));

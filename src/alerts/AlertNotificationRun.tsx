@@ -49,6 +49,7 @@ export function AlertNotificationRun({alert,state,onCall,unmatched}:{alert:Alert
         </li>)}
       </ol>
       {run.status==='running'&&run.step===1&&run.policy.secondStep!=='none'&&run.policy.secondStep!=='direct'&&<p>Step 2 uses the {run.policy.secondStep==='backup'?'backup':'primary'} on call {duration(run.policy.primaryWaitSeconds)} after assignment. Its rules are recorded when that step starts.</p>}
+      {run.status==='running'&&run.step<3&&run.policy.secondStep!=='direct'&&run.thirdStep&&<p>Step 3 pages {run.thirdStep.name} {duration(run.policy.primaryWaitSeconds+run.policy.backupWaitSeconds)} after assignment.</p>}
     </>}
   </section>;
 }

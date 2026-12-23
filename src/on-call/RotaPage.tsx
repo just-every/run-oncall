@@ -135,7 +135,7 @@ export function RotaPage({id, state, actor, value, pagingRevision, refresh, edit
       {backupUnpaged.length > 0 && <p data-backup-unpaged>The backup is not paged yet{scheduleServices(schedule).length > 1 && ' for ' + backupUnpaged.map(id => state.services.find(service => service.id === id)?.name ?? id).join(', ')}. Open <strong>Paging policy</strong> to set how long Oncall waits before it pages them.</p>}
       <details className="oc-card oc-paging"><summary>Paging policy</summary>{policyGroups(schedule,data?.policies??[]).map((services,_,groups)=><div key={services[0]}>
         {groups.length>1&&<h3>{services.map(id=>state.services.find(service=>service.id===id)?.name??id).join(', ')}</h3>}
-        <ScheduleSummary showCalendar={false} schedule={{...schedule,service:services[0]}} policies={data?.policies ?? []} admin={canEdit} request={request} onSaved={() => {void load();}}/></div>)}</details>
+        <ScheduleSummary showCalendar={false} schedule={{...schedule,service:services[0]}} policies={data?.policies ?? []} members={state.members} admin={canEdit} request={request} onSaved={() => {void load();}}/></div>)}</details>
     </>}
     {sheet && schedule && <RotaSheet title={sheet === 'cover' ? 'Cover a shift' : 'Request a swap'} close={close} recoverFocus={sheet === 'cover' && !review && !!failures.failure && !failures.failure.read}><p className="oc-quiet">{schedule.timezone}</p><FailureLine failure={failures.failure}/>
       {review ? <ReviewedChange key={review.digest} review={review} busy={busy} onApply={() => void apply()}/> : sheet === 'cover' ? <ValidationForm onSubmit={event => {event.preventDefault();void coverShift();}}>

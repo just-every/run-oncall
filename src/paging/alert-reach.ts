@@ -3,6 +3,7 @@ import {admit, type State} from '../family/response-operations/domain';
 import {directPolicies} from '../schedule-coordination/direct';
 import {servicePolicy} from '../family/response-operations/escalation';
 import {advanceOnCall, pageChannel, startOnCall, unmatchedRotaPrimary, type OnCallRecord} from '../family/response-operations/on-call-notifications/model';
+import {totalSteps} from '../family/response-operations/on-call-notifications/direct';
 import {reach} from '../family/response-operations/on-call-notifications/reach';
 import {coverage, scheduleServices} from '../family/response-operations/schedules';
 import type {PagingSnapshot} from '../paging-store';
@@ -50,7 +51,7 @@ async function simulate(env: Bindings, snapshot: PagingSnapshot, serviceId: stri
     return answer('not_sendable', [{step: 1, role: first, member, name: name(member), channel: null, afterSeconds: 0, paged: false, reason}]);
   }
 
-  const direct = run.policy.secondStep === 'direct', steps = run.policy.secondStep === 'direct' ? run.policy.waits.length : 2;
+  const direct = run.policy.secondStep === 'direct', steps = run.policy.secondStep === 'direct' ? run.policy.waits.length : totalSteps(run.policy);
   const due = new Set<OnCallRecord>();
   // The scheduled job runs inside a step and again at its end. Repeats of a direct escalation reach the same levels.
   while (run.state === 'running' && run.step <= steps) {
@@ -58,7 +59,7 @@ async function simulate(env: Bindings, snapshot: PagingSnapshot, serviceId: stri
     for (const tick of [end - 1, end]) for (const page of advanceOnCall(state, schedules, tick, channels)) due.add(page.record);
   }
   const people = await Promise.all(run.records.filter(record => record.step <= steps).map(async (record): Promise<Person> => {
-    const role = direct ? 'responder' : record.step === 1 ? first : run.policy.secondStep === 'primary' ? 'primary' : 'backup';
+    const role = direct || record.step === 3 ? 'responder' : record.step === 1 ? first : run.policy.secondStep === 'primary' ? 'primary' : 'backup';
     const channel = pageChannel(record.contact), {member} = record;
     const base = {step: record.step, role, member, name: name(member), channel: channel === 'text' ? 'sms' as const : channel,
       afterSeconds: Math.round((Date.parse(record.dueAt) - now) / 1000)} as const;

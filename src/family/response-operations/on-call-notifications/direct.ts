@@ -8,10 +8,18 @@ export type DirectTiming={
   service:string;revision:number;scheduleId:'';secondStep:'direct'
   id:string;waits:number[];repeatCount:number
 }
-export const totalSteps=(policy:DirectTiming)=>policy.waits.length*(1+policy.repeatCount)
-export function boundary(start:string,policy:DirectTiming,step:number) {
+/** The saved rota escalation a run follows. `thirdStep` is there only when the policy names somebody. */
+export type RotaTiming={
+  service:string;revision:number;scheduleId:string;secondStep:'backup'|'primary'|'none'
+  primaryWaitSeconds:number;backupWaitSeconds:number;retrySeconds:number;maxAttempts:number;thirdStep?:string
+}
+const sum=(values:number[])=>values.reduce((a,b)=>a+b,0)
+const rotaWaits=(policy:RotaTiming)=>[policy.primaryWaitSeconds,...(policy.secondStep==='none'?[]:[policy.backupWaitSeconds]),...(policy.thirdStep?[policy.backupWaitSeconds]:[])]
+export const totalSteps=(policy:DirectTiming|RotaTiming)=>policy.secondStep==='direct'?policy.waits.length*(1+policy.repeatCount):rotaWaits(policy).length
+/** When a step ends and the next begins. Boundary 0 is the start. */
+export function boundary(start:string,policy:DirectTiming|RotaTiming,step:number) {
+  if(policy.secondStep!=='direct')return Date.parse(start)+1000*sum(rotaWaits(policy).slice(0,step))
   const n=policy.waits.length
-  const sum=(values:number[])=>values.reduce((a,b)=>a+b,0)
   return Date.parse(start)+60000*(Math.floor(step/n)*sum(policy.waits)+sum(policy.waits.slice(0,step%n)))
 }
 export function validateTiming(run:OnCallRun,policy:DirectTiming){

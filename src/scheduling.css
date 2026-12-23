@@ -154,6 +154,7 @@
 .scheduling-escalation fieldset { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 16px; align-items: end; }
 .scheduling-escalation .scheduling-field > span::first-letter { text-transform: uppercase; }
 .scheduling-escalation button { grid-column: 1 / -1; justify-self: start; }
+.scheduling-third-step { grid-column: 1 / -1; max-width: 480px; }
 @media (max-width: 899px) { .scheduling-escalation fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 699px) { .scheduling-now-next .scheduling-form-grid { grid-template-columns: 1fr; } }
 

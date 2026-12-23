@@ -6,7 +6,9 @@ export { validateReceipt } from "./synthetic-provider.ts";
 export type { SyntheticBehavior, SyntheticReceipt } from "./synthetic-provider.ts";
 
 export type EscalationPolicy = { id?: string; services?: string[]; service: string; scheduleId: string; revision: number;
-  secondStep?: "primary" | "backup" | "none"; primaryWaitSeconds: number; backupWaitSeconds: number; retrySeconds: number; maxAttempts: number };
+  secondStep?: "primary" | "backup" | "none"; primaryWaitSeconds: number; backupWaitSeconds: number; retrySeconds: number; maxAttempts: number;
+  /** The one person paged when the second step is not answered within the backup wait. Their step lasts as long again. */
+  thirdStep?: string };
 export type EscalationAttempt = { step: 0 | 1; role: "primary" | "backup"; key: string;
   target: string | null; at: number; outcome: SyntheticOutcome | "unavailable";
   coverage: Coverage; members: Member[]; workspaceRevision: number | null; selectionWarnings: string[] };
@@ -31,7 +33,7 @@ export function servicePolicy(policies:EscalationPolicy[],service:string) {
  return policy?{...policy,service}:undefined;
 }
 export function validatePolicy(input: any, schedule?: Schedule): EscalationPolicy {
-  fields(input, ["service", "scheduleId", "revision", "primaryWaitSeconds", "backupWaitSeconds", "retrySeconds", "maxAttempts", ...["secondStep","id","services"].filter(key=>Object.hasOwn(input??{},key))]);
+  fields(input, ["service", "scheduleId", "revision", "primaryWaitSeconds", "backupWaitSeconds", "retrySeconds", "maxAttempts", ...["secondStep","id","services","thirdStep"].filter(key=>Object.hasOwn(input??{},key))]);
   if (input.secondStep !== undefined && !["primary", "backup", "none"].includes(input.secondStep)) fail("Invalid second step role");
   const policy: EscalationPolicy = { ...(input.secondStep === undefined ? {} : {secondStep: input.secondStep}), service: text(input.service, "service", 100), scheduleId: text(input.scheduleId, "schedule ID", 100),
     revision: integer(input.revision, "policy revision", 1, 1_000_000_000),
@@ -41,6 +43,10 @@ export function validatePolicy(input: any, schedule?: Schedule): EscalationPolic
     maxAttempts: integer(input.maxAttempts, "maximum attempts", 1, 10) };
   if(input.id!==undefined)policy.id=text(input.id,'policy ID',100);
   if(input.services!==undefined)policy.services=sharedServices(input.services,policy.service);
+  if(input.thirdStep!==undefined&&input.thirdStep!==null){
+    if(policy.secondStep==='none')fail('A third step needs a second step');
+    policy.thirdStep=text(input.thirdStep,'third step person',100);
+  }
   if (policy.service !== input.service || policy.scheduleId !== input.scheduleId) fail("Noncanonical policy identity");
   if (schedule && (schedule.id !== policy.scheduleId || policyServices(policy).some(service=>!scheduleServices(schedule).includes(service)))) fail("Policy schedule/service mismatch");
   return policy;

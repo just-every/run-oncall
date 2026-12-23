@@ -119,6 +119,41 @@ try{
  assert.deepEqual([report.totals.pages,report.repeats],[3,[]]);
  const late=await call('incidents.page',{incident:answered});assert.equal(late.result.isError,true);assert.ok(error(late).reason);
 
+ // One named person follows an unanswered backup, only where somebody chose one. A save that says nothing about them keeps them.
+ const sam=await person('Sam Ilori','responder','sam@kilnbook.invalid'),toSam='sam@kilnbook.invalid';
+ const waits={service:'bookings',scheduleId:'bookings',secondStep:'backup',primaryWaitSeconds:300,backupWaitSeconds:180,retrySeconds:10,maxAttempts:1};
+ const policy=async()=>(await api('/api/paging/state')).policies.find(row=>row.service==='bookings');
+ const save=async(change,status)=>api('/api/paging/policies',{...waits,revision:(await policy()).revision,...change},status);
+ assert.ok(!Object.hasOwn(await policy(),'thirdStep'),'A saved escalation has no third step of its own');
+ await save({thirdStep:'nobody-here'},400);await save({thirdStep:sam.id,secondStep:'none'},400);
+ await save({thirdStep:sam.id});assert.equal((await save({})).thirdStep,sam.id);
+ const ignored=await declare('Nobody answers'),plan=done(await call('incidents.page',{incident:ignored}));
+ assert.deepEqual(plan.recipients.map(row=>[row.step,row.role,row.member,row.status]),[[1,'primary',tom.id,'queued'],[2,'backup',priya.id,'planned'],[3,'responder',sam.id,'planned']]);
+ assert.match(plan.message,/If nobody acknowledges, Priya Raman \(backup on call\) is paged at [^,]+, then Sam Ilori \(step 3\) at [^,]+ UTC\./);
+ await tick(1);assert.deepEqual(sent(),[toTom]);
+ await tick(5);assert.deepEqual(sent(),[toPriya]);
+ await api('/api/archive');
+ await tick(3);assert.deepEqual(sent(),[toSam],'Neither answered, so the named person is paged');
+ await api('/api/archive');
+ await tick(10);assert.deepEqual(sent(),[],'Nothing follows the third step');
+ assert.match(done(await call('incidents.page',{incident:ignored})).message,/Escalation ended after step 3/);
+ const caught=await declare('The backup answers');done(await call('incidents.page',{incident:caught}));
+ await tick(1);await tick(5);assert.deepEqual(sent(),[toTom,toPriya]);
+ await acknowledge(caught);await tick(3);await tick(5);assert.deepEqual(sent(),[],'An answered page never reaches the third step');
+ // An agent reads and keeps the same three levels, and can take the third away.
+ const rotaOf=async()=>done(await w.tool('oncall.policies.read_rota',{service:'bookings'})),three=await rotaOf();
+ assert.deepEqual(three.levels.map(row=>[row.level,row.role,row.people.map(one=>one.member)]),[[1,'primary',[tom.id]],[2,'backup',[priya.id]],[3,'responder',[sam.id]]]);
+ assert.match(three.now.alerts[0].message,/then Sam Ilori \(responder\) by email after 8 min/);
+ const agentSave=async change=>done(await call('policies.save_rota',{...waits,revision:(await policy()).revision,...change})).policy;
+ assert.equal((await agentSave({})).thirdStep,sam.id);
+ assert.ok(!Object.hasOwn(await agentSave({thirdStep:null}),'thirdStep'));
+ assert.equal((await agentSave({thirdStep:sam.id})).thirdStep,sam.id);
+ // Erasing the named person ends the step instead of leaving a name nobody can page.
+ await api('/api/erasure/member/'+sam.id,{workspaceRevision:(await api('/api/state')).revision,confirmation:'erase '+sam.id,identitiesReviewed:true,importedPeople:[]});
+ assert.ok(!Object.hasOwn(await policy(),'thirdStep'));
+ assert.equal((await rotaOf()).levels.length,2);
+ await api('/api/archive');await api('/api/paging/archive');
+
  // Nobody to page is an answer, and nothing is kept that could send later.
  const alone=await declare('Nobody covers this','uncovered'),before=await api('/api/state');
  assert.equal(done(await call('incidents.page',{incident:alone})).outcome,'nobody_on_call');
@@ -230,5 +265,5 @@ try{
  const restored=await w.http('/api/restore',{mode:'replace',archive});assert.equal(restored.status,200,await restored.clone().text());await restored.body?.cancel();
  for(let pass=0;pass<4;pass++){now+=3*minute;await w.time(now);await (await fetch(w.origin+'/cdn-cgi/local/scheduled')).body?.cancel()}
  assert.deepEqual(sent(),[],'A restored page never sends');
- console.log('PASS requested pages: agent, client and person; a dry run that reaches nobody; primary then backup, one message each, acknowledgement, replay, policy hold and block, Pause, Stop, revoked grant, nobody on call, erasure and restore');
+ console.log('PASS requested pages: agent, client and person; a dry run that reaches nobody; primary then backup, one message each, then a named third person where one was chosen, acknowledgement, replay, policy hold and block, Pause, Stop, revoked grant, nobody on call, erasure and restore');
 }finally{await w.close()}

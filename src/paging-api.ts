@@ -1,4 +1,4 @@
-import {directPolicies} from './schedule-coordination/direct'
+import {available,directPolicies} from './schedule-coordination/direct'
 import {requireTeamCoverage} from './teams/model';
 import { demoEffect } from './modules/demo/index.mjs'
 import { sendDemoPage } from './demo-paging'
@@ -50,7 +50,8 @@ export function installPaging(api:any,body:(c:any,max?:number)=>Promise<any>) {
     if(v.revision!==(old?.revision??0)) fail('Escalation policy changed; reload and retry',409)
     const schedule=s.archive.schedules.find(x=>x.id===v.scheduleId)
     if(!schedule) fail('Policy schedule/service mapping invalid')
-    const policy=validatePolicy({...v,...(old?.id?{id:old.id}:{}),...(old?.services?{service:old.service,services:old.services,secondStep:v.secondStep??old.secondStep??'backup'}:{}),revision:v.revision+1},schedule)
+    const policy=validatePolicy({...(old?.thirdStep?{thirdStep:old.thirdStep}:{}),...v,...(old?.id?{id:old.id}:{}),...(old?.services?{service:old.service,services:old.services,secondStep:v.secondStep??old.secondStep??'backup'}:{}),revision:v.revision+1},schedule)
+    if(policy.thirdStep&&policy.thirdStep!==old?.thirdStep&&!available(s.workspace,policy.thirdStep))fail('Choose an active responder or administrator for the third step')
     if(policyServices(policy).length>1&&m.role!=='admin')fail('Only an administrator can change shared coverage',403)
     for(const service of policyServices(policy)){requireTeamCoverage(s.workspace,m,service);if(!s.workspace.services.some(s=>s.id===service))fail('Unknown policy service')}
     if(directPolicies(s.workspace).some(p=>p.active&&p.data.services.some(id=>policyServices(policy).includes(id))))fail('Pause direct escalation before attaching a rota policy',409)
