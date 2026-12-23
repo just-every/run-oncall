@@ -46,7 +46,7 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
     const pages = advanceOnCall(state, snapshot.archive.schedules, at, channels);
     if (before !== JSON.stringify(state.alerts)) {
       const token = crypto.randomUUID();
-      const writes = workspaceWrite(db, state, revision, {sql: 'EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)', values: [snapshot.revision]}, token);
+      const writes = workspaceWrite(db, state, revision, {sql: 'EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)', values: [snapshot.revision]}, token, true);
       const email = mail ? pages.filter(page => page.record.contact?.type === 'email') : [];
       const text = relay ? pages.filter(page => page.record.contact?.type === 'sms') : [];
       const [emails, texts] = await Promise.all([

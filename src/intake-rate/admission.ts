@@ -66,7 +66,7 @@ export async function saveRate(c:any,deps:IntakeDependencies,state:State,revisio
   await throttle(c,deps,rate,await samples(c.env.DB,rate),'events',newEvents);
  checkIntakeBudget(state);
  const token=crypto.randomUUID(),guard={sql:`(${rate.guard.sql}) AND (${pagingGuard.sql}) AND COALESCE((SELECT SUM(events) FROM oc_key_rate_usage WHERE key_id=? AND at>?),0)+?<=?`,values:[...rate.guard.values,...pagingGuard.values,rate.key.id,rate.at-windowMs,newEvents,rate.policy.events]};
- const result=await c.env.DB.batch([...workspaceWrite(c.env.DB,state,revision,guard,token),c.env.DB.prepare('INSERT INTO oc_key_rate_usage(key_id,at,requests,events) SELECT ?,?,0,? WHERE EXISTS(SELECT 1 FROM workspace_control WHERE write_token=?) ON CONFLICT(key_id,at) DO UPDATE SET events=events+excluded.events').bind(rate.key.id,rate.at,newEvents,token)]);
+ const result=await c.env.DB.batch([...workspaceWrite(c.env.DB,state,revision,guard,token,true),c.env.DB.prepare('INSERT INTO oc_key_rate_usage(key_id,at,requests,events) SELECT ?,?,0,? WHERE EXISTS(SELECT 1 FROM workspace_control WHERE write_token=?) ON CONFLICT(key_id,at) DO UPDATE SET events=events+excluded.events').bind(rate.key.id,rate.at,newEvents,token)]);
  if(result[0].meta.changes!==1)fail('Admission changed; retry the request',409);
 }
 /** Further observations grouped into an existing generation consume no new-event slot. */

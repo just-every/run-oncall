@@ -34,7 +34,7 @@ export async function receiveEmail(message:InboundEmail & Pick<ForwardableEmailM
     const previous=messageDigest?state.emailReceipts?.find(r=>r.address===(address?.id??null)&&r.messageDigest===messageDigest):undefined;
     if(previous) {
       previous.deliveries++;previous.lastDelivery=at;previous.lastDiagnostic=reason||'duplicate_message_id';auditOutcome(db,'refused');
-      const result=await db.batch(workspaceWrite(db,state,revision,{sql:'1=1',values:[]}));
+      const result=await db.batch(workspaceWrite(db,state,revision,{sql:'1=1',values:[]},undefined,true));
       if(result[0].meta.changes!==1)fail('Email admission changed; provider must retry',409);
       message.setReject(previous.lastDiagnostic+'; original receipt retained');return;
     }
@@ -60,7 +60,7 @@ export async function receiveEmail(message:InboundEmail & Pick<ForwardableEmailM
     if(state.emailReceipts.length>10000)fail('Email receipt capacity reached',429);
     checkEmailCustody(state);
     const pagingGuard=await beginOnCall(db,state,()=>pagingInputs(env));
-    const result=await db.batch(workspaceWrite(db,state,revision,pagingGuard));
+    const result=await db.batch(workspaceWrite(db,state,revision,pagingGuard,undefined,true));
     if(result[0].meta.changes!==1)fail('Email admission changed; provider must retry',409);
     if(['quarantined','refused'].includes(receipt.outcome))message.setReject(receipt.diagnostic);
   } catch {
