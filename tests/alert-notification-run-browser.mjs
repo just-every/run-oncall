@@ -69,13 +69,30 @@ export async function alertNotificationRunBrowser(page,context,{worker,setTime})
   section=await open(second);await expect(section.getByRole('listitem').last()).toContainText('synthetic-backup@example.test');await proof('backup-step');
   await send('backup-step','resolve');view=await read(second);assert.equal(view.status,'closed');assert.ok(view.records.every(r=>r.status==='closed'));
   section=await open(second);await expect(section.getByRole('listitem').last()).toContainText('Closed');
+  // The backup signs in from the address in their page, arrives at that alert and answers it there.
+  await send('backup-answers');const third=await find('backup-answers');
+  await setTime(start+600000);assert.equal((await worker.send('/cdn-cgi/local/scheduled',undefined,{},'GET')).status,200);
+  const paged=await context.browser().newContext({viewport:{width:390,height:844}});
+  try {
+   const phone=await paged.newPage(),address='/alerts/'+encodeURIComponent(third.id);
+   await phone.goto(worker.origin+'/signin/local?returnTo='+encodeURIComponent(address));
+   await phone.getByLabel('Name',{exact:true}).fill(backup.name);await phone.getByLabel('Password',{exact:true}).fill('synthetic-oncall-backup-password');
+   await phone.getByRole('button',{name:'Sign in',exact:true}).click();await phone.waitForURL(worker.origin+address);
+   await phone.getByRole('button',{name:'Acknowledge',exact:true}).click();
+   await expect(phone.getByText('Acknowledged by '+backup.name)).toBeVisible();
+   await expect(phone.getByRole('button',{name:'Acknowledge',exact:true})).toHaveCount(0);
+   await phone.screenshot({path:`${directory}/alert-run-answered-by-backup-390.png`,fullPage:true});
+  } finally {await paged.close();}
+  view=await read(third);assert.equal(view.status,'answered');assert.equal(view.answeredBy.id,backup.id);
+  section=await open(third);await expect(section.getByRole('listitem').first()).toContainText('Answered by '+backup.name);
+  await send('backup-answers','resolve');assert.equal((await read(third)).answeredBy.id,backup.id);
   // A policy-less service must not be described as a failed rule match.
   const plain='synthetic-oncall-without-run';await request('/api/command',{type:'service',id:plain,name:'Unscheduled support',environment:'test',owner:actor.id,runbook:[],pager:''});
   const plainKey=randomBytes(32).toString('hex');await request('/api/intake/sources',{id:plain,name:'Synthetic unscheduled monitoring',provider:'pagerduty',service:plain,key:plainKey,revision:0},201);
   await request('/v2/enqueue',{routing_key:plainKey,event_action:'trigger',dedup_key:'without-run',payload:{summary:'Synthetic unscheduled alert',source:'synthetic-monitor',severity:'critical'}},202);
   const without=await find('without-run');assert.equal(without.onCall,undefined);section=await open(without);await expect(section.getByRole('listitem')).toHaveCount(0);await expect(section.getByRole('link',{name:'Add one'})).toHaveCount(0);
   assert.equal((await request('/api/paging/state')).paging,'OFF');assert.equal((await worker.outboundRequests()).length-outboundBefore,0);
-  const receipt={journey:'alertNotificationRunBrowser',assertionWidth:1440,proofWidths:[1440,390],cases:['two-rules-and-backup','ordered-snapshot','settings-change-preserves-run','no-matching-rule','acknowledged','actual-backup-step','source-recovered','no-recorded-run','anonymous-refused'],outboundRequests:0,paging:'OFF',seriousCriticalAccessibilityFindings:0};
+  const receipt={journey:'alertNotificationRunBrowser',assertionWidth:1440,proofWidths:[1440,390],cases:['two-rules-and-backup','ordered-snapshot','settings-change-preserves-run','no-matching-rule','acknowledged','actual-backup-step','source-recovered','backup-signs-in-and-answers','no-recorded-run','anonymous-refused'],outboundRequests:0,paging:'OFF',seriousCriticalAccessibilityFindings:0};
   await writeFile(`${directory}/alert-run-receipt.json`,JSON.stringify(receipt,null,2)+'\n');
   console.log('PASS alertNotificationRunBrowser: recorded assignment and current backup, ordered rules and waits, frozen contacts, no rule, acknowledged/closed run, actual second step, no recorded run, protected read; paging OFF and zero outbound; assertions 1440, proof 1440/390');
  } finally {await setTime(null);}

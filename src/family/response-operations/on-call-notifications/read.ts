@@ -1,4 +1,5 @@
 import {boundary,totalSteps} from './direct.ts'
+import {firstAnswer} from './answer.ts';
 import {currentRecord,epochOf} from './epoch.ts';
 import {fail,type State} from '../domain.ts';
 
@@ -20,12 +21,14 @@ export function onCallNotifications(state:State,query:{incident?:string;alert?:s
     .map(a=>{
       const run = a.onCall!, incident = state.incidents.find(i=>i.id===run.incident) ?? state.incidents.find(i=>i.alerts.includes(a.id));
       const answered=run.state==='stopped'&&['Stopped: incident acknowledged','Stopped: alert acknowledged'].includes(run.outcome);
+      const answer=answered?firstAnswer(a,state.incidents.filter(i=>i.id===incident?.id||i.alerts.includes(a.id))):undefined;
       // Records from before an urgency raise come first and are read against their own epoch.
       const records=[...run.records].sort((x,y)=>Number(currentRecord(run,x))-Number(currentRecord(run,y))||x.step-y.step||x.dueAt.localeCompare(y.dueAt));
       return {alert:a.id,service:a.service,incident:incident?.id??null,assignedTo:person(a.coordination?.assignee??incident?.assignee??a.owner??run.assignee),assignedOnCall:person(run.assignee),
         status:answered?'answered' as const:run.state==='running'?'running' as const:'closed' as const,
         state:run.state,step:run.step,policy:run.policy,urgency:run.urgency,startedAt:run.startedAt,secondStepAt:run.secondStepAt,endsAt:run.endsAt,
         endedAt:run.endedAt,outcome:outcome(run.outcome),
+        answeredBy:answer?person(answer.actor):null,answeredAt:answer?.at??null,
         raise:run.raise?{event:run.raise.event,prior:run.raise.prior&&{...run.raise.prior,outcome:outcome(run.raise.prior.outcome)}}:null,
         records:records.map((r,index)=>{
           const epoch=epochOf(run,r),direct=epoch.policy.secondStep==='direct'?epoch.policy:null;

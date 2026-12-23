@@ -105,13 +105,13 @@ export const pageLink = (alert: Alert, run: OnCallRun) => isPageAlert(alert)
 
 function pageMessage(env: Bindings, id: string, to: string, title: string, service: string, urgency: string, opens: ReturnType<typeof pageLink>, signIn: string | null, evidence?: string): MailMessage {
   const link = new URL(opens.path, env.AUTH_ORIGIN).href;
-  const enter = 'Sign in and open', note = 'This private link signs you in once within 12 hours. Do not forward it.';
+  const enter = 'Sign in and open', note = 'This private link signs you in once within 12 hours. Do not forward it.', answer = 'Open it and press Acknowledge to stop further pages.';
   const heading = title.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
-  const text = `${heading}\nService: ${service}\nUrgency: ${urgency}\n\n${signIn ? `${enter}: ${signIn}\n${note}\n\n` : ''}${opens.label}: ${link}${evidence ? `\nEvidence: ${evidence}` : ''}`;
+  const text = `${heading}\nService: ${service}\nUrgency: ${urgency}\n\n${signIn ? `${enter}: ${signIn}\n${note}\n\n` : ''}${answer}\n${opens.label}: ${link}${evidence ? `\nEvidence: ${evidence}` : ''}`;
   return {
     deliveryId: id, from: env.MAIL_FROM!, to: [to],
     subject: 'Oncall page: ' + heading.slice(0, 180), text,
-    html: `<p>${escapeHtml(heading)}</p><p>Service: ${escapeHtml(service)}<br>Urgency: ${escapeHtml(urgency)}</p>${signIn ? `<p><a href="${escapeHtml(signIn)}">${enter}</a></p><p>${note}</p>` : ''}<p><a href="${escapeHtml(link)}">${opens.label}</a></p>${evidence ? `<p>Evidence: <a href="${escapeHtml(evidence)}">${escapeHtml(evidence)}</a></p>` : ''}`,
+    html: `<p>${escapeHtml(heading)}</p><p>Service: ${escapeHtml(service)}<br>Urgency: ${escapeHtml(urgency)}</p>${signIn ? `<p><a href="${escapeHtml(signIn)}">${enter}</a></p><p>${note}</p>` : ''}<p>${answer}</p><p><a href="${escapeHtml(link)}">${opens.label}</a></p>${evidence ? `<p>Evidence: <a href="${escapeHtml(evidence)}">${escapeHtml(evidence)}</a></p>` : ''}`,
     headers: {},
   };
 }

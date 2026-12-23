@@ -19,13 +19,13 @@
 .alert-page .alert-back { display: inline-flex; align-items: center; min-height: 44px; }
 .alert-page > details,.alert-page .alert-urgency > details { margin-top: 20px; }
 .alert-page summary { min-height: 44px; align-content: center; cursor: pointer; }
+.alert-answer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin: 20px 0; }
+.alert-answer .primary { min-height: 48px; padding-inline: 28px; }
+.alert-answer span { font-size: 13px; color: var(--oc-ink-soft); }
 .alert-runbook { margin: 24px 0; }
 .alert-runbook li { margin: 10px 0; }
 .alert-page input,.alert-page select,.alert-page textarea { min-height: 44px; }
 .alert-page small { font-size: 13px; }
-.alert-acknowledge { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin: 20px 0; }
-.alert-acknowledge p { margin: 0; color: var(--oc-ink-soft); }
-.alert-answered { margin: 20px 0; }
 .alert-notifications { margin: 24px 0; }
 .alert-notifications h3 { margin: 0 0 12px; font-size: 18px; }
 .alert-notifications p { margin: 6px 0; }
