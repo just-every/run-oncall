@@ -7624,7 +7624,7 @@
       "executable": false
     },
     "tests/agent-door-browser.mjs": {
-      "sha256": "2a7f64ec110f3c8f0320fe39ed2123b6730aaada58d1db01c12c4525c4d40c21",
+      "sha256": "228b558ca62d0f5dc87660289699c7715ebc3f2f7154ace233fa94668a04cc6c",
       "executable": false
     },
     "tests/agent-door-runtime.mjs": {
@@ -8172,7 +8172,7 @@
       "executable": false
     },
     "tests/transfer.mjs": {
-      "sha256": "f0bb07109d535cbe788e9cff6f63b1ad7d686438964f9ca781bce56eb27a7980",
+      "sha256": "df97b3147737fd22bd33e432b379675fffd938543126540188768e263093d066",
       "executable": false
     },
     "tests/triage-time-fixture.mjs": {
