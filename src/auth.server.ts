@@ -2,6 +2,8 @@ import { checkedInstallationName, installationNameRead, resolvedInstallationName
 import { businessSettings } from './agent-door/business';
 import { auditIdentity } from './audit-store'
 import { createOwnerClaimHandler } from './modules/owner-claim/index.mjs'
+import { businessOpenProof } from './modules/owner-claim/business-open.mjs'
+import { IMPORT_DOOR_KEY } from './move-in/door-key'
 import { RestoreMappingRefused } from './identity-link'
 import { finishClaimedWorkspace } from './first-run/claim'
 import { firstRunResponse } from './base/setup'
@@ -72,7 +74,11 @@ const signInMail = (env: Bindings) => mailRecipients(env) === 'owner'
   Boolean(ownerAddress(env)) && email === ownerAddress(env) && operator.email === email && operator.role === 'owner' && operator.status === 'active' }
  : {}
 export function operatorAuth(env: Bindings, waitUntil?: (promise: Promise<unknown>) => void) {
- return createOperatorAuth({ db: env.DB, config: authConfig(env), mailProofDeployment: env, waitUntil, mailSender: operatorMail(env), hooks: signInMail(env), clientIp: request => request.headers.get('CF-Connecting-IP') ?? '' })
+ const trust = ownerClaimConfig(env)
+ return createOperatorAuth({ db: env.DB, config: authConfig(env), mailProofDeployment: env, waitUntil, mailSender: operatorMail(env), hooks: signInMail(env),
+  // An owner who opens Oncall from the Business shows with its signature that it is them.
+  ...(trust ? { businessOpenProof: businessOpenProof({ db: env.DB, trust, doorKey: IMPORT_DOOR_KEY }) } : {}),
+  clientIp: request => request.headers.get('CF-Connecting-IP') ?? '' })
 }
 
 export function ownerClaimConfig(env:Bindings):OwnerClaimConfig|null {

@@ -67,6 +67,7 @@ import { installHandoffs } from "./handoff-api";
 import { preparePagingImport } from "./family/response-operations/paging-archive";
 import { handoff } from "./family/response-operations/integrations";
 import { clearedSessionCookies, readSessionCookie, retiredLegacyCookies, sessionCookieLine } from "./session-cookie";
+import { passwordToken } from "./session-token";
 import {
   empty,
   route,
@@ -148,7 +149,7 @@ api.get("/api/session", async (c) => {
 });
 async function issue(c: any, member: Member, credentials: { salt: string; digest: string }, revision: number) {
   auditIdentity(c.env.DB,{actor:{kind:"member",id:member.id}});
-  const token = crypto.randomUUID() + crypto.randomUUID();
+  const token = c.env.SESSION_SECRET ? await passwordToken(c.env, member.id) : crypto.randomUUID() + crypto.randomUUID();
   // Password verification may yield while access is revoked or restored. The
   // captured membership revision and exact credential must still be current.
   // A member linked to an operator account signs in only through that native

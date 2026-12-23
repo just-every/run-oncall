@@ -7,6 +7,8 @@ declare module '*modules/operator-auth/config.mjs' {
 declare module '*modules/operator-auth/crypto.mjs' {
  export function hashToken(secret: string, purpose: string, token: string): Promise<string>
  export function opaqueToken(): string
+ export function markedToken(hash: (purpose: string, token: string) => Promise<string>, purpose: string): Promise<string>
+ export function markedFor(hash: (purpose: string, token: string) => Promise<string>, purpose: string, token: string): Promise<boolean>
 }
 
 declare module '*modules/operator-auth/errors.mjs' {

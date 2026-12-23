@@ -8,6 +8,8 @@ import { CATALOGUE, classDefinition, type ClassId } from '../../modules/agent-do
 import { SCHEMA, canonical, type PolicyDocument, type Disposition } from '../../modules/agent-door/policy/document.ts'
 import { reviewDoor, type reviewView } from '../../modules/agent-door/reviews.ts'
 import type { ApprovalDisplaySummary, Person, PolicyState, Runtime } from '../../modules/agent-door/types.ts'
+import { openFromBusiness } from '../../modules/agent-door/page-frame.ts'
+import { asksForOpen } from '../../modules/agent-door/person-proof.ts'
 import { pageScript, pageStyle } from './page-style.ts'
 import { actionName, activityOutcome, answers, approvalStatus, approverNames, className, decisionName, factsSentence, isIdentifier, measureText, policyAnswer, words } from '../../modules/agent-door/page-words.ts'
 
@@ -120,10 +122,10 @@ async function setup(rt: Runtime, state: PolicyState, owner: boolean): Promise<s
   return `<section aria-labelledby="policy-title">${content}</section>`
 }
 
-async function reviewFeed(rt: Runtime, items: Review[]): Promise<string> {
+async function reviewFeed(rt: Runtime, items: Review[], proven: boolean): Promise<string> {
   const visible = items.filter(item => item.state === 'open' || item.state === 'flagged')
   if (!visible.length) return ''
-  return `<section aria-labelledby="reviews-title"><h2 id="reviews-title">To review</h2><ul class="stack">${(await Promise.all(visible.map(async item => `<li data-review-id="${escape(item.id)}" data-review-state="${escape(item.state)}"><p class="row-title">${escape(actionName(rt, item.tool, uriOf(item.summary)))}${item.state === 'flagged' ? ' <span class="tag">Flagged</span>' : ''}</p><p class="meta">${escape(attribution(item))} · ${escape(item.classes.map(factsSentence).join('; '))}</p>${await actionSummary(rt, item.tool, item.summary)}<div class="actions">${action(`/agents/api/reviews/${encodeURIComponent(item.id)}/reviewed`, 'Mark reviewed', 'data-review-action="reviewed"')}${action(`/agents/api/reviews/${encodeURIComponent(item.id)}/flag`, 'Flag', 'class="secondary" data-review-action="flag"')}${item.undo.available ? action(`/agents/api/reviews/${encodeURIComponent(item.id)}/undo`, 'Undo', 'class="secondary" data-review-action="undo"') : ''}</div></li>`))).join('')}</ul></section>`
+  return `<section aria-labelledby="reviews-title"><h2 id="reviews-title">To review</h2><ul class="stack">${(await Promise.all(visible.map(async item => `<li data-review-id="${escape(item.id)}" data-review-state="${escape(item.state)}"><p class="row-title">${escape(actionName(rt, item.tool, uriOf(item.summary)))}${item.state === 'flagged' ? ' <span class="tag">Flagged</span>' : ''}</p><p class="meta">${escape(attribution(item))} · ${escape(item.classes.map(factsSentence).join('; '))}</p>${await actionSummary(rt, item.tool, item.summary)}${proven ? `<div class="actions">${action(`/agents/api/reviews/${encodeURIComponent(item.id)}/reviewed`, 'Mark reviewed', 'data-review-action="reviewed"')}${action(`/agents/api/reviews/${encodeURIComponent(item.id)}/flag`, 'Flag', 'class="secondary" data-review-action="flag"')}${item.undo.available ? action(`/agents/api/reviews/${encodeURIComponent(item.id)}/undo`, 'Undo', 'class="secondary" data-review-action="undo"') : ''}</div>` : ''}</li>`))).join('')}</ul></section>`
 }
 
 async function approvalFeed(rt: Runtime, items: Approval[]): Promise<string> {
@@ -162,7 +164,9 @@ async function dashboard(rt: Runtime, request: Request, person: Person): Promise
   let content = `<div class="heading"><div><h1>Agents</h1><p data-agents-state>${paused ? 'Agents are paused.' : 'Agents are on.'}</p>${state.paused ? '<p>Paused in Business.</p>' : ''}</div>${role === 'owner' ? `<div class="actions">${action('/agents/api/pause', state.localPaused ? 'Resume agents' : 'Pause agents', 'data-agents-pause', `<input type="hidden" name="paused" value="${!state.localPaused}">`)}</div>` : ''}</div>`
   if (canAudit && await pendingRetirement(rt.options.db, state.document)) content += `<p data-policy-retirement>${escape(retirementNotice)} <a href="${escape(rt.options.trust ? setupUrl(rt, state) : '#policy-title')}">${rt.options.trust ? 'Manage policy in Business' : 'Edit policy'}</a></p>`
   if (!complete) content += policy
-  content += (await approvalFeed(rt, approvals.approvals)) + (await reviewFeed(rt, reviews.reviews)) || '<section aria-label="Waiting for you"><p>Nothing is waiting for you.</p></section>'
+  const proven = !reviews.reviews.length || !await asksForOpen(rt, request)
+  if (!proven) content += openFromBusiness(rt)
+  content += (await approvalFeed(rt, approvals.approvals)) + (await reviewFeed(rt, reviews.reviews, proven)) || '<section aria-label="Waiting for you"><p>Nothing is waiting for you.</p></section>'
   if (recent) content += activity(rt, recent.results.map(record => JSON.parse(record.row) as AuditRow))
   if (counts) content += countTable(counts.results, weekStart)
   if (complete) content += policy
@@ -190,7 +194,7 @@ async function approvalPage(rt: Runtime, request: Request, person: Person, id: s
   let content = `<h1>${escape(name)}</h1><p class="lead">${escape(attribution(approval))}</p><section aria-label="Request"><p class="state" data-approval-state="${escape(approval.state)}"${approval.code ? ` data-approval-code="${escape(approval.code)}"` : ''}><strong>${escape(approvalStatus(approval.state, approval.code, waiting, eligible.length > 0))}</strong>${approval.state === 'pending' ? ` · expires ${time(approval.expires_at)}` : ''}</p>`
   if (marks.length) content += `<p class="meta">Approved by ${marks.map(mark => `${escape(mark.name ?? 'a person')}, ${time(mark.at)}`).join('; ')}</p>`
   content += await actionSummary(rt, approval.tool, approval.summary)
-  if (approval.state === 'pending' && waiting) content += `<div class="actions">${action(`/agents/api/approvals/${encodeURIComponent(id)}/approve`, 'Approve', 'data-approval-action="approve"', evidence)}${action(`/agents/api/approvals/${encodeURIComponent(id)}/reject`, 'Decline', 'class="secondary" data-approval-action="reject"', evidence)}</div>`
+  if (approval.state === 'pending' && waiting) content += await asksForOpen(rt, request) ? openFromBusiness(rt) : `<div class="actions">${action(`/agents/api/approvals/${encodeURIComponent(id)}/approve`, 'Approve', 'data-approval-action="approve"', evidence)}${action(`/agents/api/approvals/${encodeURIComponent(id)}/reject`, 'Decline', 'class="secondary" data-approval-action="reject"', evidence)}</div>`
   content += `<details><summary>Details</summary><dl class="fields"><div><dt>Policy</dt><dd>${rules.length ? escape(rules.join('; ')) : 'No rule was recorded.'}</dd></div><div><dt>Who decides</dt><dd>${escape(await approverNames(rt, approval.approvers))}</dd></div><div><dt>Policy version</dt><dd>${escape(approval.revision ?? 'Not set')}</dd></div><div class="id"><dt>Action</dt><dd>${escape(approval.tool)}</dd></div></dl></details></section>`
   return shell(rt, name, content + zone)
 }

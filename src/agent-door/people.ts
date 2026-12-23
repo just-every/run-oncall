@@ -1,7 +1,7 @@
-import type { Bindings } from '../auth.server.ts'
+import { operatorAuth, ownerClaimConfig, type Bindings } from '../auth.server'
 import type { Member } from '../family/response-operations/domain.ts'
 import { nativeMember } from '../native-member.ts'
-import { sessionCookieDigest } from '../session-token.ts'
+import { sessionCookieDigest, showedPassword } from '../session-token.ts'
 import { ownerClaimStatus } from '../owner-claim-status'
 import { IMPORT_DOOR_KEY } from '../move-in/door-key'
 import type { OwnerSponsorOptions } from '../modules/agent-door/owner-sponsor'
@@ -97,8 +97,21 @@ export function oncallPeople(env: Bindings): PeopleAdapter {
     return { id: rows[0].business_id, role: rows[0].business_role === 'admin' && current.role === 'admin' ? 'editor' : null }
   }
 
+  // The workspace session this request selects, when it began with a password and not with an operator session.
+  async function passwordSession(request: Request): Promise<string | null> {
+    const digest = await sessionCookieDigest(env.DB, request)
+    return digest ? await env.DB.prepare('SELECT member FROM oc_current_sessions WHERE token=? AND expires>? AND operator_session IS NULL')
+      .bind(digest, Date.now()).first<string>('member') : null
+  }
+
   return {
     person,
+    // The installation claim and `rer signin` show only that somebody holds the deployment. A copy on this computer
+    // cannot be opened from the Business, so it asks for no such proof.
+    ...(ownerClaimConfig(env) && env.AUTH_LOCAL !== 'true' ? { async provesPerson(request: Request) {
+      const member = await passwordSession(request)
+      return member === null ? operatorAuth(env).provesPerson!(request) : showedPassword(env, request, member)
+    } } : {}),
     // Fail closed: only a paired Business that is positively running returns false.
     async businessStopped() {
       const state = await env.DB.prepare('SELECT stopped,owner_id FROM bs_settings WHERE singleton=1')
