@@ -1,0 +1,25 @@
+# Go back to your other pager
+
+For an owner who wants the other pager to wake people again, for one service or for all, and for the agent that helps. Oncall stays on until the end. An agent cannot see or change the other pager or your monitors through Oncall: use their own tools, or ask the person who can.
+
+**An alarm is open now?** First find out who has it, and ask everybody on call to watch both tools. If nobody does, ask who takes it, and record that person in Oncall (`oncall.incidents.declare` with the alert, then `oncall.incidents.acknowledge`). **Pages fail to arrive right now?** Then do steps 1 to 4 for tonight's shift and the monitor that matters most, and the rest afterwards.
+
+1. **Check that the other contract is alive.** Read its end date and its notice date, and look whether its people, phone numbers and integrations are still there. If it has ended, or ends soon, the owner extends it before anybody touches a monitor. If it cannot be extended, or the product itself is closing (Opsgenie is [announced to shut down on 5 April 2027](move-in.md)), stop here: stay on Oncall until another pager is ready, and go back to that one.
+2. **Compare who is on duty in both, then tell people.** Put Oncall's coverage for the next two weeks (`oncall.schedules.read`, then `oncall.schedules.coverage`; or the **On call** page) beside the other pager's rota. Swaps and new colleagues since you moved are in Oncall only. The owner decides each difference and the other rota is corrected, with a working phone number for everybody on duty. Then tell everyone on call which service changes when, what will wake them, and that both tools may page them for the same alarm for a while.
+3. **Send an open alarm to both until it is over.** Read `oncall.alerts.list`. The other pager has never heard of an alarm that is already open: a person opens it there by hand and gives it to whoever has it. The monitor's recovery closes the alert in Oncall. It does not reliably close one opened by hand, so a person closes that one after the recovery.
+4. **Move one monitor at a time, and test each.** `oncall.integrations.read` lists what sends to Oncall. Add the other pager to the monitor as a second destination and keep Oncall as the first. Say that a test is coming, then send one alarm marked as a test, as severe as the real ones (a warning may page nobody) and under a name of its own, so that it touches no real alarm. Go on to the next monitor when the person on duty has acknowledged the test in the other pager and its recovery has closed it in both.
+5. **Leave Oncall as it is until the owner has decided.** Keep its sources, rotas, page rules and people, and keep every monitor sending to both. Do not quieten its alerts to avoid double pages. The owner decides, in writing, after the other pager has woken somebody for every monitor. A decision from before the tests does not count.
+6. **After that decision,** remove Oncall from one monitor at a time, and only while it has no open alarm. A person finishes the open incidents and closes the sources under **Settings → Integrations**; an agent can close those it opened itself with `oncall.integrations.revoke_source`. If only one service goes back, stop there: with nothing sending to it, its rota can stay, and the other services are not touched. If all of them do, an administrator [exports everything](data.md#export-everything) before Oncall is removed.
+
+## How long to keep the other contract
+
+**You are going back:** it must not end. Look up the notice date today, because it can be much earlier than the end date, and extend first.
+
+**You are moving in:** keep it alive so that this way back exists. Let it end only when all of this is true:
+
+- the line at the top of every Oncall page [no longer asks you to keep the other pager](paging.md#what-the-settings-report) for any service. An agent reads the same words under `pagerCoverage` in `oncall.analytics.read` with `view` set to `readiness`;
+- everyone on the rota has been on duty for one full turn with Oncall and has answered a page from it. For somebody who is only ever the backup, let the first person leave a test unanswered;
+- no alarm that began in the other pager is still open;
+- the owner has said so, in writing.
+
+Put the notice date in a calendar, a month ahead. If one of these is still missing on that day, extend the contract.
