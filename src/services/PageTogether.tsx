@@ -25,8 +25,8 @@ export function PageTogether({service, revision, refresh}: {service: Service; re
   return <details><summary>Alerts that page together</summary>
     <p>When several checks of this service fail together, the person on call gets one page that names them all, and one answer stops them all. A worse alert than the one answered pages again.</p>
     <div className="autosave-form">
-      <label className="field"><span>Alerts that page once <SavedState state={save.states.minutes}/></span>
-        <select aria-label="Alerts that page once" value={save.values.minutes} onChange={event => save.change('minutes', event.target.value, 'choice')}>{togetherOptions}</select>
+      <label className="field"><span>One page for alerts that open <SavedState state={save.states.minutes}/></span>
+        <select aria-label="One page for alerts that open" value={save.values.minutes} onChange={event => save.change('minutes', event.target.value, 'choice')}>{togetherOptions}</select>
       </label>
       <SaveFeedback state={save.states.minutes} retry={() => save.retry('minutes')} useMine={() => save.useMine('minutes')} format={value => value ? `Within ${value} minutes of the first` : off}/>
     </div>

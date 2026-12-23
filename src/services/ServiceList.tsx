@@ -40,7 +40,7 @@ export function ServiceList({state, admin, busy, selected, command, open}: Props
         <Field name="name" label="Service name"/>
         <Field name="environment" label="Environment" value="production"/>
         <Field name="owner" label="Service owner" required={false}><option value="">Unassigned</option>{state.members.filter(member => member.active && ['admin', 'responder'].includes(member.role)).map(member => <option key={member.id} value={member.id}>{member.name}</option>)}</Field>
-        <Field name="pageTogether" label="Alerts that page once" required={false} value={String(suggestedMinutes)} help="Checks that fail together are one outage: one page, one answer.">{togetherOptions}</Field>
+        <Field name="pageTogether" label="One page for alerts that open" required={false} value={String(suggestedMinutes)} help="Checks that fail together are one outage: one page, one answer.">{togetherOptions}</Field>
         <Field name="runbook" label="Runbook steps (one per line)" type="textarea" required={false}/>
         <Field name="pager" label="Existing pager link" type="url" required={false}/>
       </Form>
