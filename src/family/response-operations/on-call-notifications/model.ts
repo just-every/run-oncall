@@ -1,4 +1,5 @@
 import {available,directPolicies,type DirectPolicy} from '../../../schedule-coordination/direct.ts'
+import {waitForLateRule,type Unheard} from './late-rule.ts'
 import {boundary,currentDirect,enterLevel,totalSteps,type DirectTiming,type RotaTiming} from './direct.ts'
 import {markAnswered,shareAnswers,wasReleased} from '../../../orchestration/outage.ts';
 import {currentRecord,epochKeys,raisedText,runs,stepBase,toldId,type OnCallAfter,type OnCallEpoch,type OnCallRaise} from './epoch.ts';
@@ -359,9 +360,15 @@ export function endStepWait(state:State,{alert:id,record:recordId}:{alert:string
   refused.outcome = `Refused by the ${pageChannel(refused.contact)==='text' ? 'text relay' : 'mail service'}; the next step began without waiting`;
 }
 /** Record due rules and hand page attempts to the scheduled sender. A rule for a channel that is off says so in its record. */
-export function advanceOnCall(state:State,schedules:Schedule[],now:number,channels:EnabledChannels) {
+export function advanceOnCall(state:State,schedules:Schedule[],now:number,channels:EnabledChannels,unheard:Unheard=new Map()) {
   stopOnCall(state,now);
   const due:DuePage[] = [];
+  const goesOn = (alert:Alert,run:OnCallRun) => {
+    const waiting = unheard.get(alert.id);
+    if(!waiting||!waitForLateRule(alert,run,waiting,due.some(page=>page.alert===alert),now))return false;
+    recordDue(alert,run,now,Date.parse(run.endsAt)-1,{due,channels});
+    return true;
+  };
   for(const alert of state.alerts) {
     const run = alert.onCall;if(run?.state!=='running')continue;
     if(run.policy.secondStep==='direct'){
@@ -369,7 +376,7 @@ export function advanceOnCall(state:State,schedules:Schedule[],now:number,channe
       // endsAt is the current level boundary used by the existing due index.
       while(now>=Date.parse(run.endsAt)){
         const next=Date.parse(run.endsAt);
-        if(run.step===totalSteps(run.policy)){end(run,'completed',now,'Direct escalation completed');break;}
+        if(run.step===totalSteps(run.policy)){if(goesOn(alert,run))break;end(run,'completed',now,'Direct escalation completed');break;}
         for(const r of run.records)if(r.state==='pending'){r.state='stopped';r.outcome='Level wait ended';}
         run.step++;
         run.endsAt=iso(boundary(run.startedAt,run.policy,run.step));
@@ -379,7 +386,7 @@ export function advanceOnCall(state:State,schedules:Schedule[],now:number,channe
       continue;
     }
     const second = Date.parse(run.secondStepAt), ends = Date.parse(run.endsAt);
-    if(run.policy.secondStep==='none'&&now>=ends){recordDue(alert,run,now,ends-1,{due,channels});end(run,'completed',now,'Escalation ended after step 1; no repeat');continue;}
+    if(run.policy.secondStep==='none'&&now>=ends){recordDue(alert,run,now,ends-1,{due,channels});if(!goesOn(alert,run))end(run,'completed',now,'Escalation ended after step 1; no repeat');continue;}
     if(run.step===1&&now>=second&&run.policy.secondStep!=='none') {
       recordDue(alert,run,now,second-1,{due,channels});
       for(const r of run.records)if(r.state==='pending'){r.state='stopped';r.outcome='Step 1 wait ended';}
@@ -397,7 +404,7 @@ export function advanceOnCall(state:State,schedules:Schedule[],now:number,channe
       run.step = 3;run.endsAt = iso(boundary(run.startedAt,run.policy,3));run.outcome = 'Step 3 (named person) recorded';
       recordDue(alert,run,now,Date.parse(run.endsAt)-1,{due,channels});
     }
-    if(now>=Date.parse(run.endsAt))end(run,'completed',now,`Escalation ended after step ${run.step}; no repeat`);
+    if(now>=Date.parse(run.endsAt)&&!goesOn(alert,run))end(run,'completed',now,`Escalation ended after step ${run.step}; no repeat`);
   }
   return due;
 }

@@ -13,7 +13,7 @@ import {earlierCopy} from './email';
 import {updates} from './epoch';
 import {telling, tellOnCall, type EnabledChannels, type OnCallRun} from './model';
 import {memberNotificationRules} from './rules';
-import {margin, told} from './together';
+import {namesToo, told} from './together';
 
 const minute = 60_000;
 /** An answer is looked at once, in the minutes after it was given. What was answered long ago stays answered. */
@@ -55,9 +55,8 @@ export async function answersToCheck(db: D1Database, state: State, ids: Set<stri
 
 /** Whether a message that was sent named this alert: its own, or one for the outage written after it opened. */
 function heardOf({alert, outage, rows}: Look, member?: string) {
-  const opened = outage.find(down => down.alert.id === alert.id)!.opened;
   return rows.some(row => (!member || row.member === member) && (row.alert === alert.id ? row.status === 'sent' || told.includes(row.detail) || row.detail === earlierCopy
-    : row.status === 'sent' && row.at >= opened + margin));
+    : namesToo(row, outage, alert)));
 }
 /** What became of the update: told, still under way, or failed. One that only waits for the mail service has failed when
  * the first person of an escalation would have had their whole wait: `tellOnCall` ends the run then. */
