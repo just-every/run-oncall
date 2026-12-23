@@ -84,6 +84,8 @@ try{
  const reader=await w.memberSession('Noor Haddad','responder');
  for(const [cookie,status] of [['',401],[reader.cookie,403]]){const answer=await w.request(w.origin+saved,{headers:{Cookie:cookie}});assert.equal(answer.status,status);await answer.body?.cancel()}
 
+ // The incident's timeline says who the request pages after its first step.
+ const planned=async id=>(await incident(id)).timeline.find(entry=>entry.kind==='page').text;
  // Declaring still messages nobody. One request pages the primary once, then the backup.
  const failed=await declare('Bookings failing since release 2.4.0');
  await tick(1);assert.deepEqual(sent(),[],'A declared incident sends nothing by itself');
@@ -91,6 +93,7 @@ try{
  assert.deepEqual(first.decision.classes.map(row=>row.class),['external']);
  const answer=done(first);
  assert.equal(answer.outcome,'paging');
+ assert.equal(await planned(failed),'Asked Oncall to page the person on call. If nobody acknowledges, Oncall pages the backup.');
  assert.deepEqual(answer.recipients.map(row=>[row.step,row.role,row.member,row.status]),[[1,'primary',tom.id,'queued'],[2,'backup',priya.id,'planned']]);
  assert.deepEqual(done(await call('incidents.page',request)),answer,'A replay returns the saved answer');
  assert.equal(done(await call('incidents.page',{incident:failed})).outcome,'already_paging');
@@ -130,6 +133,7 @@ try{
  const ignored=await declare('Nobody answers'),plan=done(await call('incidents.page',{incident:ignored}));
  assert.deepEqual(plan.recipients.map(row=>[row.step,row.role,row.member,row.status]),[[1,'primary',tom.id,'queued'],[2,'backup',priya.id,'planned'],[3,'responder',sam.id,'planned']]);
  assert.match(plan.message,/If nobody acknowledges, Priya Raman \(backup on call\) is paged at [^,]+, then Sam Ilori \(step 3\) at [^,]+ UTC\./);
+ assert.equal(await planned(ignored),'Asked Oncall to page the person on call. If nobody acknowledges, Oncall pages the backup, then the next person.');
  await tick(1);assert.deepEqual(sent(),[toTom]);
  await tick(5);assert.deepEqual(sent(),[toPriya]);
  await api('/api/archive');
@@ -153,6 +157,11 @@ try{
  assert.ok(!Object.hasOwn(await policy(),'thirdStep'));
  assert.equal((await rotaOf()).levels.length,2);
  await api('/api/archive');await api('/api/paging/archive');
+ await save({secondStep:'none'});
+ const single=await declare('Only one step');done(await call('incidents.page',{incident:single}));
+ assert.equal(await planned(single),'Asked Oncall to page the person on call. Oncall pages nobody else for this request.');
+ await tick(1);await tick(6);await tick(6);assert.deepEqual(sent(),[toTom],'A single step pages nobody else');
+ await save({secondStep:'backup'});
 
  // Nobody to page is an answer, and nothing is kept that could send later.
  const alone=await declare('Nobody covers this','uncovered'),before=await api('/api/state');

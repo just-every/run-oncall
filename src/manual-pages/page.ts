@@ -38,7 +38,7 @@ export function pageCommand(state: State, actor: Member, input: any, at: string)
   finishResponseAdmission(state, alert, admitted.event, admitted.event.id);
   incident.revision++;
   incident.timeline.push({id: crypto.randomUUID(), at, actor: actor.id, kind: 'page',
-    text: 'Asked Oncall to page the person on call. The backup is paged if nobody acknowledges.'});
+    text: 'Asked Oncall to page the person on call.'});
   return incident;
 }
 
