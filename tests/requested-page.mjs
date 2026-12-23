@@ -183,6 +183,25 @@ try{
  await acknowledge(monitored);await api('/api/archive');
  assert.ok((await incident(monitored)).sourceRecovery,'The monitor’s recovery is still what the incident reports');
 
+ // People paged in the same minute press Acknowledge together, each on their own incident. None of them is turned away.
+ const press=(http,id,revision)=>http('/api/command',{type:'transition',incident:id,revision,state:'acknowledged',summary:'Acknowledge'});
+ const answers=async responses=>Promise.all(responses.map(async response=>{const body=await response.json();return response.ok?body.state:response.status+' '+body.error}));
+ const together=[];for(const n of [1,2,3,4,5,6])together.push(await declare('Together '+n));
+ assert.deepEqual(await answers(await Promise.all(together.map((id,n)=>press(n%2?reader.http:w.http,id,1)))),together.map(()=>'acknowledged'));
+ // A note since the page was opened is no conflict. Somebody else's answer, or giving the incident to somebody, is.
+ const discussed=await declare('Noted meanwhile');await api('/api/command',{type:'note',incident:discussed,revision:1,text:'The card terminal is down too'});
+ assert.deepEqual(await answers([await press(reader.http,discussed,1),await press(w.http,discussed,1)]),['acknowledged','409 Incident changed. Reload before applying your edit.']);
+ const given=await declare('Given away');await api('/api/command',{type:'reassign',incident:given,revision:1,member:priya.id});
+ assert.deepEqual(await answers([await press(reader.http,given,1)]),['409 Incident changed. Reload before applying your edit.']);
+ // The alert page answers the same way: its own page leaving and the monitor repeating itself do not turn anybody away.
+ const again=event_action=>api('/v2/enqueue',{routing_key,event_action,dedup_key:'again',payload:{summary:'Bookings slow again',source:'monitor',severity:'critical'}},202);
+ await again('trigger');const opened=(await api('/api/state')).alerts.find(row=>row.key==='again');
+ await tick(1);assert.deepEqual(sent(),[toTom]);await again('trigger');
+ const alertPress=async http=>(await (await http('/api/triage/bulk',{operationId:randomUUID(),action:'acknowledge',items:[{id:opened.id,revision:opened.revision??1,kind:'alert'}],confirmedCount:1,reason:'Acknowledged from the alert'})).json()).results.map(row=>row.error??row.ok);
+ assert.deepEqual(await alertPress(reader.http),[true]);
+ assert.deepEqual(await alertPress(w.http),['Alert changed. Reload before applying your edit.'],'Somebody else has it');
+ await tick(6);assert.deepEqual(sent(),[],'The answer ends its pages');
+
  // Company policy decides whether the page goes. Held means nothing until a person approves.
  assert.equal((await w.adopt(heldPolicy())).status,200);
  const held=(await w.http('/api/command',{type:'manual-page',service:'bookings',title:'Invoices failing',severity:'critical',operationId:randomUUID()}).then(r=>r.json())).id;
