@@ -43,6 +43,8 @@ function oldText(event: OldEvent) {
 /** An answer this soon after a message is taken as the answer to it. Half an hour is the longest an
  * on-call person is commonly given before the next is asked. Later than that, no message explains it. */
 const answersWithin = 30 * minute;
+/** Asking the same person this much later is worth telling an owner. Less is lost in how often each service looks. */
+const noticeable = 5 * minute;
 
 /** Somebody answered when nobody was waiting on a page Oncall had sent. Which service did better then depends
  * on whether the old one had asked again since, which only the times of its messages can show. */
@@ -67,12 +69,17 @@ function unanswered(event: OldEvent, pages: PlannedPage[]): {better: Better; not
 
 type Who = {better: Better; reached: boolean; note?: string};
 /** Whether the person who answered would have heard of it from Oncall by then. `reached` are the names it had asked. */
-function whoAnswered(event: OldEvent, reached: string[], member: (name: string) => boolean): Who {
-  const by = event.acknowledged_by, plain = (name: string) => name.trim().toLowerCase(), has = (names: string[], name: string) => names.some(row => plain(row) === plain(name));
+function whoAnswered(event: OldEvent, pages: {name: string; at: number}[], member: (name: string) => boolean): Who {
+  const reached = pages.map(page => page.name), by =event.acknowledged_by, plain = (name: string) => name.trim().toLowerCase(), has = (names: string[], name: string) => names.some(row => plain(row) === plain(name));
   const asked = event.asked?.flatMap(row => row.to ? [row.to] : []) ?? [], named = !!event.asked && asked.length === event.asked.length, others = listed([...new Set(reached)]);
   if (!by) return named && asked.length && asked.every(name => has(reached, name)) ? {better: 'same', reached: false}
     : {better: null, reached: false, note: `The history does not name who answered, so nobody can tell whether Oncall had asked them.`};
-  if (has(reached, by)) return {better: 'same', reached: true};
+  if (has(reached, by)) {
+    // Both had asked them. It matters who did so first only when a person would notice, and when the answer followed.
+    const old = event.asked?.find(row => row.to && plain(row.to) === plain(by)), now = pages.find(page => plain(page.name) === plain(by))!.at, before = old ? now - Date.parse(old.at) : 0;
+    if (Math.abs(before) < noticeable || Date.parse(event.acknowledged_at!) - Math.max(now, now - before) > answersWithin) return {better: 'same', reached: true};
+    return {better: before > 0 ? 'old' : 'new', reached: true, note: `${before > 0 ? 'The old service had asked' : 'Oncall would have asked'} ${by} ${duration(Math.abs(before))} sooner.`};
+  }
   if (named && !has(asked, by)) return {better: 'same', reached: false, note: `${by} answered without having been asked by either service.`};
   if (!member(by)) return {better: 'same', reached: false, note: `${by} is not in Oncall today. By then Oncall had asked ${others}, who is on call now.`};
   if (!has(asked, by)) return {better: null, reached: false, note: `Oncall had asked ${others} by then, and not ${by}. The history does not say whom the old service had asked.`};
@@ -102,13 +109,13 @@ export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt,
   const judge = (row: Replayed, index: number): Judged => {
     const {event} = row, at = Date.parse(event.at), answered = !!event.acknowledged_at;
     const pages = row.pages.filter(page => sendable(page).ok), first = pages[0] ?? null, next = row.next.filter(page => sendable(page).ok);
-    const who = answered ? whoAnswered(event, [...pages.filter(page => page.at <= Date.parse(event.acknowledged_at!)), ...next].map(page => nameOf(page.member)),
+    const who = answered ? whoAnswered(event, [...pages.filter(page => page.at <= Date.parse(event.acknowledged_at!)), ...next].map(page => ({name: nameOf(page.member), at: page.at})),
       name => workspace.members.some(person => person.active && same(name, person.name))) : null;
     const told = {row, pages, first, samePerson: false};
     if (row.admission === 'no-service') return {...told, outcome: 'no-service', better: 'old', text: 'Oncall has no service for this event, so it would not have arrived.', note: `Add a service for “${event.service_name ?? event.service}” before switching.`};
     if (row.held) {
       const earlier = row.held.first !== null && row.held.first !== index ? rows[row.held.first] : null, known = !!earlier?.pages.some(page => sendable(page).ok);
-      return {...told, outcome: 'held', better: row.held.flapping && known ? answered ? null : 'new' : answered ? 'old' : null,
+      return {...told, outcome: 'held', better: row.held.flapping ? known ? answered ? null : 'new' : neverTold(event) : answered ? neverTold(event) : unanswered(event, []).better,
         text: row.held.flapping ? `Left silent as a flapping repeat${earlier ? ` of ${caseLink(row.held.first!)}` : ''}.` : 'Left silent by a rule on this service.',
         note: row.held.flapping ? answered ? known ? 'Somebody did answer this repeat in the old service.' : 'Nobody had been paged about it, and somebody did answer it in the old service.' : undefined : `The rule says: ${row.held.reason}`};
     }
