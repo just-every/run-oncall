@@ -9,7 +9,9 @@ import {coordinateAlert} from '../triage-alerts';
 import type {OldEvent, Period} from './events';
 
 /** One page the live engine would have handed to its sender, at the minute its schedule runs. */
-export type PlannedPage = {member: string; step: number; channel: 'email' | 'text'; rule: string; urgency: 'high' | 'low'; at: number};
+export type PlannedPage = {member: string; step: number; channel: 'email' | 'text'; rule: string; urgency: 'high' | 'low'; at: number;
+  /** When the engine stops waiting for an answer to this step. */
+  until: number};
 export type Replayed = {
   event: OldEvent; service: string | null;
   /** `opened` started its own alert; `joined` repeated one that was still open. */
@@ -21,8 +23,8 @@ export type Replayed = {
   pages: PlannedPage[];
   /** When the first page was due, had nobody answered or fixed it sooner. */
   dueAt: number | null; escalatedAt: number | null;
-  /** When the live engine had tried every step and stopped, with nobody having answered. */
-  exhaustedAt: number | null;
+  /** When somebody first answered the alert, for this event or another that joined it. */
+  answeredAt: number | null;
   /** What the live engine recorded where a step could reach nobody. */
   reasons: {member: string | null; text: string}[];
 };
@@ -68,7 +70,7 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
   const channels = {email: true, text: true};
   const alertOf: (Alert | null)[] = events.map(() => null), admissions: Replayed['admission'][] = events.map(() => 'no-service');
   const refusals = new Map<number, string>(), opener = new Map<string, number>(), openEvents = new Map<string, Set<number>>();
-  const sent = new Map<string, PlannedPage[]>(), eventCase = new Map<string, number>();
+  const sent = new Map<string, PlannedPage[]>(), eventCase = new Map<string, number>(), answered = new Map<string, number>();
   let clock = Date.parse(period.from);
 
   const nextDue = () => {
@@ -86,7 +88,8 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
       if (due === Infinity || at > until) break;
       for (const {alert, run, record} of advanceOnCall(state, schedules, at)) {
         const pages = sent.get(alert.id) ?? [];
-        pages.push({member: record.member!, step: record.step, channel: record.contact!.type === 'sms' ? 'text' : 'email', rule: record.rule!.id, urgency: run.urgency, at});
+        pages.push({member: record.member!, step: record.step, channel: record.contact!.type === 'sms' ? 'text' : 'email', rule: record.rule!.id, urgency: run.urgency, at,
+          until: Date.parse(record.step === 1 ? run.secondStepAt : run.endsAt)});
         sent.set(alert.id, pages);
       }
       clock = at;
@@ -122,6 +125,7 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
         admissions[index] = 'refused'; alertOf[index] = null; refusals.set(index, error.message);
       }
     } else if (alert && kind === 'answer') {
+      if (!answered.has(alert.id)) answered.set(alert.id, at);
       const incident = state.incidents.find(row => row.alerts.includes(alert.id));
       if (incident?.state === 'declared') command(state, answerer, {type: 'transition', incident: incident.id, revision: incident.revision, state: 'acknowledged', summary: 'Answered in the old service'}, iso(at));
       else if (!incident && alert.state === 'active' && (alert.coordination?.state ?? 'open') === 'open')
@@ -139,7 +143,7 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
 
   const incidents = new Set(state.incidents.flatMap(incident => incident.alerts));
   return events.map((event, index): Replayed => {
-    const alert = alertOf[index], none = {alertCase: null, urgency: null, incident: false, held: null, pages: [], dueAt: null, escalatedAt: null, exhaustedAt: null, reasons: []};
+    const alert = alertOf[index], none = {alertCase: null, urgency: null, incident: false, held: null, pages: [], dueAt: null, escalatedAt: null, answeredAt: null, reasons: []};
     const base = {event, service: services[index], admission: admissions[index]};
     if (!alert) return {...base, ...none, reasons: refusals.has(index) ? [{member: null, text: `Oncall would have refused this event: ${refusals.get(index)}`}] : []};
     const run = alert.onCall, first = state.events.find(row => row.id === alert.events[0])!;
@@ -149,7 +153,7 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
     return {...base, alertCase: opener.get(alert.id)!, urgency: alert.urgency ?? 'high', incident: incidents.has(alert.id), pages,
       held: alert.suppressed ? {reason: correlation?.held ? correlation.reason : first.decision.reason, flapping: !!correlation?.held, first: group} : null,
       dueAt: notified.length ? Math.min(...notified.map(record => Date.parse(record.dueAt))) : null,
-      escalatedAt: escalation(run, at), exhaustedAt: run?.state === 'completed' ? Date.parse(run.endedAt!) : null, reasons: run ? unreached(run) : [unstarted(state, alert, schedules, first.acceptedAt)]};
+      escalatedAt: escalation(run, at), answeredAt: answered.get(alert.id) ?? null, reasons: run ? unreached(run) : [unstarted(state, alert, schedules, first.acceptedAt)]};
   });
 }
 

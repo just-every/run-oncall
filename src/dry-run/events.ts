@@ -12,6 +12,9 @@ export type OldEvent = {
   acknowledged_at?: string; acknowledged_by?: string; resolved_at?: string;
   /** How many messages the old service sent, and how often it moved on to the next person. */
   pages?: number; escalations?: number;
+  /** Each message up to the answer, and whom it went to. Counts cannot stand in for it: three messages may be
+   * one person's phone in one minute, or an hour of asking. Left out, nobody knows when the old service asked. */
+  asked?: {at: string; to?: string}[];
   /** The name beside an imported service ID. */
   service_name?: string;
 };
@@ -36,6 +39,7 @@ export function readEvents(value: OldEvent[], period: Period): OldEvent[] {
     const name = `events[${index}].`;
     return {...row, title: row.title.trim() || fail(`"${name}title" is empty`), at: instant(row.at, name + 'at'),
       ...(row.acknowledged_at ? {acknowledged_at: instant(row.acknowledged_at, name + 'acknowledged_at')} : {}),
+      ...(row.asked ? {asked: row.asked.map((ask, n) => ({...ask, at: instant(ask.at, `${name}asked[${n}].at`)}))} : {}),
       ...(row.resolved_at ? {resolved_at: instant(row.resolved_at, name + 'resolved_at')} : {})};
   }), period);
 }
@@ -43,6 +47,8 @@ function checked(events: OldEvent[], period: Period) {
   events.forEach((event, index) => {
     if (event.at < period.from || event.at >= period.to) fail(`events[${index}] is outside the period from "from" up to "to"`);
     if (event.acknowledged_at && event.acknowledged_at < event.at || event.resolved_at && event.resolved_at < event.at) fail(`events[${index}] was answered or resolved before it began`);
+    // A message after the answer asked nobody for it.
+    if (event.asked) event.asked = event.asked.filter(ask => ask.at >= event.at && (!event.acknowledged_at || ask.at <= event.acknowledged_at)).sort((a, b) => a.at.localeCompare(b.at));
     if (event.acknowledged_by && !event.acknowledged_at) fail(`events[${index}] names who acknowledged it but not when`);
   });
   return events.sort((a, b) => a.at.localeCompare(b.at));

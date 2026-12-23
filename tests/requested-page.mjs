@@ -43,13 +43,19 @@ try{
  const ago=minutes=>new Date(start-minutes*minute).toISOString(),untouched=await live();
  const replay=done(await call('history.dry_run',{from:ago(600),to:ago(0),events:[
   {at:ago(500),service:'bookings',title:'Bookings failing',urgency:'high',acknowledged_at:ago(488),acknowledged_by:'Tom Okafor'},
+  {at:ago(400),service:'bookings',title:'Asked again',urgency:'high',acknowledged_at:ago(388),acknowledged_by:'Tom Okafor',asked:[{at:ago(400),to:'Tom Okafor'},{at:ago(390),to:'Tom Okafor'}]},
+  {at:ago(300),service:'bookings',title:'Answered late',urgency:'high',acknowledged_at:ago(240),acknowledged_by:'Tom Okafor',pages:9,escalations:3,asked:[{at:ago(300),to:'Tom Okafor'},{at:ago(296),to:'Tom Okafor'}]},
+  {at:ago(200),service:'bookings',title:'Answered at once',urgency:'high',acknowledged_at:ago(197),acknowledged_by:'Tom Okafor'},
   {at:ago(100),service:'kiosk',title:'Kiosk offline',urgency:'high',acknowledged_at:ago(90)}]}));
- assert.deepEqual(replay.examples.map(row=>[row.title,row.better]),[['Kiosk offline','old'],['Bookings failing','same']]);
- assert.match(replay.examples[1].new,/^Pages Tom Okafor by email after 1 min, then Priya Raman by email after \d min\.$/);
+ // Oncall stops after eight minutes. Who had asked again since decides a later answer; a history without the times cannot.
+ const told=Object.fromEntries(replay.examples.map(row=>[row.title,row]));
+ assert.deepEqual(Object.values(told).map(row=>[row.title,row.better]).sort(),[['Answered at once','same'],['Answered late','same'],['Asked again','old'],['Bookings failing',null],['Kiosk offline','old']]);
+ assert.match(told['Bookings failing'].new,/^Pages Tom Okafor by email after 1 min, then Priya Raman by email after \d min\.$/);
+ assert.match(told['Bookings failing'].note,/does not say when the old service sent its messages/);
  await tick(1);await tick(10);
  assert.deepEqual(sent(),[],'A dry run sends nothing, then or later');assert.deepEqual(await live(),untouched,'A dry run leaves every live record as it was');
  const saved='/api/move-in/dry-runs/'+replay.url.split('/').at(-1);
- assert.equal((await api(saved)).all.length,2);
+ assert.equal((await api(saved)).all.length,5);
  const reader=await w.memberSession('Noor Haddad','responder');
  for(const [cookie,status] of [['',401],[reader.cookie,403]]){const answer=await w.request(w.origin+saved,{headers:{Cookie:cookie}});assert.equal(answer.status,status);await answer.body?.cancel()}
 

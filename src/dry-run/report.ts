@@ -36,7 +36,32 @@ function oldText(event: OldEvent) {
     event.acknowledged_at ? `${event.acknowledged_by ?? 'Somebody'} acknowledged it after ${after(event.acknowledged_at)}.` : 'No acknowledgement was recorded.',
     event.resolved_at ? `It was over after ${after(event.resolved_at)}.` : 'No end was recorded.',
     event.pages === undefined ? '' : `${plural(event.pages, 'message')} sent${event.escalations ? `, passed on ${plural(event.escalations, 'time')}` : ''}.`,
+    event.asked?.length ? `It last asked after ${after(event.asked.at(-1)!.at)}.` : '',
   ].filter(Boolean).join(' ');
+}
+
+/** An answer this soon after a message is taken as the answer to it. Half an hour is the longest an
+ * on-call person is commonly given before the next is asked. Later than that, no message explains it. */
+const answersWithin = 30 * minute;
+
+/** Somebody answered when nobody was waiting on a page Oncall had sent. Which service did better then depends
+ * on whether the old one had asked again since, which only the times of its messages can show. */
+function afterSilence(event: OldEvent, pages: PlannedPage[]): {better: Better; note: string} | null {
+  const at = Date.parse(event.at), answer = Date.parse(event.acknowledged_at!), until = Math.max(...pages.filter(page => page.at <= answer).map(page => page.until));
+  if (answer <= until) return null;
+  const silent = `Oncall would have stopped asking after ${duration(until - at)}, before this was answered.`;
+  if (!event.asked) return {better: null, note: `${silent} The history does not say when the old service sent its messages, so nobody can tell whether it was still asking.`};
+  const last = event.asked.length ? Date.parse(event.asked.at(-1)!.at) : null;
+  if (last === null || last <= until) return {better: 'same', note: `${silent} The old service had not asked again either.`};
+  if (answer - last > answersWithin) return {better: 'same', note: `${silent} The old service went on until ${duration(last - at)}, but the answer came long after that too.`};
+  return {better: 'old', note: `${silent} The old service asked again after ${duration(last - at)} and got the answer.`};
+}
+
+/** Nobody answered, so whoever asked for longer got nothing for it. */
+function unanswered(event: OldEvent, pages: PlannedPage[]): {better: Better; note?: string} {
+  if (!event.asked && event.pages === undefined) return {better: null, note: 'The history records neither an answer nor a message, so it does not say what the old service did.'};
+  const at = Date.parse(event.at), last = event.asked?.length ? Date.parse(event.asked.at(-1)!.at) : null;
+  return {better: 'same', ...(last !== null && last > pages.at(-1)!.until ? {note: `Nobody answered. The old service went on asking until ${duration(last - at)}, Oncall until ${duration(pages.at(-1)!.at - at)}.`} : {})};
 }
 
 type Judged = {row: Replayed; outcome: Outcome; pages: PlannedPage[]; first: PlannedPage | null; text: string; note?: string; better: Better; samePerson: boolean};
@@ -82,14 +107,12 @@ export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt,
     const failed = row.pages.filter(page => page.step < first.step && !sendable(page).ok).map(page => reasonText({member: page.member, text: sendable(page).reason}));
     const skipped = row.reasons.map(reasonText), problems = [...new Set([...failed, ...skipped])];
     const samePerson = steps[0].some(page => same(event.acknowledged_by, nameOf(page.member)));
-    // Somebody answered only after Oncall had run out of steps, and the old service had asked more often.
-    const stopped = answered && row.exhaustedAt !== null && Date.parse(event.acknowledged_at!) > row.exhaustedAt;
-    const askedLonger = stopped && ((event.pages ?? 0) > pages.length || (event.escalations ?? 0) > steps.length - 1);
+    const late = answered ? afterSilence(event, pages) : unanswered(event, pages);
     const notes = [
-      ...(askedLonger ? [`Oncall would have stopped asking after ${duration(row.exhaustedAt! - at)}, before this was answered. The old service asked more often.`] : []),
+      ...(late?.note ? [late.note] : []),
       ...(problems.length ? [`Not every step would work. ${problems.join('. ')}.`] : answered && event.acknowledged_by && !samePerson ? [`Today’s rota starts with somebody other than ${event.acknowledged_by}.`] : []),
     ];
-    return {...told, outcome: 'paged', samePerson, better: askedLonger ? 'old' : samePerson ? 'same' : null,
+    return {...told, outcome: 'paged', samePerson, better: late ? late.better : samePerson ? 'same' : null,
       text: `${sentence(steps[0], 'Pages')}${steps.length > 1 ? `, then ${steps.slice(1, 3).map(step => sentence(step, '').trim()).join(', then ')}${steps.length > 3 ? ` and ${steps.length - 3} more steps` : ''}` : ''}.${row.incident ? ' Opens an incident.' : ''}`,
       ...(notes.length ? {note: notes.join(' ')} : {})};
   };
