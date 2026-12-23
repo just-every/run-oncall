@@ -1,7 +1,7 @@
 import {available,directPolicies,type DirectPolicy} from '../../../schedule-coordination/direct.ts'
 import {waitForLateRule,type Unheard} from './late-rule.ts'
 import {boundary,currentDirect,enterLevel,totalSteps,type DirectTiming,type RotaTiming} from './direct.ts'
-import {markAnswered,shareAnswers,wasReleased} from '../../../orchestration/outage.ts';
+import {isShared,markAnswered,pagesAgainText,shareAnswers,wasReleased} from '../../../orchestration/outage.ts';
 import {currentRecord,epochKeys,raisedText,runs,stepBase,toldId,type OnCallAfter,type OnCallEpoch,type OnCallRaise} from './epoch.ts';
 import {liveQuiet,quietEnd,type Quiet} from '../../../quiet/model.ts';
 import {coverage,scheduleServices,type Schedule} from '../schedules.ts';
@@ -295,9 +295,14 @@ export function stopReason(state:State,alert:Alert):string|null {
 }
 /** How long the service gives its first person. An update that has waited as long for the mail service as a page waits for
  * an answer has failed: from then on somebody else would hear of the alert sooner. */
-const firstWait = ({policy}:OnCallRun) => policy.revision===0?300:policy.secondStep==='direct'?policy.waits[0]*60:policy.primaryWaitSeconds;
-/** What a run without a saved escalation may keep of an earlier one: the pages its first step made. */
-export const firstPages = (run:OnCallRun) => run.records.filter(r=>!currentRecord(run,r)||r.step===1&&r.state!=='pending'&&pageChannel(r.contact));
+function firstWait(alert:Alert,run:OnCallRun):number {
+  // An alert that paged again since it opened gave its first person their wait from then on.
+  const again = alert.coordination?.history.findLast(entry=>isShared(entry)&&entry.text===pagesAgainText)?.at;
+  const from = Math.max(Date.parse(run.startedAt),again?Date.parse(again):0),seconds = (Date.parse(run.secondStepAt)-from)/1000;
+  return run.policy.revision===0||seconds<=0 ? 300 : seconds;
+}
+/** What a run without a saved escalation may keep of an earlier one: the pages its first step made. A rule whose time never came made none. */
+export const firstPages = (run:OnCallRun) => run.records.filter(r=>!currentRecord(run,r)||r.step===1&&r.state==='recorded'&&pageChannel(r.contact));
 /** One message for each address, however many reminders the rules hold. */
 export const oncePerAddress = (records:OnCallRecord[]) => [...records].sort((a,b)=>a.dueAt.localeCompare(b.dueAt))
   .filter((r,index,all)=>all.findIndex(other=>other.member===r.member&&other.contact!.id===r.contact!.id)===index);
@@ -306,11 +311,13 @@ export function tellOnCall(state:State,alert:Alert,member:string,now:number):boo
   const run = alert.onCall!,policy = rulePolicy(state,alert.service!,member,run.urgency,{email:true,text:false});
   if(!policy)return false;
   const from = Date.parse(run.startedAt);
-  policy.primaryWaitSeconds = Math.min(86_460,Math.max(policy.primaryWaitSeconds,Math.ceil((now-from)/1000)+firstWait(run)));
-  const ends = iso(from+policy.primaryWaitSeconds*1000);
-  const told:OnCallRun = {...run,state:'running',endedAt:null,policy,assignee:member,secondStepAt:ends,endsAt:ends,step:1,outcome:tellingText,records:[]};
+  const told:OnCallRun = {...run,state:'running',endedAt:null,policy,assignee:member,step:1,outcome:tellingText,records:[]};
   const mails = oncePerAddress(stepRecords(state,told,1,member,from,now).filter(r=>pageChannel(r.contact)==='email'));
   told.records = [...firstPages(run),...mails.map(r=>({...r,id:toldId(told,r.rule!.id,now)}))];
+  // Each address gets one mail, so a later reminder to it makes nobody wait.
+  const last = Math.max(...mails.map(r=>Date.parse(r.dueAt)))-from;
+  policy.primaryWaitSeconds = Math.min(86_460,Math.max(last/1000+60,Math.ceil((now-from)/1000+firstWait(alert,run))));
+  told.secondStepAt = told.endsAt = iso(from+policy.primaryWaitSeconds*1000);
   alert.onCall = told;
   return true;
 }

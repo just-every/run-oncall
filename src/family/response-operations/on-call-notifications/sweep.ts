@@ -15,6 +15,7 @@ import {handOver} from './handover';
 import {unheard} from './late-rule';
 import {lapseQuiets} from '../../../quiet/model';
 import {holdDue} from '../../../hold-due';
+import {checkAnswerAt} from '../../../orchestration/outage';
 import {lapseWindows} from '../window-end';
 import {expirePageBudgets} from './budget';
 
@@ -39,11 +40,12 @@ async function wakeAgain(db: D1Database, due: string[], ahead: {alert: string; a
 export async function sweepOnCall(db: D1Database, env: Bindings) {
   const at = Date.now(), mail = pagingMail(env), relay = textRelay(env), senders = {mail, relay};
   await closeInterruptedPages(db, senders, at);
-  const [due, waiting, refused] = await Promise.all([
-    db.prepare('SELECT alert FROM oc_on_call_due WHERE due_at<=julianday(?)').bind(new Date(at).toISOString()).all<{alert: string}>().then(read => read.results.map(row => row.alert)),
+  const [woken, waiting, refused] = await Promise.all([
+    db.prepare('SELECT alert,due_at=julianday(?) AS answered FROM oc_on_call_due WHERE due_at<=julianday(?)').bind(checkAnswerAt, new Date(at).toISOString()).all<{alert: string; answered: number}>().then(read => read.results),
     waitingPages(db, senders),
     refusedPages(db, senders, at),
   ]);
+  const due = woken.map(row => row.alert), answered = new Set(woken.filter(row => row.answered).map(row => row.alert));
   if (!due.length && !refused.length && !waiting.some(row => row.next <= at)) return;
   await expirePageBudgets(db, at);
 
@@ -65,13 +67,13 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
     const channels = {email: !!mail, text: !!relay};
     startOnCall(state, snapshot.archive.policies, snapshot.archive.schedules, at, channels);
     for (const page of refused) endStepWait(state, page, at);
-    const looks = await answersToCheck(db, state, new Set([...due, ...refused.map(page => page.alert)]), at);
+    const looks = await answersToCheck(db, state, new Set([...due, ...refused.map(page => page.alert)]), answered);
     const undecided = await checkAnswers(db, env, state, looks, snapshot.archive, at, channels);
     const next = advanceOnCall(state, snapshot.archive.schedules, at, channels, await unheard(db, state, new Set(due)));
     const handover = handOver(state, new Set(due), snapshot.archive.policies, snapshot.archive.schedules, at, channels), pages = [...next, ...handover.pages];
     // What becomes of an update is known after this sweep has sent it.
-    const told = next.filter(({run}) => telling(run) && run.state === 'running').map(({alert}) => alert.id);
-    wakes = [...handover.wakes, ...[...undecided, ...told].map(alert => ({alert, at: new Date(at + 30_000).toISOString()}))];
+    const told = next.filter(({run}) => telling(run)).map(({alert}) => alert.id);
+    wakes = [...handover.wakes, ...[...undecided, ...told].map(alert => ({alert, at: checkAnswerAt}))];
     if (before !== JSON.stringify(state.alerts)) {
       const token = crypto.randomUUID();
       const writes = workspaceWrite(db, state, revision, {sql: 'EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)', values: [snapshot.revision]}, token, true);

@@ -144,6 +144,9 @@ const heard = (state: State, alert: Alert, answer: Answer) => !alert.onCall || a
   || alert.onCall.records.some(({state, contact, recordedAt}) => state === 'recorded' && contact && contact.type !== 'phone' && Date.parse(recordedAt!) <= answer.at);
 
 const newlyAnswered = new WeakMap<State, Set<string>>();
+/** The time an answered alert has in the due index, so that the next sweep checks its answer once. Nothing else is due then:
+ * an alert that an earlier version counted as answered is never looked at. */
+export const checkAnswerAt = '2000-01-01T00:00:00.000Z';
 /** Alerts that this request gave an answer after they had been escalated. The next sweep looks whether anybody was told of them. */
 export const answeredNow = (state: State) => [...newlyAnswered.get(state) ?? []];
 export function markAnswered(state: State, alert: Alert) {
@@ -216,14 +219,15 @@ export function releaseWorse(state: State, alert: Alert, at: string) {
   if (!released.has(state)) released.set(state, new Set());
   released.get(state)!.add(alert.id);
 }
-/** Whoever answered the outage could not be told of this alert, and nobody else was. Only an answer from now on covers it. */
+export const pagesAgainText = 'Pages again: the person who answered this outage could not be told of this alert';
+/** Whoever answered the outage could not be told of this alert, and nobody else was. Only an answer from now on covers it:
+ * the entry says when that began. */
 export function releaseUntold(state: State, alert: Alert, member: string, at: string): boolean {
-  const left = leaveAnswer(state, alert, at, 'could not be told to the person who answered its outage');
+  const answered = answeredWith(alert), left = leaveAnswer(state, alert, at, 'could not be told to the person who answered its outage');
   if (!left) return false;
   const held = alert.coordination ??= {state: 'open', assignee: null, snoozeDue: null, history: []};
   held.assignee = null;
-  if (left.incident) held.history.push({id: crypto.randomUUID(), at, actor: member, kind: 'bulk-acknowledge', operationId: shared + left.incident.alerts[0],
-    text: `Joined “${left.incident.title}”, which was already answered`});
+  held.history.push({id: crypto.randomUUID(), at, actor: member, kind: 'bulk-acknowledge', operationId: shared + (left.incident ? left.incident.alerts[0] : answered), text: pagesAgainText});
   return true;
 }
 
