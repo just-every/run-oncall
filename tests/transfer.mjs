@@ -113,7 +113,9 @@ export function transferDoor(m) {
    assert.deepEqual(sql('SELECT * FROM agent_door_state')[0],{...agentState,local_paused:1,decision_lock:null,decision_until:null},'policy records survive without their source admission lease')
    const policy=ok(await m.request('/agents/api/state',undefined,cookie))
    assert.equal(policy.paused.local,true,'the receiving agent door starts paused')
-   for(const {id,row} of agentApprovals)assert.deepEqual(sql("SELECT * FROM agent_door_approvals WHERE id='"+id+"'")[0],{...row,state:'expired',version:row.version+1},'restored pending and executing approvals become explicit expired history')
+   const approvalRows=()=>agentApprovals.map(({id})=>sql("SELECT * FROM agent_door_approvals WHERE id='"+id+"'")[0])
+   // Restored pending and executing approvals become explicit expired history; the door's cleanup may already have dropped what they carried.
+   approvalsKept(agentApprovals.map(({row})=>({...row,state:'expired',version:row.version+1})),approvalRows())
    // Provisioning a fresh local credential must not itself resume agent work.
    const clientBefore=ok(await m.request('/api/state',undefined,cookie)).apiClients.find(row=>row.id===client)
    ok(await m.request('/api/automation/clients/'+client+'/rotate',{revision:clientBefore.revision,key},cookie))
@@ -122,7 +124,6 @@ export function transferDoor(m) {
    const paused=await agentCall('oncall.incidents.receipt',{key:'synthetic-oncall-portable'})
    assert.equal(paused.isError,true);assert.equal(paused._meta['com.runeditrun/error'].code,'agents_paused')
    assert.equal((await m.request('/agents/api/pause',{paused:false})).status,401,'anonymous callers cannot resume restored agents')
-   const approvalRows=()=>agentApprovals.map(({id})=>sql("SELECT * FROM agent_door_approvals WHERE id='"+id+"'")[0])
    const expired=approvalRows()
    const refuseApprovals=async()=>{
     for(const {id,view} of agentApprovals){

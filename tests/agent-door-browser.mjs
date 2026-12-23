@@ -3,7 +3,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
 import {chromium} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import {agentRuntime,agentEffectSnapshot,agentReadSnapshot,assertAgentReadUnchanged,pauseMatrix} from './agent-door-runtime.mjs';
+import {agentRuntime,agentEffectSnapshot,agentReadSnapshot,assertAgentReadUnchanged,pauseMatrix,shown} from './agent-door-runtime.mjs';
 import {declareFromAlertParity,acknowledgeParity,resolutionParity,recoveredResolutionTarget,manualPageFixture,manualPageClasses,manualPageSnapshot,manualPagePolicy,deadlineTarget} from './oncall-agent-fixtures.mjs';
 import specialist from './oncall-agent-native.mjs';
 import {staleActionSubmitExpectedRevision} from './oncall-agent-action-submit-revisions.mjs';
@@ -22,7 +22,9 @@ import {standardServiceRunbookUpdate} from './oncall-agent-service-replay.mjs';
 import {chooseIncidentRole,declareIncidentFromAlert,savedServiceRunbookBrowser} from './product-browser-journey.mjs';
 import {staleOverrideRevision,staleReviewedScheduleRevision} from './oncall-agent-schedule-replay.mjs';
 
-const weekStart=Date.parse('2026-11-02T00:00:00.000Z'),weekNow=Date.parse('2026-11-04T12:00:00.000Z');
+// The door checks every policy and token against the database's own clock too, so the measured week is the next one, never a past one.
+const day=86400000,today=Math.floor(Date.now()/day)*day,weekStart=today+((8-new Date(today).getUTCDay())%7||7)*day,weekNow=weekStart+2.5*day;
+const [weekStartAt,weekNowAt]=[weekStart,weekNow].map(at=>new Date(at).toISOString());
 const runtime=await agentRuntime({clock:null}),directory=process.env.ONCALL_BROWSER_EVIDENCE??'evidence/browser';
 let browser,page;
 try{
@@ -51,8 +53,9 @@ try{
  }
  // A known native week spans multiple audit cursor pages. Expected cohorts
  // are fixed by the calls below, independently of the page's SQL aggregation.
- // Issue native sessions at real time: SQLite also checks their expiry against
- // its own clock. Freeze only the measured calls, retaining every week boundary.
+ // Native sessions are issued at real time and here last until the measured week.
+ // Freeze only the measured calls, retaining every week boundary.
+ await runtime.db.batch([runtime.db.prepare('UPDATE sessions SET expires=?').bind(weekNow+day),runtime.db.prepare('UPDATE oa_sessions SET expires_at=?').bind(weekNow+day)]);
  await runtime.time(weekStart-1);
  const calls=[];
  async function counted(name,args,classes,decision,outcome){
@@ -118,7 +121,7 @@ try{
  const audit=await completeAudit();
  assert.equal(audit.length,210,'Every counted call, including excluded boundary calls, is retained');
  assert.deepEqual(audit.map(row=>({id:row.id,at:row.at,classes:row.classes.map(item=>item.class),decision:row.decision,outcome:row.outcome})),calls);
- const inWeek=audit.filter(row=>row.at>='2026-11-02T00:00:00.000Z'&&row.at<='2026-11-04T12:00:00.000Z');
+ const inWeek=audit.filter(row=>row.at>=weekStartAt&&row.at<=weekNowAt);
  assert.equal(inWeek.length,207);
  const aggregation=new Map();
  for(const row of inWeek)for(const {class:kind} of row.classes){
@@ -133,7 +136,7 @@ try{
    return {class:cell?.dataset.class,decision:cell?.dataset.decision,count:Number(cell?.textContent)};
   }));
   assert.deepEqual(sort(rows),expected,'Every rendered cohort equals retained audit, with no missing or extra cohorts');
-  assert.equal(await page.locator('section[aria-labelledby="week-title"] time').getAttribute('datetime'),'2026-11-02T00:00:00.000Z');
+  assert.equal(await page.locator('section[aria-labelledby="week-title"] time').getAttribute('datetime'),weekStartAt);
  }
  await capture('weekly-counts','/agents',assertCounts);
  // Reload both presentations against the same frozen audit and durable state.
@@ -241,7 +244,7 @@ try{
  page.on('request',recordRotaOutbound);
  for(const {mode,schedule,holder} of retainedRotas){
   await capture('override-revision-retained-'+mode,'/on-call/'+schedule.id,async()=>{
-   await page.getByRole('heading',{name:schedule.name,exact:true}).waitFor();
+   await page.getByRole('heading',{name:schedule.name,exact:true,level:1}).waitFor();
    const cover=page.locator('.oc-cover-list').getByRole('listitem');
    await cover.getByText(holder,{exact:true}).waitFor();
    if(page.viewportSize().width===1440){
@@ -253,7 +256,7 @@ try{
  }
  for(const {mode,schedule} of reviewedRotas){
   await capture('reviewed-revision-retained-'+mode,'/on-call/'+schedule.id,async()=>{
-   await page.getByRole('heading',{name:schedule.name,exact:true}).waitFor();
+   await page.getByRole('heading',{name:schedule.name,exact:true,level:1}).waitFor();
   });
  }
  page.off('request',recordRotaOutbound);
@@ -667,7 +670,7 @@ try{
   assert.equal((await runtime.adopt(mode==='held'?heldPolicy():autonomousPolicy())).status,200);
   const args=manualPageFixture(mode==='autonomous'?responder.id:undefined,'Synthetic '+mode+' manual coordination');
   const before=await manualPageSnapshot(runtime),answer=await tool('oncall.incidents.update',args);
-  assert.deepEqual(answer.decision.classes.map(({class:risk,facts})=>({class:risk,facts})),manualPageClasses);
+  assert.deepEqual(answer.decision.classes.map(({class:risk,facts})=>({class:risk,facts})),shown(answer,manualPageClasses));
   let saved;
   if(mode==='held'){
    assert.equal(answer.result?.resultType,'input_required');
@@ -861,7 +864,7 @@ try{
  console.log('PASS incident resolution browser: commitment-only approval, exact saved revision, native human approver and agent preparer, one attributed resolution and effect-free retry');
  // The real signed-in URL holds each recorded deadline effect for its sponsor.
  for(const change of ['snooze','cancel-deadline','expire-deadline']){
-  await runtime.time(Date.parse('2026-11-04T12:00:00.000Z'));
+  await runtime.time(weekNow);
   assert.equal((await runtime.adopt()).status,200);
   const {incident:target,deadline,args}=await deadlineTarget(runtime,change,'browser '+change);
   if(change==='expire-deadline')await runtime.time(Date.parse(deadline.dueAt)+1);
@@ -870,14 +873,17 @@ try{
   const before=await native(),paging=await (await http('/api/paging/state')).json(),edge=await runtime.outboundRequests();
   const answer=await tool('oncall.incidents.update',args);
   assert.equal(answer.result?.resultType,'input_required');assert.equal(answer.decision.disposition,'approval');
-  assert.deepEqual(answer.decision.classes.map(({class:cls,do:action,facts})=>({class:cls,do:action,facts})),[
-   {class:'standard',do:'autonomous',facts:{measure:1}},
-   {class:'sensitive',do:'autonomous',facts:{measure:2,kind:'personal_or_incident_evidence'}},
-   {class:'live',do:'approval',facts:{measure:1,service:'agent-service'}},
-  ]);
+  const facts=[
+   {class:'standard',facts:{measure:1}},
+   {class:'sensitive',facts:{measure:2,kind:'personal_or_incident_evidence'}},
+   {class:'live',facts:{measure:1,service:'agent-service'}},
+  ];
+  assert.deepEqual(answer.decision.classes.map(row=>row.do),['autonomous','autonomous','approval']);
+  assert.deepEqual(answer.decision.classes.map(({class:cls,facts})=>({class:cls,facts})),shown(answer,facts));
   assert.deepEqual(await native(),before);assert.deepEqual(await (await http('/api/paging/state')).json(),paging);
   const handle=answer.result._meta['com.runeditrun/approval'],path=new URL(handle.url).pathname;
   const saved=(await (await http('/agents/api/approvals/'+handle.id)).json()).approval;
+  assert.deepEqual(saved.classes,facts);
   assert.deepEqual(saved.summary.nativeTarget,{kind:'incident',id:target.id});
   assert.ok(saved.summary.items.includes('Revision '+target.revision));
    assert.ok(saved.summary.items.includes({snooze:'Record a snooze; paging OFF','cancel-deadline':'Cancel pending re-trigger deadlines; paging OFF','expire-deadline':'Record due re-trigger expiry; paging OFF'}[change]));
@@ -942,9 +948,12 @@ try{
  assert.equal((await native()).apiOutbox.find(row=>row.id===approved.item.id).status,'sent');
  await capture('approval-executed',approved.path,async()=>{await page.getByText('Alex Chen',{exact:false}).first().waitFor()});
  const paused=await pending('Inventory synchronization delay');
+ const waiting=(await (await http('/agents/api/approvals/'+paused.approval.id)).json()).approval;assert.equal(waiting.state,'pending');
  await setLocal(true);
- await page.goto(runtime.origin+paused.path);await page.getByRole('button',{name:'Approve',exact:true}).click();
- await page.locator('[data-approval-state="refused"]').waitFor();
+ // Pausing closes what waits: nobody can approve it any more, on the page or behind it.
+ await page.goto(runtime.origin+paused.path);await page.locator('[data-approval-state="refused"]').waitFor();
+ assert.equal(await page.getByRole('button',{name:'Approve',exact:true}).count(),0);
+ assert.equal((await (await http('/agents/api/approvals/'+paused.approval.id+'/approve',{revision:waiting.revision,summary_sha256:waiting.summary_sha256})).json()).approval.state,'refused');
  assert.equal((await native()).apiOutbox.find(row=>row.id===paused.item.id).status,'queued');
  await capture('approval-paused',paused.path);
  await capture('agents-paused','/agents',async()=>{await page.getByText('Agents are paused.',{exact:true}).waitFor()});
@@ -954,7 +963,7 @@ try{
  state=await native();const queued=state.apiOutbox.find(row=>row.id===paused.item.id);
  const denied=await tool('oncall.automation.dispatch',{id:queued.id,revision:queued.revision,idempotency_key:randomUUID()});
  assert.equal(denied.result?._meta?.['com.runeditrun/error']?.code,'policy_blocked');
- await capture('agents-blocked','/agents',async()=>{await page.getByText(/the policy blocks it/).first().waitFor()});
+ await capture('agents-blocked','/agents',async()=>{await page.getByText(/Company policy blocked this call/).first().waitFor()});
  await capture('approval-unavailable','/agents/approvals/unavailable');
  assert.equal((await runtime.adopt()).status,200);
  const erased=await tool('oncall.incidents.declare',{service:'agent-service',title:'Retired payment gateway investigation',severity:'warning',summary:'Local investigation content approved for erasure',idempotency_key:randomUUID()});
@@ -978,10 +987,12 @@ try{
  const clientArgs={kind:'client',id:receiver.id,workspaceRevision:(await native()).revision,confirmation:'erase '+receiver.id,idempotency_key:randomUUID()};
  const clientPending=await tool('oncall.privacy.erase',clientArgs),clientApproval=clientPending.result?._meta?.['com.runeditrun/approval'];
  assert.ok(clientApproval,JSON.stringify(clientPending.body));
- assert.deepEqual(clientPending.decision.classes.map(({class:risk,facts})=>({class:risk,facts})),[
+ const clientFacts=[
   {class:'destructive',facts:{measure:1}},{class:'access',facts:{measure:1,direction:'narrows'}},
   {class:'security',facts:{measure:1,setting:'erasure-credentials'}},{class:'live',facts:{measure:1,service:'agent-service'}}
- ]);
+ ];
+ assert.deepEqual(clientPending.decision.classes.map(({class:risk,facts})=>({class:risk,facts})),shown(clientPending,clientFacts));
+ assert.deepEqual((await (await http('/agents/api/approvals/'+clientApproval.id)).json()).approval.classes,clientFacts);
  const clientPath=new URL(clientApproval.url).pathname;
  await capture('erase-client-pending',clientPath,async()=>{
   await page.locator('details').getByText('Details',{exact:true}).click();
@@ -993,7 +1004,7 @@ try{
  assert.equal(clientReplay.result?.isError,false,JSON.stringify(clientReplay.body));
  assert.ok(!afterClient.apiClients.some(row=>row.id===receiver.id));
  assert.ok(!afterClient.apiOutbox.some(row=>row.client===receiver.id||row.endpoint===endpoint.id));
- assert.deepEqual(clientReplay.decision.classes.map(({class:risk,facts})=>({class:risk,facts})),clientPending.decision.classes.map(({class:risk,facts})=>({class:risk,facts})));
+ assert.deepEqual(clientReplay.decision.classes.map(({class:risk,facts})=>({class:risk,facts})),shown(clientReplay,clientFacts));
  await capture('erase-client-executed',clientPath);
  // The rendered inventory, including every class fixture reference, agrees
  // with live discovery under either policy. Assertions run at desktop width.
