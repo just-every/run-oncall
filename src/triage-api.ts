@@ -13,8 +13,8 @@ import { matchingItems, triageQuery, type BulkOperation, type BulkResult, type S
 type Dependencies = {
   body: (c: any, max?: number) => Promise<any>;
   state: (c: any) => Promise<State>;
-  save: (c: any, state: State, revision: number, guard?:{sql:string;values:(string|number|null)[]}) => Promise<void>;
-  saveItem: (c: any, state: State, revision: number, operationId: string, incidentId?: string) => Promise<void>;
+  save: (c: any, state: State, revision: number, guard?:{sql:string;values:(string|number|null)[]}, answer?: boolean) => Promise<void>;
+  saveItem: (c: any, state: State, revision: number, operationId: string, incidentId?: string, answer?: boolean) => Promise<void>;
 };
 const digest = async (value: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), b => b.toString(16).padStart(2, '0')).join('');
 
@@ -42,6 +42,8 @@ export function installTriage(api: any, deps: Dependencies) {
     const id = text(input.operationId, 'Operation ID', 100);
     if (!['acknowledge', 'resolve', 'reassign', 'set-priority', 'set-urgency','snooze','merge','orchestrate'].includes(input.action)) fail('Unsupported bulk action');
     if(input.action==='orchestrate'&&input.durable!==true)fail('Declaration and notification require a saved workflow',409);
+    // Acknowledge and close stop the pages of an alert, so a full history must not refuse them.
+    const answer = ['acknowledge', 'resolve'].includes(input.action);
     auditKind(c.env.DB, `triage.${input.action}`);
     if (!Array.isArray(input.items) || !input.items.length || input.items.length > (input.allMatching ? 1000 : 500)) fail('Choose 1–500 incidents, or confirm up to 1,000 matching incidents');
     const items = input.items.map((i: any) => ({id: text(i?.id, 'Item ID', 100), revision: i?.revision,...(i?.kind?{kind:i.kind}:{})}));
@@ -70,7 +72,7 @@ export function installTriage(api: any, deps: Dependencies) {
       if(input.durable===true&&(!['reassign','orchestrate'].includes(input.action)||input.allMatching||payload.evidence!==''||payload.priority!==null||payload.urgency!==null||items.some((item:any)=>item.kind!=='alert')||typeof payload.reason!=='string'||!payload.reason.trim()||payload.reason.length>1000||payload.member!==null&&!initial.members.some(m=>m.id===payload.member&&m.active&&['admin','responder'].includes(m.role))))fail('Durable coordination requires selected alerts, a current responder and a reason',409);
       operation = {id, kind: 'bulk', actor: actor.id, fingerprint, at: new Date().toISOString(), results: [],...(input.durable===true?{workflow:{items,member:payload.member,reason:payload.reason,...(input.action==='orchestrate'?{action:'orchestrate' as const,version:1 as const}:{})}}:{})};
       (initial.triage ??= []).push(operation);
-      await deps.save(c, initial, initial.revision);
+      await deps.save(c, initial, initial.revision, undefined, answer);
     }
     const tasks=input.action==='orchestrate'?coordinationTasks(items):items;
     const completed = new Map((operation as BulkOperation).results.map(r => [r.id, r]));
@@ -117,13 +119,13 @@ export function installTriage(api: any, deps: Dependencies) {
           for(const incident of proposed.incidents)for(const entry of incident.timeline)if(!beforeEntries.has(entry.id))entry.operationId=id;
           result={id:item.id,ok:true,revision:changed.revision,...(input.action==='orchestrate'?{kind:'workflow' as const,step:item.step,incident:changed.id}:item.kind==='alert'?{kind:'alert' as const}:{})};
           (proposed.triage!.find(r => r.id === id) as BulkOperation).results.push(result);
-          await deps.saveItem(c, proposed, revision, id, input.action==='orchestrate'?changed.id:item.id);
+          await deps.saveItem(c, proposed, revision, id, input.action==='orchestrate'?changed.id:item.id, answer);
           completed.set(item.id, result);
         } catch (error) {
           if (!(error instanceof Fault) || error.status >= 500) throw error;
           result = {id: item.id, ok: false, error: error.message,...(input.action==='orchestrate'?{kind:'workflow' as const,step:item.step}:{})};
           receipt.results.push(result);
-          await deps.saveItem(c, state, revision, id);
+          await deps.saveItem(c, state, revision, id, undefined, answer);
           completed.set(item.id, result);
         }
       } catch (error) {

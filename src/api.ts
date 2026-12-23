@@ -300,7 +300,7 @@ installQuiet(api);
 installResponsePolicy(api, changeDeps);
 installOnCallNotifications(api, changeDeps);
 installReviews(api, authorizedState);
-installTriage(api, {body, state: authorizedState, save: (c, state, revision, extra) => {const guard=sessionGuard(c);return save(c.env.DB,state,revision,extra?{sql:'('+guard.sql+') AND ('+extra.sql+')',values:[...guard.values,...extra.values]}:guard)}, saveItem: (c, state, revision, operationId, incidentId) => saveTriageItem(c.env.DB, state, revision, operationId, incidentId, sessionGuard(c))});
+installTriage(api, {body, state: authorizedState, save: (c, state, revision, extra, answer) => {const guard=sessionGuard(c);return save(c.env.DB,state,revision,extra?{sql:'('+guard.sql+') AND ('+extra.sql+')',values:[...guard.values,...extra.values]}:guard,undefined,answer)}, saveItem: (c, state, revision, operationId, incidentId, answer) => saveTriageItem(c.env.DB, state, revision, operationId, incidentId, sessionGuard(c), answer)});
 api.get('/api/installation', async c => c.json({name: await savedInstallationName(c.env)}));
 api.post('/api/installation', async c => {
   await authorizedState(c, true);
