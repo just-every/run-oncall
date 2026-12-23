@@ -15,7 +15,7 @@ const reach = new URL('reach', relay).href
 const textRelay = new URL('text', relay).href
 let texts = 0
 const permitted = new Set(['alex@example.invalid'])
-let stopped=false, uncertain=false, checks=0, choiceLink, invitations=0
+let stopped=false, uncertain=false, unavailable=false, checks=0, choiceLink, invitations=0
 const key = randomUUID(), intake = randomUUID()
 const addresses = ['alex@example.invalid', 'tori@example.invalid']
 const start = Date.now()
@@ -62,6 +62,7 @@ async function edge(request) {
     const body=await request.json()
     assert.deepEqual(Object.keys(body),['to'])
     if(stopped)return Response.json({error:'private refusal'}, {status:401})
+    if(unavailable)return new Response('busy', {status:503})
     if(uncertain)return Response.json({reachable:'true'})
     return Response.json({reachable:permitted.has(body.to)})
   }
@@ -194,7 +195,7 @@ async function exercise(w) {
     assert.equal(run.incident, incident.id)
     const calls = receipts.filter(r => r.text.endsWith('/alerts/' + alert.id))
     assert.deepEqual(run.pages.map(p => [p.step, members.indexOf(p.member), p.status, p.attempts]),
-      expected.map(([step, i, status]) => [step, i, status, status === 'skipped' ? 0 : 1]))
+      expected.map(([step, i, status, attempts = status === 'skipped' ? 0 : 1]) => [step, i, status, attempts]))
     const attempted = run.pages.filter(p => p.attempts)
     assert.deepEqual(calls.map(r => [r.address, r.to, r.messageId]),
       attempted.map(p => {
@@ -362,6 +363,26 @@ async function exercise(w) {
   await check('Final refusal',[primary,[1,1,'failed']])
   await reader.check('Final refusal','team',{accepted:1,failed:1})
   await ack('Final refusal')
+  // No answer is not a refusal: the page waits, goes out once when the relay is back, and an acknowledgment ends the wait.
+  unavailable=true
+  await trigger('Outage')
+  await trigger('Answered during outage')
+  await tick()
+  const waiting=[[1,0,'retry',0],[1,1,'retry',0]]
+  const held=await check('Outage',waiting)
+  assert.match(held.pages[0].detail,/did not answer\. Asked again each minute/)
+  await advance(60)
+  await check('Outage',waiting)
+  await ack('Answered during outage')
+  unavailable=false
+  await advance(60)
+  await check('Outage',both)
+  const ended=await check('Answered during outage',[[1,0,'failed',0],[1,1,'failed',0]])
+  assert.ok(ended.pages.every(p=>p.detail.endsWith('Stopped before retry')))
+  await advance(60)
+  await check('Outage',both)
+  await ack('Outage')
+  console.log('PASS relay outage holds each page until the relay answers, sends it once and ends with an acknowledgment')
   for(const name of ['Revoked','Stop','Uncertain','Opt out']){
     await trigger(name)
     assert.equal((await inspect(name)).runs[0].records.filter(r=>r.state==='pending').length,2)
@@ -435,6 +456,18 @@ async function exercise(w) {
   console.log('PASS rota backup at 300s only for the incident still unacknowledged')
 
   await ack('Sequential')
+  // An outage longer than both rota steps still leaves each page owed while nobody has the alert.
+  await configure('owner')
+  unavailable=true
+  await trigger('Long outage')
+  await tick()
+  await advance(300)
+  await advance(180)
+  await check('Long outage',[[1,0,'retry',0],[2,1,'retry',0]])
+  unavailable=false
+  await advance(60)
+  await check('Long outage',[primary,[2,1,'sent']])
+  console.log('PASS a relay outage longer than the whole rota escalation loses no page')
   sender = senders.text
   await w.restart()
   await w.time(now)

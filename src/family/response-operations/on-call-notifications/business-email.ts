@@ -8,7 +8,7 @@ export function mailbox(value: unknown) {
   try { return normalizeEmail(value) } catch { return undefined }
 }
 
-export {relayAllows} from '../../../mail.server.mjs'
+export {relayAllows, relayAnswer} from '../../../mail.server.mjs'
 
 // A replacement sender, installation or mailbox needs a new choice.
 export function consentScope(env: Bindings, address: string) {

@@ -3,7 +3,7 @@ import {pagingMail} from '../../../mail.server.mjs';
 import {textRelay} from '../../../paging/text-relay';
 import {pagingSnapshot} from '../../../paging-store';
 import {workspaceWrite} from '../../../workspace-store';
-import {claimEmailPages, closeInterruptedEmailPages, sendClaimedEmailPage} from './email';
+import {claimEmailPages, closeInterruptedEmailPages, dueEmailChecks, recheckEmailPages, sendClaimedEmailPage} from './email';
 import {claimTextPages, closeInterruptedTextPages, dueTextRetries, retryTextPages, sendClaimedTextPage} from './text';
 import {advanceOnCall, startOnCall, type DuePage} from './model';
 import {lapseQuiets, problemQuiets} from '../../../quiet/model';
@@ -17,11 +17,12 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
   const at = Date.now(), mail = pagingMail(env), relay = textRelay(env);
   if (mail) await closeInterruptedEmailPages(db, at);
   if (relay) await closeInterruptedTextPages(db, at);
-  const [due, retries] = await Promise.all([
+  const [due, retries, checks] = await Promise.all([
     db.prepare('SELECT alert FROM oc_on_call_due WHERE due_at<=julianday(?)').bind(new Date(at).toISOString()).all<{alert: string}>().then(read => read.results.map(row => row.alert)),
     dueTextRetries(db, at),
+    mail ? dueEmailChecks(db, at) : [],
   ]);
-  if (!due.length && !retries.length) return;
+  if (!due.length && !retries.length && !checks.length) return;
   await expirePageBudgets(db, at);
 
   const snapshot = await pagingSnapshot(db), state = snapshot.workspace;
@@ -81,6 +82,7 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
       AND NOT EXISTS(SELECT 1 FROM oc_alerts a WHERE a.id=oc_on_call_due.alert AND json_extract(a.data,'$.onCall.state')='running')`)
       .bind(JSON.stringify(idle), new Date(at).toISOString()).run();
   }
+  if (mail) await recheckEmailPages(db, env, mail, state, checks, at, isolated);
   await retryTextPages(db, env, relay, state, retries, at, isolated);
   if (failures.length) throw new AggregateError(failures, 'On-call page settlement failed');
 }

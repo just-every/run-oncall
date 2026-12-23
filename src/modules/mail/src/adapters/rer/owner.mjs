@@ -6,6 +6,11 @@ import { requestProvider, sendResult } from '../../core/transport.mjs';
 // Business paging asks about one exact mailbox. The relay credential selects
 // the Business. This does not widen the owner-only authentication adapter.
 export async function checkBusinessEmail(config, to) {
+  return await businessEmailAnswer(config, to) === true;
+}
+
+/** true or false is the Business's answer. null means it gave none: no connection, a limit or a fault on its side. */
+export async function businessEmailAnswer(config, to) {
   try {
     validateConfig(config);
     if (config.provider !== 'rer' || parseAddress(to).email.toLowerCase() !== to) return false;
@@ -14,7 +19,8 @@ export async function checkBusinessEmail(config, to) {
       headers: {Authorization: 'Bearer ' + config.apiKey, 'Content-Type': 'application/json'},
       body: JSON.stringify({to}),
     }, {timeoutMilliseconds: 5000});
-    if (response?.status !== 200 || !/^application\/json(?:;|$)/i.test(response.headers.get('content-type') ?? '')) return false;
+    if (!response || response.status === 429 || response.status >= 500) return null;
+    if (response.status !== 200 ||!/^application\/json(?:;|$)/i.test(response.headers.get('content-type') ?? '')) return false;
     // JSON.parse keeps the last duplicate field. The one-boolean reply
     // cannot contain a comma, even when the field name uses JSON escapes.
     const raw = await response.text();
