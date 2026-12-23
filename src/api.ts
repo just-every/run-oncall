@@ -130,11 +130,16 @@ api.get("/health", async (c) => {
   const {email,text} = pagingInputs(c.env);
   const scope = { paging: (email || text) ? "configured" : "not-configured", target: "coordination" };
   try {
-    const [, channels] = await Promise.all([
+    // A due page left for three minutes means the minute job has stopped. One that mail has not taken for as long means mail has.
+    const before = Date.now() - 180_000;
+    const [, channels, late] = await Promise.all([
       c.env.DB.prepare("SELECT revision FROM workspace_control WHERE id=1").first(),
       readPagingChannels(c.env.DB, c.env),
+      c.env.DB.prepare(`SELECT 1 WHERE EXISTS(SELECT 1 FROM oc_on_call_due WHERE due_at<=julianday(?))
+        OR EXISTS(SELECT 1 FROM oc_page_deliveries WHERE id GLOB 'email:*' AND status='retry' AND revoked=0 AND created_at<=?)`)
+        .bind(new Date(before).toISOString(), before).first(),
     ]);
-    return c.json({ ...identity, ...scope, pagingChannels: {email: channels.email, text: channels.text}, status: "ok", storage: "available" });
+    return c.json({ ...identity, ...scope, pagingChannels: {email: channels.email, text: channels.text}, pagesLate: !!late, status: "ok", storage: "available" });
   } catch (error) {
     console.error("oncall health storage failure", error instanceof Error ? error.name : "Error");
     return c.json({ ...identity, ...scope, ok: false, status: "unavailable", storage: "unavailable",

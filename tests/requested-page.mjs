@@ -210,6 +210,13 @@ try{
  assert.deepEqual(await alertPress(reader.http),[true]);
  assert.deepEqual(await alertPress(w.http),['Alert changed. Reload before applying your edit.'],'Somebody else has it');
  await tick(6);assert.deepEqual(sent(),[],'The answer ends its pages');
+ // When the minute job stops, a page that is due stays. The public health check says so, for a monitor outside Oncall.
+ const overdue=async()=>(await (await fetch(w.origin+'/health')).json()).pagesLate;
+ assert.equal(await overdue(),false);
+ await api('/v2/enqueue',{routing_key,event_action:'trigger',dedup_key:'stopped',payload:{summary:'Bookings down',source:'monitor',severity:'critical'}},202);
+ assert.equal(await overdue(),false);now+=4*minute;await w.time(now);assert.equal(await overdue(),true);
+ await tick(0);assert.deepEqual(sent(),[toTom]);assert.equal(await overdue(),false,'The job runs again');
+ await api('/v2/enqueue',{routing_key,event_action:'resolve',dedup_key:'stopped'},202);
 
  // Company policy decides whether the page goes. Held means nothing until a person approves.
  assert.equal((await w.adopt(heldPolicy())).status,200);
