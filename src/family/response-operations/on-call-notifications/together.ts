@@ -15,13 +15,14 @@ const recent = 5 * 60_000;
 const margin = 10_000;
 
 /** Decided when a message is due, from what was really sent. Only an accepted page that already showed something at least
- * as bad, at this step, spares a person another one. A page that failed, or an escalation that ended, spares nobody. */
+ * as bad, at this step, spares a person another one. A page that failed spares nobody. Once the escalation that sent it
+ * has ended, it spares only the alerts that waited for somebody then: one that opens later is news. */
 export function choose(outage: Outage, {alert, run, record}: DuePage, sent: Sent[], now: number): Choice {
   const own = outage.find(down => down.alert.id === alert.id)!, level = own.levelAt(now), channel = pageChannel(record.contact);
   const same = sent.filter(row => row.alert !== alert.id && row.member === record.member && row.channel === channel);
   const page = telling(run) ? undefined : same.findLast(row => {
     if (row.told || row.step < record.step || row.step === record.step && row.rule !== record.rule?.id && !(row.urgency === 'high' && run.urgency === 'low')) return false;
-    if (now - row.at >= recent && outage.find(down => down.alert.id === row.alert)?.alert.onCall?.state !== 'running') return false;
+    if (now - row.at >= recent && row.at < Math.max(own.opened, Date.parse(run.startedAt)) && outage.find(down => down.alert.id === row.alert)?.alert.onCall?.state !== 'running') return false;
     // Once everything that page named is over, what is still down is news.
     const shown = outage.filter(down => down.opened <= row.at);
     return shown.some(down => down.ended === null) && !worse(level, worstOf(shown.map(down => down.levelAt(row.at))));
