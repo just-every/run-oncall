@@ -202,6 +202,8 @@ Oncall cannot tell anybody that it has stopped. Let a monitor that does not page
 
 `pagesLate` turns true when a page has waited three minutes: either the minute job has stopped, or the mail service has not taken it. The person it is for may not know of the alert yet, so let the monitor call the people on duty another way. While no page waits it stays false, also when the job or mail has stopped.
 
+Let the monitor's own message say which of the two it was, because the person it calls has to do different things. With `pagesLate`, look at every service yourself, since other alerts may wait too. With `pagesUnanswered`, mail works and the people on duty did not answer: open the alert and phone them.
+
 ### Answer while mail is stuck
 
 Somebody who hears of an alert another way can still press **Acknowledge** in Oncall. That stops every page that waits for it, so nobody is woken later by a mail for an alert that is taken. If nobody presses, the waiting pages go to everyone the escalation has passed as soon as the mail service answers again.
