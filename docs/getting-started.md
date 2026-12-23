@@ -269,6 +269,8 @@ With email off, or to recover access when email is unavailable, run this from th
 
 `rer signin` writes a single-use grant for the recorded owner. It prints a one-time sign-in notice, the private URL on its own line with no `RER_OPEN` prefix, then `signin: complete (exit 0)`. Open the URL privately within 15 minutes and press **Confirm**. Its use is audited. Keep the URL out of logs, chat and files.
 
+On an app linked to a Business, this sign-in reads and can pause agents. To approve an agent's request, open Oncall from the Business; see [Ask the owner for the first yes](agents.md#ask-the-owner-for-the-first-yes).
+
 For Business agent setup, pass only the printed URL as `sign_in` in `session.report`. If the command reports no completed deployment, check the environment name and use the original deploying checkout.
 
 ### Mail the owner only

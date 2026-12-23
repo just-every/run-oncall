@@ -77,9 +77,11 @@ Use **Settings → Move in → PagerDuty** to preview the file, confirm **Import
 
 ## Optional Business imports
 
-When an approved Business installation supplies `RER_IMPORT_DOOR=on` with its claim trust, first-run setup enables signed imports. A repeat setup preserves an owner's later opt-out and any revoked keys. Other installations start with the door off. The owner can change **Allow Business imports** at `/auth/settings/identity` (Sign-in settings);
-`/api/rer/import/*` returns 404 until enabled. The row also permanently revokes a
-trusted grant key id. Disabling and re-enabling imports does not restore that key;
+Imports are open in an installation linked to a Business. The owner turns them off and on under **Agents → Records coming in**; **Allow Business imports** at `/auth/settings/identity` (Sign-in settings) is the same switch. While they are off, or agents are paused, `oncall.imports.pagerduty` answers `imports_closed`, the move-in screen refuses new uploads, plans and applies with 403 `imports_closed`, and `/api/rer/import/*` answers 404. Checking progress, reconciling and undoing an earlier import stay available. An update keeps an owner's earlier opt-out and any revoked keys. `RER_IMPORT_DOOR=off` closes the door for the whole deployment, undo included.
+
+An installation without a link starts with the door off, and `/api/rer/import/*` returns 404 until the owner enables it in Sign-in settings.
+
+Sign-in settings also permanently revokes a trusted grant key id. Disabling and re-enabling imports does not restore that key;
 configure a new trusted key id to grant access again. A workspace administrator's
 password session cannot change the installation owner's setting.
 

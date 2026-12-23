@@ -403,6 +403,23 @@ The answer holds `basis`, `period`, `ran_at`, `cases`, `headline`, up to 8 `meas
 
 The live rules decide each case on a private copy of the workspace. The call sends nothing, opens no alert or incident and changes no report. It saves only its own answer and the usual record of an agent call. Tell the owner what `not_compared` says: a replay cannot show delivery, or whether people would have answered faster.
 
+## Let your own agent in with a key
+
+The owner can let in an agent they run themselves, such as Claude Code or Codex, without a Business account. Open **Agents**, then **Your own agent** (`/agents/keys`). Name the agent, choose what it may do, choose 1 to 90 days, and copy the key. Oncall shows a key once.
+
+| Access | What it opens |
+| --- | --- |
+| Look | Reads services, coverage, incidents, follow-ups, policies, drills, templates, integrations, imports and access. Every call that would write answers HTTP 403 `insufficient_scope`. |
+| Work | Everything Look opens, plus incidents, notes, follow-ups, alert grouping, schedules, services, templates and analytics. |
+
+A key never opens imports, membership, credentials, endpoints, privacy erasure, team or escalation-policy changes, drills or automation. The company's rules apply to it as to any agent: a held call waits for the owner, Pause stops it, and every call is in the audit. **Stop** beside the key ends it at once; the next call answers 401. A key also ends when its owner's access changes, even if the access is later given back. Make a new one then.
+
+## Ask the owner for the first yes
+
+A held call answers with the approval link. When Oncall is linked to a Business, the answer also carries `business_request`: a Business `tool` and its `arguments`. Pass the arguments unchanged to that tool once, then pass the need it returns to `session.report`. The request then stands on the owner's Today. In protocol `2026-07-28` it is `_meta["com.runeditrun/business-request"]`; in `2025-11-25` it is `business_request` in the answer. A call made with the owner's own key has none, because that agent does not work for the Business. Wait for the decision and do not start the action again.
+
+On an app linked to a Business, a yes needs the person themselves. The owner opens Oncall from their Business, uses an emailed sign-in link, or uses a passkey; a teammate signs in with their password. Somebody who came in through the installation claim or `rer signin` can read every request and press Pause, but Approve, Decline, Resume, a new key and the import switch answer 403 `person_proof_required`. The page then offers **Open from your Business**, which needs no email. A teammate who was signed in before this version signs in once more before their next decision.
+
 ## People and credentials
 
 A Business installer can claim its configured owner through `POST /auth/owner-claim` with the application's origin, its signed claim token and the supplied `displayName`. The claim provisions the owner's workspace and first content. Subsequent agent calls use the agent's own credential. In a local checkout, `rer setup --answers` can also prepare teammates' private workspace logins before anyone visits.
