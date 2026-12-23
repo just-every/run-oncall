@@ -65,6 +65,23 @@ function unanswered(event: OldEvent, pages: PlannedPage[]): {better: Better; not
   return {better: 'same', ...(last !== null && pages.length && last > pages.at(-1)!.until ?{note: `Nobody answered. The old service went on asking until ${duration(last - at)}, Oncall until ${duration(pages.at(-1)!.at - at)}.`} : {})};
 }
 
+type Who = {better: Better; reached: boolean; note?: string};
+/** Whether the person who answered would have heard of it from Oncall by then. `reached` are the names it had asked. */
+function whoAnswered(event: OldEvent, reached: string[], member: (name: string) => boolean): Who {
+  const by = event.acknowledged_by, plain = (name: string) => name.trim().toLowerCase(), has = (names: string[], name: string) => names.some(row => plain(row) === plain(name));
+  const asked = event.asked?.flatMap(row => row.to ? [row.to] : []) ?? [], named = !!event.asked && asked.length === event.asked.length, others = listed([...new Set(reached)]);
+  if (!by) return named && asked.length && asked.every(name => has(reached, name)) ? {better: 'same', reached: false}
+    : {better: null, reached: false, note: `The history does not name who answered, so nobody can tell whether Oncall had asked them.`};
+  if (has(reached, by)) return {better: 'same', reached: true};
+  if (named && !has(asked, by)) return {better: 'same', reached: false, note: `${by} answered without having been asked by either service.`};
+  if (!member(by)) return {better: 'same', reached: false, note: `${by} is not in Oncall today. By then Oncall had asked ${others}, who is on call now.`};
+  if (!has(asked, by)) return {better: null, reached: false, note: `Oncall had asked ${others} by then, and not ${by}. The history does not say whom the old service had asked.`};
+  // Whoever left the old service unanswered is taken to do the same here. Nobody can say that of somebody it never asked.
+  return reached.every(name => has(asked, name))
+    ? {better: 'old', reached: false, note: `The old service had asked ${by}, who answered. By then Oncall had only asked ${others}, who had not answered the old service.`}
+    : {better: null, reached: false, note: `Oncall had asked ${others} by then, and not ${by}, who answered. Nobody can tell whether ${others} would have answered.`};
+}
+
 /** Oncall would have told nobody at all. Only an old service known to have asked nobody either did no better. */
 function neverTold(event: OldEvent): Better {
   if (event.acknowledged_at) return event.asked?.length === 0 ? 'same' : 'old';
@@ -84,7 +101,9 @@ export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt,
   const judged: Judged[] = [];
   const judge = (row: Replayed, index: number): Judged => {
     const {event} = row, at = Date.parse(event.at), answered = !!event.acknowledged_at;
-    const pages = row.pages.filter(page => sendable(page).ok), first = pages[0] ?? null;
+    const pages = row.pages.filter(page => sendable(page).ok), first = pages[0] ?? null, next = row.next.filter(page => sendable(page).ok);
+    const who = answered ? whoAnswered(event, [...pages.filter(page => page.at <= Date.parse(event.acknowledged_at!)), ...next].map(page => nameOf(page.member)),
+      name => workspace.members.some(person => person.active && same(name, person.name))) : null;
     const told = {row, pages, first, samePerson: false};
     if (row.admission === 'no-service') return {...told, outcome: 'no-service', better: 'old', text: 'Oncall has no service for this event, so it would not have arrived.', note: `Add a service for “${event.service_name ?? event.service}” before switching.`};
     if (row.held) {
@@ -108,8 +127,9 @@ export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt,
       const due = row.dueAt, over = [event.acknowledged_at, event.resolved_at].filter(value => value !== undefined).map(value => Date.parse(value!)).sort((a, b) => a - b)[0];
       const refused = row.pages.map(page => ({member: page.member, text: sendable(page).reason}));
       if (!refused.length && due !== null && over !== undefined && due >= over - minute) {
-        return {...told, outcome: 'late', better: answered ? 'old' : null, text: `No page before it was ${answered ? 'answered' : 'over'}: ${due - at < minute ? 'Oncall sends pages once a minute' : `the first was due after ${duration(due - at)}`}.`,
-          note: answered ? 'The old service got an answer sooner than Oncall would have asked.' : undefined};
+        // Less than a minute behind is no difference worth judging. What is left is whom it was about to ask.
+        const close = who && next.length ? who : null, {better, note} = close ?? (answered ? {better: neverTold(event), note: 'The old service got an answer sooner than Oncall would have asked.'} : unanswered(event, []));
+        return {...told, outcome: 'late', samePerson: !!close?.reached, better, text: `No page before it was ${answered ? 'answered' : 'over'}: ${due - at < minute ? 'Oncall sends pages once a minute' : `the first was due after ${duration(due - at)}`}.`, ...(note ? {note} : {})};
       }
       const why = [...new Set([...refused, ...row.reasons].map(reasonText))];
       return {...told, outcome: 'nobody', better: neverTold(event), text: `Nobody would have been paged. ${why.length ? why.join('. ') : 'No rule was due'}.`};
@@ -119,15 +139,16 @@ export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt,
       const people = [...new Set(step.map(page => page.member))].map(member => `${nameOf(member)} by ${listed([...new Set(step.filter(page => page.member === member).map(page => page.channel))])}`);
       return `${lead} ${listed(people)} after ${duration(step[0].at - at)}`;
     };
-    const failed = row.pages.filter(page => page.step < first.step && !sendable(page).ok).map(page => reasonText({member: page.member, text: sendable(page).reason}));
+    const failed = row.pages.filter(page => !sendable(page).ok && !pages.some(sent => sent.step === page.step && sent.member === page.member)).map(page => reasonText({member: page.member, text: sendable(page).reason}));
     const skipped = row.reasons.map(reasonText), problems = [...new Set([...failed, ...skipped])];
-    const samePerson = steps[0].some(page => same(event.acknowledged_by, nameOf(page.member)));
     const late = answered ? afterSilence(event, pages) : unanswered(event, pages);
+    // An answer long after both had stopped was prompted by neither. Any other depends on who had been asked.
+    const decided = late && (late.better !== 'same' || !answered || !event.asked?.length || Date.parse(event.acknowledged_at!) - Date.parse(event.asked.at(-1)!.at) > answersWithin) ? late : who!;
     const notes = [
-      ...(late?.note ? [late.note] : []),
-      ...(problems.length ? [`Not every step would work. ${problems.join('. ')}.`] : answered && event.acknowledged_by && !samePerson ? [`Today’s rota starts with somebody other than ${event.acknowledged_by}.`] : []),
+      ...(late?.note ? [late.note] : []), ...(decided !== late && decided.note ? [decided.note] : []),
+      ...(problems.length ? [`Not every step would work. ${problems.join('. ')}.`] : []),
     ];
-    return {...told, outcome: 'paged', samePerson, better: late ? late.better : samePerson ? 'same' : null,
+    return {...told, outcome: 'paged', samePerson: !!who?.reached, better: decided.better,
       text: `${sentence(steps[0], 'Pages')}${steps.length > 1 ? `, then ${steps.slice(1, 3).map(step => sentence(step, '').trim()).join(', then ')}${steps.length > 3 ? ` and ${steps.length - 3} more steps` : ''}` : ''}.${row.incident ? ' Opens an incident.' : ''}`,
       ...(notes.length ? {note: notes.join(' ')} : {})};
   };
@@ -171,7 +192,7 @@ function measures(rows: Judged[]): DryRunAnswer['measures'] {
     {label: 'Median time to an answer', old: time(median(answers.map(row => since(row, Date.parse(row.row.event.acknowledged_at!))))), new: null, better: null},
     {label: 'Events passed to the next step' + steps.of, old: steps.some ? String(steps.rows.filter(row => row.row.event.escalations).length) : null, new: String(steps.rows.filter(row => row.outcome === 'paged' && row.row.escalatedAt !== null).length), better: null},
     {label: 'Messages sent' + pages.of, old: pages.some ? String(sentBefore) : null, new: String(newPages), better: pages.some && nothingLost ? newPages < sentBefore ? 'new' : newPages === sentBefore ? 'same' : 'old' : null},
-    {label: 'Answered by a person Oncall would have paged first', old: null, new: `${named.filter(row => row.samePerson).length} of ${named.length}`, better: null},
+    {label: 'Answered by a person Oncall had asked by then', old: null, new: `${named.filter(row => row.samePerson).length} of ${named.length}`, better: null},
   ];
 }
 

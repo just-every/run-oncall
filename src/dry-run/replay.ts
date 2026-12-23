@@ -26,10 +26,10 @@ export type Replayed = {
   urgency: 'high' | 'low' | null; incident: boolean;
   held: {reason: string; flapping: boolean; first: number | null} | null;
   pages: PlannedPage[];
+  /** What the next minute would have brought, had nobody answered. Oncall pages once a minute, so that is no delay worth judging. */
+  next: PlannedPage[];
   /** When the first page was due, had nobody answered or fixed it sooner. */
   dueAt: number | null; escalatedAt: number | null;
-  /** When somebody first answered the alert, for this event or another that joined it. */
-  answeredAt: number | null;
   /** What the live engine recorded where a step could reach nobody. */
   reasons: {member: string | null; text: string}[];
 };
@@ -79,7 +79,7 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
   const {state, answerer, schedules} = rehearsal(workspace, archive.schedules, Date.parse(period.from), Date.parse(period.to), now);
   const alertOf: (Alert | null)[] = events.map(() => null), admissions: Replayed['admission'][] = events.map(() => 'no-service');
   const refusals = new Map<number, string>(), opener = new Map<string, number>(), joins = new Map<number, Pick<Replayed, 'joined' | 'leftOpen'>>();
-  const sent = new Map<string, PlannedPage[]>(), eventCase = new Map<string, number>(), answered = new Map<string, number>();
+  const sent = new Map<string, PlannedPage[]>(), eventCase = new Map<string, number>(), answered = new Set<string>(), next = new Map<number, PlannedPage[]>();
   let clock = Date.parse(period.from);
 
   const nextDue = () => {
@@ -90,17 +90,21 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
     }
     return due;
   };
+  const planned = ({run, record}: ReturnType<typeof advanceOnCall>[number], at: number): PlannedPage => ({member: record.member!, step: record.step, channel: record.contact!.type === 'sms' ? 'text' : 'email', rule: record.rule!.id, urgency: run.urgency, at,
+    until: Date.parse(record.step === 1 ? run.secondStepAt : run.endsAt)});
+  const nextMinute = (alert: Alert, from: number) => {
+    const at = Math.floor(from / minute) * minute + minute;
+    // Entering a step can move its round-robin turn, so this looks ahead on copies of all it can change.
+    const copy = {...state, audit: [], alerts: [structuredClone(alert)], incidents: structuredClone(state.incidents.filter(row => row.alerts.includes(alert.id))),
+      scheduleRecords: state.scheduleRecords?.map(row => row.kind === 'direct-escalation' ? structuredClone(row) : row)};
+    return advanceOnCall(copy, schedules, at).map(due => planned(due, at));
+  };
   // The live engine advances pages once a minute.
   const advance = (until: number) => {
     for (;;) {
       const due = nextDue(), at = Math.ceil(Math.max(due, clock + 1) / minute) * minute;
       if (due === Infinity || at > until) break;
-      for (const {alert, run, record} of advanceOnCall(state, schedules, at)) {
-        const pages = sent.get(alert.id) ?? [];
-        pages.push({member: record.member!, step: record.step, channel: record.contact!.type === 'sms' ? 'text' : 'email', rule: record.rule!.id, urgency: run.urgency, at,
-          until: Date.parse(record.step === 1 ? run.secondStepAt : run.endsAt)});
-        sent.set(alert.id, pages);
-      }
+      for (const due of advanceOnCall(state, schedules, at)) sent.set(due.alert.id, [...(sent.get(due.alert.id) ?? []), planned(due, at)]);
       clock = at;
     }
     clock = Math.max(clock, until === Infinity ? clock : until);
@@ -137,7 +141,7 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
         admissions[index] = 'refused'; alertOf[index] = null; refusals.set(index, error.message);
       }
     } else if (alert && kind === 'answer') {
-      if (!answered.has(alert.id)) answered.set(alert.id, at);
+      if (!answered.has(alert.id)) {answered.add(alert.id); next.set(index, nextMinute(alert, at));}
       const incident = state.incidents.find(row => row.alerts.includes(alert.id));
       if (incident?.state === 'declared') command(state, answerer, {type: 'transition', incident: incident.id, revision: incident.revision, state: 'acknowledged', summary: 'Answered in the old service'}, iso(at));
       else if (!incident && alert.state === 'active' && (alert.coordination?.state ?? 'open') === 'open')
@@ -157,8 +161,8 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
 
   const incidents = new Set(state.incidents.flatMap(incident => incident.alerts));
   return events.map((event, index): Replayed => {
-    const alert = alertOf[index], none = {alertCase: null, urgency: null, incident: false, held: null, pages: [], dueAt: null, escalatedAt: null, answeredAt: null, reasons: []};
-    const base = {event, service: services[index], admission: admissions[index], ...(joins.get(index) ?? {joined: null, leftOpen: false})};
+    const alert = alertOf[index], none = {alertCase: null, urgency: null, incident: false, held: null, pages: [], dueAt: null, escalatedAt: null, reasons: []};
+    const base = {event, service: services[index], admission: admissions[index], ...(joins.get(index) ?? {joined: null, leftOpen: false}), next: next.get(index) ?? []};
     if (!alert) return {...base, ...none, reasons: refusals.has(index) ? [{member: null, text: `Oncall would have refused this event: ${refusals.get(index)}`}] : []};
     const run = alert.onCall, first = state.events.find(row => row.id === alert.events[0])!;
     const correlation = first.decision.correlation, group = correlation?.group ? eventCase.get(correlation.group) ?? null : null;
@@ -167,7 +171,7 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
     return {...base, alertCase: opener.get(alert.id)!, urgency: alert.urgency ?? 'high', incident: incidents.has(alert.id), pages,
       held: alert.suppressed ? {reason: correlation?.held ? correlation.reason : first.decision.reason, flapping: !!correlation?.held, first: group} : null,
       dueAt: notified.length ? Math.min(...notified.map(record => Date.parse(record.dueAt))) : null,
-      escalatedAt: escalation(run, at), answeredAt: answered.get(alert.id) ?? null, reasons: run ? unreached(run) : [unstarted(state, alert, schedules, first.acceptedAt)]};
+      escalatedAt: escalation(run, at), reasons: run ? unreached(run) : [unstarted(state, alert, schedules, first.acceptedAt)]};
   });
 }
 
