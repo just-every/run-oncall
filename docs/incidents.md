@@ -30,7 +30,7 @@ When an incident is resolved, **Reviews** keeps its postincident review (impact,
 
 **Alerts** collects signals from your own monitoring. An admin adds an **Events API** source under **Settings → Integrations**, scoped to a service. That key can only send signals: it cannot read anything in Oncall.
 
-Signals are kept as they arrive, and repeats of the same alert are grouped. An alert never declares an incident on its own: a responder decides, with **Declare incident from alert**.
+Signals are kept as they arrive, and repeats of the same alert are grouped. An alert never declares an incident on its own: a responder decides, with **Declare incident from alert**. If the service [pages once for an outage](paging.md#one-page-for-an-outage), the incident takes the other open alerts of that outage with it, and one that opens later joins it.
 
 The link in a page opens the alert. Press **Acknowledge** there to take it. Nobody further down the escalation is paged, and the alert shows who acknowledged it and when. It needs no incident. When the alert already belongs to a declared incident, the same button acknowledges that incident.
 

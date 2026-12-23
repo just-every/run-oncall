@@ -42,6 +42,19 @@ Oncall checks the exact address with the Business relay when requesting consent,
 
 The scheduled job processes due email rules once. When an alert's email and text rules have the same due time, email goes first. A saved escalation policy controls when the next step begins and whether it pages the primary again or the backup. Rules whose delay falls outside their step are skipped. When there is no saved policy, the assigned person's matching rules run as one step. When a later trigger raises an open alert from low to high urgency, the high-urgency rules start from that trigger, at the first step of the same escalation policy. Low-urgency pages already sent stay in the log and pending ones stop. An acknowledged, resolved or recovered alert gets no new pages. Acknowledgment, resolution or source recovery stops later pages. The email contains the alert title, service, urgency, a link to the alert and the evidence link its source sent, if any. Someone without a sign-in can still open that evidence where the other tool allows it. The alert's delivery log shows the provider outcome, including refusal or failure.
 
+### One page for an outage
+
+When a site goes down, several checks of one service often fail together. With **Alerts that page together** on the service page, an administrator chooses that alerts which open within 5, 10, 15, 30 or 60 minutes of the first one page a person once and are answered once. A service added in the app starts with 15 minutes, as does the first service of a new installation. Services that existed before this setting, and services that an import, the API or an agent creates, page for every alert until somebody chooses otherwise. The alert page says so when two alerts opened close together. A change applies to alerts that open after it.
+
+- **What belongs together.** Alerts of the same service, for the same person or group, that open within the chosen time while something of the outage is still open. If the service also groups alerts by label, the label must match. A muted, held or lowered alert never joins, and neither does a page somebody asked for. When Oncall is not sure, it pages.
+- **What is sent.** One email and one text per rule. Both name everything that is down; the text lists as many as fit and counts the rest. If one check ends before the others, the next step names what is still down. A page that failed spares nobody the next one.
+- **What an answer covers.** Acknowledging one alert, or its incident, answers every open alert of the outage and stops the escalation of all of them. An alert that joins later is answered too, and joins the incident if there is one. The person at work gets an email that starts with **Oncall update**, and no text. Someone with only text rules sees it on the alert page.
+- **What pages again.** An alert with a higher severity, urgency or priority than the one that was answered, because the answer was given to a smaller problem. An alert that was answered along with others and then becomes worse than that also pages again. So does anything that opens after the outage is over, after the chosen time, or on another service.
+
+The section **Down together** on the alert page lists the alerts of the outage and who answered them. Resolving one alert does not resolve or answer the others.
+
+Before going back to Oncall 0.5.88 or earlier, turn the setting off on each service. The earlier version keeps paging with the setting on, once for every new alert, but refuses to prepare a handoff for that service. It cannot restore an archive made while the setting was on or one with an incident that a later alert joined.
+
 ### Page about an incident no check caught
 
 A responder or an agent can [page the person on call](incidents.md#page-the-person-on-call) about a declared incident. The page uses the rules, sender, consent and limits on this page. Read its run and page log on the incident, or with `GET /api/on-call/notifications?incident=<id>`.
@@ -89,7 +102,7 @@ In the platform's **Account** settings, the owner adds and confirms their mobile
 
 ### Read the outcome
 
-Open **Who this alert goes to** on the alert. Texts include the alert title, service, urgency and link. The run records what happened to each text rule.
+Open **Who this alert goes to** on the alert. Texts include the alert title, service, urgency and link, or the titles of all alerts that [page together](#one-page-for-an-outage). The run records what happened to each text rule.
 
 | Relay response | What it means |
 |---|---|
