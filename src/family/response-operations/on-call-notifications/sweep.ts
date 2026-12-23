@@ -7,9 +7,9 @@ import {claimEmailPages, closeInterruptedEmailPages, heldEmailPages, holdEmailPa
 import {claimTextPages, closeInterruptedTextPages, dueTextRetries, retryTextPages, sendClaimedTextPage} from './text';
 import {tellOwnerMailIsSilent} from './mail-silent';
 import {advanceOnCall, startOnCall, type DuePage} from './model';
-import {lapseQuiets, problemQuiets} from '../../../quiet/model';
+import {handOver} from './handover';
+import {lapseQuiets} from '../../../quiet/model';
 import {holdDue} from '../../../hold-due';
-import {heldByWindow} from '../imported-window';
 import {lapseWindows} from '../window-end';
 import {expirePageBudgets} from './budget';
 import {choose, queues, recipient, sentFor, togetherDetail, waitedDetail} from './together';
@@ -47,6 +47,23 @@ async function dispatch(db: D1Database, env: Bindings, {outage, attempts}: Retur
   if (hold.length) await holdEmailPages(env, hold);
 }
 
+/** When to look at these alerts again: at the next step of a running escalation, when something that holds an alert ends,
+ * or when the rota changes hands. An alert with nothing ahead leaves the index. A row that another write moved stays. */
+async function wakeAgain(db: D1Database, due: string[], ahead: {alert: string; at: string}[], at: number) {
+  const now = new Date(at).toISOString(), first = new Map<string, string>();
+  for (const wake of ahead) if (!first.has(wake.alert) || wake.at < first.get(wake.alert)!) first.set(wake.alert, wake.at);
+  const running = `EXISTS(SELECT 1 FROM oc_alerts a WHERE a.id=oc_on_call_due.alert AND json_extract(a.data,'$.onCall.state')='running')`;
+  await db.batch([
+    db.prepare(`UPDATE oc_on_call_due SET due_at=(SELECT r.due_at FROM oc_on_call_due_rows r WHERE r.alert=oc_on_call_due.alert)
+      WHERE alert IN (SELECT value FROM json_each(?)) AND due_at<=julianday(?) AND ${running}`).bind(JSON.stringify(due), now),
+    db.prepare(`INSERT INTO oc_on_call_due(alert,due_at) SELECT json_extract(value,'$.alert'),julianday(json_extract(value,'$.at')) FROM json_each(?) WHERE 1
+      ON CONFLICT(alert) DO UPDATE SET due_at=CASE WHEN due_at<=julianday(?) THEN excluded.due_at ELSE min(due_at,excluded.due_at) END`)
+      .bind(JSON.stringify([...first].map(([alert, at]) => ({alert, at}))), now),
+    db.prepare(`DELETE FROM oc_on_call_due WHERE alert IN (SELECT value FROM json_each(?)) AND due_at<=julianday(?) AND NOT ${running}`)
+      .bind(JSON.stringify(due.filter(alert => !first.has(alert))), now),
+  ]);
+}
+
 /** The minute Cron advances saved rules and dispatches pages in due order for each alert, or each outage. */
 export async function sweepOnCall(db: D1Database, env: Bindings) {
   const at = Date.now(), mail = pagingMail(env), relay = textRelay(env);
@@ -69,7 +86,7 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
   };
   const attempts: Attempt[] = [];
   // Pages that waited for the mail service join what this sweep claims. A sweep that lost its write leaves them waiting.
-  let saved = true;
+  let saved = true, wakes: ReturnType<typeof handOver>['wakes'] = [];
   if (due.length) {
     const before = JSON.stringify(state.alerts), revision = state.revision;
     // An alert still open when its maintenance or quiet time ends pages now, before its due rules are collected.
@@ -77,7 +94,9 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
     lapseQuiets(state, new Set(due), at);
     const channels = {email: !!mail, text: !!relay};
     startOnCall(state, snapshot.archive.policies, snapshot.archive.schedules, at, channels);
-    const pages = advanceOnCall(state, snapshot.archive.schedules, at, channels);
+    const next = advanceOnCall(state, snapshot.archive.schedules, at, channels);
+    const handover = handOver(state, new Set(due), snapshot.archive.policies, snapshot.archive.schedules, at, channels), pages = [...next, ...handover.pages];
+    wakes = handover.wakes;
     if (before !== JSON.stringify(state.alerts)) {
       const token = crypto.randomUUID();
       const writes = workspaceWrite(db, state, revision, {sql: 'EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)', values: [snapshot.revision]}, token, true);
@@ -98,18 +117,7 @@ export async function sweepOnCall(db: D1Database, env: Bindings) {
   }
   if (mail && saved) attempts.push(...await resumeEmailPages(db, env, mail, state, held, at));
   await Promise.all(queues(state, attempts, at).map(queue => dispatch(db, env, queue, at, isolated)));
-  if (due.length && saved) {
-    // A quiet or maintenance that ended with nothing left to page has no run to clear its index row.
-    const idle = state.alerts.filter(alert => due.includes(alert.id) && alert.onCall?.state !== 'running' &&
-      (problemQuiets(state, alert).length || state.events.some(event => alert.events.includes(event.id) && heldByWindow(event)))).map(alert => alert.id);
-    // One that something else still holds waits for that end.
-    const later = holdDue(state, at).filter(hold => idle.includes(hold.alert));
-    if (later.length) await db.prepare(`UPDATE oc_on_call_due SET due_at=(SELECT julianday(json_extract(value,'$.at')) FROM json_each(?1) WHERE json_extract(value,'$.alert')=oc_on_call_due.alert)
-      WHERE alert IN (SELECT json_extract(value,'$.alert') FROM json_each(?1)) AND due_at<=julianday(?2)`).bind(JSON.stringify(later), new Date(at).toISOString()).run();
-    if (idle.length) await db.prepare(`DELETE FROM oc_on_call_due WHERE alert IN (SELECT value FROM json_each(?)) AND due_at<=julianday(?)
-      AND NOT EXISTS(SELECT 1 FROM oc_alerts a WHERE a.id=oc_on_call_due.alert AND json_extract(a.data,'$.onCall.state')='running')`)
-      .bind(JSON.stringify(idle), new Date(at).toISOString()).run();
-  }
+  if (due.length && saved) await wakeAgain(db, due, [...holdDue(state, at).filter(hold => due.includes(hold.alert)), ...wakes], at);
   await retryTextPages(db, env, relay, state, retries, at, isolated);
   if (mail && relay) await isolated(() => tellOwnerMailIsSilent(db, env, relay, state, at));
   if (failures.length) throw new AggregateError(failures, 'On-call page settlement failed');

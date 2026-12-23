@@ -42,9 +42,9 @@ export function AlertNotificationRun({alert,state,onCall,unmatched}:{alert:Alert
           <div className="alert-notification-title"><strong>{record.person?.name??'Nobody on call'}{record.contact&&' · '+{email:'Email',phone:'Phone call',sms:'Text message'}[record.contact.type]}</strong><span className={'alert-notification-state is-'+record.status}>{statuses[record.status]}{record.status==='answered'&&run.answeredBy&&run.answeredBy.id!==record.person?.id&&' by '+run.answeredBy.name}</span></div>
           {record.contact?<>
             <p>{record.contact.label}{record.contact.type==='sms'?'':record.contact.type==='email'?' · '+record.contact.address:' · +'+record.contact.countryCode+' '+record.contact.address}</p>
-            <p>Step {record.step} · {record.rule!.delayMinutes===0?'At step start':duration(record.rule!.delayMinutes*60)+' into the step'} · <time dateTime={record.dueAt}>{shortTime(record.dueAt)}</time></p>
+            {record.handover?<p>First on call since the handover · <time dateTime={record.recordedAt??record.dueAt}>{shortTime(record.recordedAt??record.dueAt)}</time></p>:<p>Step {record.step} · {record.rule!.delayMinutes===0?'At step start':duration(record.rule!.delayMinutes*60)+' into the step'} · <time dateTime={record.dueAt}>{shortTime(record.dueAt)}</time></p>}
             {record.unsent&&<p>{record.outcome}</p>}
-            <p>{record.waitSeconds===0?'No wait':`Wait ${duration(record.waitSeconds)}`} {record.next==='rule'?'before the next rule':record.next==='step'?'before step '+(record.step+1):'before the run ends'}.</p>
+            {!record.handover&&<p>{record.waitSeconds===0?'No wait':`Wait ${duration(record.waitSeconds)}`} {record.next==='rule'?'before the next rule':record.next==='step'?'before step '+(record.step+1):'before the run ends'}.</p>}
           </>:<p>{!record.person?'No responder was on call for this step.':record.person.name==='Erased member'?'This recipient was erased.':<>No notification rule matches this alert. <a href="/settings/team">Add one</a></>}</p>}
         </li>)}
       </ol>

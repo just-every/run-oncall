@@ -59,6 +59,7 @@ export async function commitPaging(db:D1Database,s:PagingSnapshot,archive:Paging
     db.prepare('UPDATE paging_control SET revision=revision+1,write_token=? WHERE id=1 AND revision=? AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?)'+(authority?' AND EXISTS(SELECT 1 FROM oc_current_sessions WHERE token=? AND member=? AND expires>?)':''))
       .bind(token,s.revision,s.workspace.revision,...(authority?[authority.digest,authority.member,Date.now()]:[])),
     ...mutation(token),
+    ...(options.scheduleChange?[lookAgain(db,token)]:[]),
     ...(options.saveWorkspace||options.scheduleChange?[db.prepare('UPDATE workspace_control SET revision=revision+1,write_token=? WHERE id=1 AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND write_token=?)').bind(token,token),...workspaceRows(db,s.workspace,token)]:[]),
   ])
   if(result[0].meta.changes!==1) fail('Workspace or scheduling state changed; reload and retry',409)
@@ -66,6 +67,10 @@ export async function commitPaging(db:D1Database,s:PagingSnapshot,archive:Paging
 }
 export function putSchedule(db:D1Database,s:Schedule,token:string) {
   return db.prepare(`INSERT INTO paging_schedules(id,revision,data) SELECT ?,?,? WHERE ${gate} ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,data=excluded.data`).bind(s.id,s.revision,JSON.stringify(s),token)
+}
+/** A changed rota can put somebody else first on call now, so the next sweep looks again at every alert it follows. */
+export function lookAgain(db:D1Database,token:string) {
+  return db.prepare(`UPDATE oc_on_call_due SET due_at=min(due_at,julianday(?)) WHERE ${gate}`).bind(new Date().toISOString(),token)
 }
 export function putPolicy(db:D1Database,p:EscalationPolicy,token:string) {
   return db.prepare(`INSERT INTO paging_policies(service,revision,data) SELECT ?,?,? WHERE ${gate} ON CONFLICT(service) DO UPDATE SET revision=excluded.revision,data=excluded.data`).bind(p.service,p.revision,JSON.stringify(p),token)

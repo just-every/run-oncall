@@ -82,7 +82,9 @@ export function workspaceRows(db:D1Database,state:State,token:string,replacement
     return writes
   })
   mutationCounts.set(state,counts)
-  return [...statements,...revokePages(db,state,token,replacement),...replacement?[]:holdDueRows(db,state,token),restoreErasureFences(db,state,token),...nativePrefixWrites(db,state.intakeReceipts??[],token,previous&&new Set(previous.get('intakeReceipts')?.keys())),
+  // A restored alert pages nobody, so nothing waits for the next person on call either.
+  const ended=db.prepare(`DELETE FROM oc_on_call_due WHERE ${gate} AND alert IN (SELECT id FROM oc_alerts WHERE json_extract(data,'$.onCall.state')='completed')`)
+  return [...statements,...revokePages(db,state,token,replacement),...replacement?[ended.bind(token)]:holdDueRows(db,state,token),restoreErasureFences(db,state,token),...nativePrefixWrites(db,state.intakeReceipts??[],token,previous&&new Set(previous.get('intakeReceipts')?.keys())),
     ...automationOrigins(db,state,token,previous&&new Set(previous.get('apiOutbox')?.keys()))]
 }
 // A held alert has no running escalation, so the due index also wakes the sweep when its quiet time or maintenance ends.
