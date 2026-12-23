@@ -16,7 +16,8 @@ import {input,peopleFacts,standard,string} from './read-tools'
 type Args=Record<string,unknown>
 const secs=(max:number)=>({type:'integer',minimum:1,maximum:max} as const)
 const fields={service:string,scheduleId:string,revision:{type:'integer',minimum:0},secondStep:{const:'backup'},primaryWaitSeconds:secs(86400),backupWaitSeconds:secs(86400),
-  retrySeconds:secs(3600),maxAttempts:{type:'integer',minimum:1,maximum:10},acceptUnreachable:{type:'array',items:string,maxItems:40,uniqueItems:true}} as const
+  retrySeconds:{...secs(3600),description:'Saved with the policy only. Oncall sends a page mail that did not go out again at its own times until somebody answers.'},
+  maxAttempts:{type:'integer',minimum:1,maximum:10,description:'Saved with the policy only, like retrySeconds.'},acceptUnreachable:{type:'array',items:string,maxItems:40,uniqueItems:true}} as const
 
 async function load(env:Bindings,ctx:ToolContext,scope:string,run=false) {
   const access=run?await policyExecutionAccess(env,ctx,scope):await nativeAccess(env,ctx,scope,undefined,true)
@@ -65,7 +66,7 @@ export function rotaPolicyTools(env:Bindings):ToolDefinition[] {
     target:args=>({kind:'service',id:String(args.service)}),
     classify:(args,ctx,completed)=>nativeCall(async()=>{if(completed)return [...completed];await propose(env,ctx,args);return [...standard,...peopleFacts,{class:'live',facts:{measure:1,service:String(args.service)}}]}),
     summary:(args,ctx)=>nativeCall(async()=>{const p=await propose(env,ctx,args),st=p.access.state
-      return {target:{id:String(args.service)},items:['Page the primary on call, then the backup after '+args.primaryWaitSeconds+' s; retry every '+args.retrySeconds+' s, up to '+args.maxAttempts+' attempts',
+      return {target:{id:String(args.service)},items:['Page the primary on call, then the backup after '+args.primaryWaitSeconds+' s; a page mail that did not go out is sent again until somebody answers',
         ...p.levels.flatMap(l=>l.people.map(x=>'Level '+l.level+' '+l.role+': '+name(st,x.member)+' — '+(x.ok?'reachable ('+x.reason+')':'NOT reachable: '+x.reason))),
         ...(p.accepted.length?['Saved although the sponsor accepts these cannot be paged today: '+p.accepted.map(id=>name(st,id)).join(', ')]:[])]}}),
     run:(args,ctx)=>nativeCall(async()=>{
