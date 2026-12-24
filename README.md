@@ -1,5 +1,7 @@
 Rotas, alerts and incident notes for your team. Works beside your pager.
 
+Oncall pages by mail and text and makes no telephone calls. Run it beside a pager that rings until your company is content without one.
+
 <p align="center">
   <a href="https://run-oncall.com">
     <picture>

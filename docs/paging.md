@@ -1,5 +1,7 @@
 # Paging
 
+Oncall pages by mail and text and makes no telephone calls. Run it beside a pager that rings until your company is content without one.
+
 Oncall pages from a [hosted installation](getting-started.md#host-for-your-team) with a mail sender. A copy on your own computer pages nobody, whatever mail settings you give it.
 
 ## Before your first night
