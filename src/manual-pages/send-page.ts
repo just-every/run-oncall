@@ -76,6 +76,7 @@ export async function preparePage(env: Bindings, snapshot: PagingSnapshot, actor
   }
   const result = await view(alert, [], 'paging');
   if (result.outcome !== 'paging') return {result: {...result, revision, alert: null}};
+  incident.timeline.findLast(entry => entry.kind === 'page')!.text += followedBy(result.recipients);
   return {result, alert, guard: {
     sql: `EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?) AND NOT EXISTS(SELECT 1 FROM oc_page_deliveries WHERE alert=? AND ${mayHaveSent})`,
     values: [snapshot.revision, page?.id ?? ''],
@@ -138,6 +139,12 @@ async function describe(env: Bindings, snapshot: PagingSnapshot, incident: Incid
   return {id: incident.id, revision: incident.revision, outcome, message: sentence(outcome, recipients, run, now), urgency: run.urgency, alert: alert.id, recipients};
 }
 
+const follows = {primary: 'the person on call again', backup: 'the backup', responder: 'the next person'};
+/** Who the request still pages after its first step, as the incident's timeline keeps it. */
+function followedBy(recipients: PageRecipient[]) {
+  const next = [...new Set(recipients.filter(item => item.status === 'planned').map(item => follows[item.role]))];
+  return next.length ? ` If nobody acknowledges, Oncall pages ${next.join(', then ')}.` : ' Oncall pages nobody else for this request.';
+}
 const label = (item: PageRecipient) => `${item.name} (${item.role === 'responder' ? 'step ' + item.step : item.role + ' on call'})`;
 const unique = (items: PageRecipient[]) => [...new Set(items.map(label))].join(', ');
 function sentence(outcome: PageOutcome, recipients: PageRecipient[], run: OnCallRun, now: number) {
