@@ -2,7 +2,7 @@ import type {Bindings} from '../auth.server';
 import {admit, type State} from '../family/response-operations/domain';
 import {directPolicies} from '../schedule-coordination/direct';
 import {servicePolicy} from '../family/response-operations/escalation';
-import {advanceOnCall, pageChannel, startOnCall, unmatchedRotaPrimary, type OnCallRecord} from '../family/response-operations/on-call-notifications/model';
+import {advanceOnCall, endStepWait, pageChannel, startOnCall, unmatchedRotaPrimary, type OnCallRecord} from '../family/response-operations/on-call-notifications/model';
 import {totalSteps} from '../family/response-operations/on-call-notifications/direct';
 import {reach} from '../family/response-operations/on-call-notifications/reach';
 import {coverage, scheduleServices} from '../family/response-operations/schedules';
@@ -15,7 +15,8 @@ type Person = {step: number; role: 'primary' | 'backup' | 'responder' | 'assigne
 type Outcome = 'pages' | 'held_by_rule' | 'nobody_assigned' | 'not_sendable';
 const severities = ['critical', 'warning', 'info'] as const;
 
-const wait = (seconds: number) => seconds < 60 ? seconds ? `after ${seconds} seconds` : 'at once' : `after ${Math.round(seconds / 6) / 10} min`;
+/** A step that tells nobody lasts a second here; the next person hears on the next full minute. */
+const wait = (seconds: number) => seconds < 60 ? seconds > 5 ? `after ${seconds} seconds` : 'at once' : `after ${Math.round(seconds / 6) / 10} min`;
 const label = (person: Person) => person.member ? `${person.name} (${person.role})` : `Step ${person.step}`;
 function sentence(outcome: Outcome, severity: string, urgency: string, people: Person[], held: string) {
   const start = `A new ${severity} alert is ${urgency} urgency`;
@@ -53,10 +54,26 @@ async function simulate(env: Bindings, snapshot: PagingSnapshot, serviceId: stri
 
   const direct = run.policy.secondStep === 'direct', steps = run.policy.secondStep === 'direct' ? run.policy.waits.length : totalSteps(run.policy);
   const due = new Set<OnCallRecord>();
+  const answers = new Map<string, ReturnType<typeof reach>>(), reached = (record: OnCallRecord) => {
+    const way = record.member + ':' + record.rule?.id;
+    if (!answers.has(way)) answers.set(way, reach(env.DB, env, state, record.member!, urgency, {rule: record.rule?.id}));
+    return answers.get(way)!;
+  };
+  const stepEnd = () => Date.parse(!direct && run.step === 1 ? run.secondStepAt : run.endsAt);
+  const advance = (tick: number) => {for (const page of advanceOnCall(state, schedules, tick, channels)) due.add(page.record);};
   // The scheduled job runs inside a step and again at its end. Repeats of a direct escalation reach the same levels.
+  let tick = now;
   while (run.state === 'running' && run.step <= steps) {
-    const end = Date.parse(!direct && run.step === 1 ? run.secondStepAt : run.endsAt);
-    for (const tick of [end - 1, end]) for (const page of advanceOnCall(state, schedules, tick, channels)) due.add(page.record);
+    const {step} = run, rules = run.records.filter(record => record.step === step && record.state === 'pending').map(record => Date.parse(record.dueAt));
+    for (const at of [...new Set([tick, ...rules])].filter(at => at >= tick && at < stepEnd()).sort((a, b) => a - b)) {
+      advance(at);
+      // Pages that would all be refused tell nobody, so the step ends there, as it does when they are sent.
+      const pages = [...due].filter(record => record.step === step);
+      if (pages.length && (await Promise.all(pages.map(reached))).every(answer => !answer.ok)) endStepWait(state, {alert: alert.id, record: pages.at(-1)!.id}, at, channels);
+    }
+    tick = stepEnd();
+    advance(tick - 1);
+    advance(tick);
   }
   const people = await Promise.all(run.records.filter(record => record.step <= steps).map(async (record): Promise<Person> => {
     const role = direct || record.step === 3 ? 'responder' : record.step === 1 ? first : run.policy.secondStep === 'primary' ? 'primary' : 'backup';
@@ -64,8 +81,8 @@ async function simulate(env: Bindings, snapshot: PagingSnapshot, serviceId: stri
     const base = {step: record.step, role, member, name: name(member), channel: channel === 'text' ? 'sms' as const : channel,
       afterSeconds: Math.round((Date.parse(record.dueAt) - now) / 1000)} as const;
     if (member === null) return {...base, paged: false, reason: 'nobody is on call for this step'};
-    if (record.state === 'stopped') return {...base, paged: false, reason: 'the rule’s delay is longer than this step'};
-    const known = await reach(env.DB, env, state, member, urgency, {rule: record.rule?.id});
+    const known = await reached(record);
+    if (known.ok && record.state === 'stopped') return {...base, paged: false, reason: 'the rule’s delay is longer than this step'};
     return known.ok && due.has(record) ? {...base, paged: true} : {...base, paged: false, reason: known.ok ? record.outcome : known.reason};
   }));
   return answer(people.some(person => person.paged) ? 'pages' : people.every(person => person.member === null) ? 'nobody_assigned' : 'not_sendable', people);
