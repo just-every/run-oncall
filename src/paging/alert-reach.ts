@@ -3,7 +3,7 @@ import {admit, type State} from '../family/response-operations/domain';
 import {directPolicies} from '../schedule-coordination/direct';
 import {servicePolicy} from '../family/response-operations/escalation';
 import {advanceOnCall, endStepWait, pageChannel, startOnCall, unmatchedRotaPrimary, type OnCallRecord} from '../family/response-operations/on-call-notifications/model';
-import {totalSteps} from '../family/response-operations/on-call-notifications/direct';
+import {currentDirect, totalSteps} from '../family/response-operations/on-call-notifications/direct';
 import {reach} from '../family/response-operations/on-call-notifications/reach';
 import {coverage, scheduleServices} from '../family/response-operations/schedules';
 import type {PagingSnapshot} from '../paging-store';
@@ -52,7 +52,7 @@ async function simulate(env: Bindings, snapshot: PagingSnapshot, serviceId: stri
     return answer('not_sendable', [{step: 1, role: first, member, name: name(member), channel: null, afterSeconds: 0, paged: false, reason}]);
   }
 
-  const direct = run.policy.secondStep === 'direct', steps = run.policy.secondStep === 'direct' ? run.policy.waits.length : totalSteps(run.policy);
+  const direct = run.policy.secondStep === 'direct', steps = run.policy.secondStep === 'direct' ? currentDirect(state, run.policy)!.data.levels.length : totalSteps(run.policy);
   const due = new Set<OnCallRecord>();
   const answers = new Map<string, ReturnType<typeof reach>>(), reached = (record: OnCallRecord) => {
     const way = record.member + ':' + record.rule?.id;

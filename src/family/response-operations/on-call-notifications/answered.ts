@@ -29,7 +29,7 @@ function sharedAnswer(state: State, alert: Alert): Given | null {
   const incident = state.incidents.find(row => !row.mergedInto && row.alerts.includes(alert.id)), member = incident?.assignee ?? incident?.commander;
   if (!incident || incident.state === 'declared' || incident.state === 'resolved' || !member) return null;
   const at = incident.timeline.findLast(row => row.lifecycle?.to === 'acknowledged')?.at, joined = incident.timeline.find(row => row.id === joinedId(alert));
-  return at ? {member, named: !joined || joined.at <= at && !wasUnseen(incident, alert)} : null;
+  return at ? {member, named: !joined || joined.at <= at && !wasUnseen(incident, alert, at)} : null;
 }
 
 /** Alerts that the answer of their outage covers and whose person may not know of them, with the page log of the outage.

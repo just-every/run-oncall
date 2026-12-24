@@ -40,7 +40,7 @@ export function pageAgain(state: State, alert: Alert, member: string, text: bool
     return records.filter(record => !due.includes(record) || one.includes(record));
   };
   const open = (escalation: Escalation, pages: (run: OnCallRun) => OnCallRecord[]) => {
-    const run = openRun(state, alert, escalation, from, now, urgency, channels, origin);
+    const run = openRun(state, alert, escalation, schedules, from, now, urgency, channels, origin);
     run.records = [...kept, ...once(pages(run))];
     alert.coordination!.assignee = run.assignee;
   };
@@ -51,7 +51,7 @@ export function pageAgain(state: State, alert: Alert, member: string, text: bool
     const delayMinutes = Math.min(day / 60, skip ? Math.max(last / 60 + 1, Math.floor(passed / 60)) : Math.ceil(passed / 60) + level.delayMinutes);
     // The saved levels keep their waits and their turns. Only this run waits longer at its first.
     open(chosen, run => {
-      run.policy = {...run.policy, waits: [delayMinutes, ...rest.map(level => level.delayMinutes)]} as OnCallRun['policy'];
+      run.policy = {...run.policy, waits: [delayMinutes, ...rest.map(level => level.delayMinutes)], repeatCount: direct.data.repeatCount} as OnCallRun['policy'];
       run.secondStepAt = run.endsAt = new Date(boundary(run.startedAt, run.policy, 1)).toISOString();
       return [...run.records, ...(reads && !level.targets.some(target => target.member === member) ? texted(run) : [])];
     });

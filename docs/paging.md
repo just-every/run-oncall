@@ -149,7 +149,7 @@ A step in which nobody can be told ends at once, and the next person is paged th
 - their first rule comes later than the wait of the step;
 - the mail service refused their page, or the text relay refused their text.
 
-The saved wait stays when a page was sent, may have arrived or is still being tried, by mail or by text, and when another rule of that person is still to come in the step. The last step always keeps its time, because nobody follows it. If nobody was reached by then, it also waits for a [rule that comes later](#when-nobody-could-be-told), whichever step that rule belonged to.
+The saved wait stays when a page was sent, may have arrived or is still being tried, by mail or by text, and when another rule of that person is still to come in the step. It also stays when nobody is backup yet but somebody is by the time it ends. The last step always keeps its time, because nobody follows it. If nobody was reached by then, it also waits for a [rule that comes later](#when-nobody-could-be-told), whichever step that rule belonged to.
 
 Waiting pages stop at once when the alert is acknowledged, closed or recovered, when its pages are put on hold (the end of the hold pages again) or its urgency changes, or when the person may no longer be paged. Oncall gives up after 24 hours. An earlier version of Oncall gives most of them up: see [what to do before you put one back](going-back.md#put-back-an-earlier-version-of-oncall).
 
@@ -211,7 +211,7 @@ The address ends in a secret, because it says whether anybody is being reached. 
 
 The answer names two troubles, `pagesLate` and `pagesUnanswered`. A monitor that can keep two checks can look for `"pagesLate":false` in one and `"pagesUnanswered":false` in the other, on the same address.
 
-`pagesUnanswered` turns true when the escalation of a high-urgency alert has ended, so Oncall pages nobody else, and nobody has answered. It stays true until somebody acknowledges the alert or it is over.
+`pagesUnanswered` turns true when the escalation of a high-urgency alert has ended, so Oncall pages nobody else, and nobody has answered. It also turns true when an imported escalation is paused or changed while such an alert is open. It stays true until somebody acknowledges the alert or it is over. An alert for which Oncall has nobody to page from the start, because its service has no escalation, does not count.
 
 `pagesLate` turns true when a page has waited three minutes: either the minute job has stopped, or the mail service has not taken it. The person it is for may not know of the alert yet, so let the monitor call the people on duty another way. While no page waits it stays false, also when the job or mail has stopped.
 

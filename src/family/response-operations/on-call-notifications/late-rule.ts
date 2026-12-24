@@ -1,5 +1,5 @@
 import type {Alert, State} from '../domain.ts';
-import {boundary, totalSteps} from './direct.ts';
+import {boundary, totalSteps, writtenOut} from './direct.ts';
 import {currentRecord, stepBase} from './epoch.ts';
 import {pageChannel, sends, type EnabledChannels, type OnCallRecord, type OnCallRun} from './model.ts';
 import {untold} from './untold.ts';
@@ -26,8 +26,8 @@ export async function unheard(db: D1Database, state: State, ids: Set<string>, ch
 function lastStepUntil(run: OnCallRun, until: number): boolean {
   const {policy} = run, wait = until - boundary(run.startedAt, policy, run.step - 1);
   if (policy.secondStep === 'direct') {
-    const waits = Array(1 + policy.repeatCount).fill(policy.waits).flat() as number[], minutes = Math.ceil(wait / minute);
-    if (waits.length > 20 || minutes > 1440) return false;
+    const waits = writtenOut(policy), minutes = Math.ceil(wait / minute);
+    if (!waits || minutes > 1440) return false;
     waits[run.step - 1] = minutes;
     run.policy = {...policy, waits, repeatCount: 0};
   } else {

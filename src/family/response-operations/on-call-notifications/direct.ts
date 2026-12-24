@@ -23,6 +23,11 @@ export function boundary(start:string,policy:DirectTiming|RotaTiming,step:number
   const n=policy.waits.length
   return Date.parse(start)+60000*(Math.floor(step/n)*sum(policy.waits)+sum(policy.waits.slice(0,step%n)))
 }
+/** The waits of a direct escalation with each of its repeats, so that one can change alone. Null when a run cannot hold as many. */
+export function writtenOut({waits,repeatCount}:DirectTiming):number[]|null {
+  const all=Array(1+repeatCount).fill(waits).flat() as number[]
+  return all.length>20?null:all
+}
 export function validateTiming(run:OnCallRun,policy:DirectTiming){
   if(Object.keys(policy).sort().join()!=='id,repeatCount,revision,scheduleId,secondStep,service,waits'||
     typeof policy.id!=='string'||!policy.id||policy.scheduleId!==''||!Number.isSafeInteger(policy.revision)||policy.revision<1||

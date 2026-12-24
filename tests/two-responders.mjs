@@ -497,7 +497,16 @@ async function exercise(w) {
   console.log('PASS final relay refusal, destination replacement and restoration, expiry and fresh choice')
 
   await configure('any')
+  // Pausing an imported escalation ends the pages of an open alert, so the monitor outside hears that nobody has it.
+  await trigger('Left alone')
+  await tick()
+  await check('Left alone', [primary, [1, 1, 'sent']])
+  const {address:monitor} = await api('readiness/monitor/show', {}), unanswered = async () => (await (await fetch(monitor)).json()).pagesUnanswered
+  assert.equal(await unanswered(), false)
   await change(false, enabled.revision)
+  assert.equal(await unanswered(), true)
+  await ack('Left alone', 'closed')
+  assert.equal(await unanswered(), false)
   const rotation = member => ({anchorLocal:'2026-01-01T00:00', periodDays:1, members:[member], ambiguity:'earlier'})
   const rota = await api('paging/schedules', {id:'rota', service, name:'Search', revision:0, timezone:'UTC',
     validFrom:'2026-01-01T00:00:00.000Z', validUntil:null, primary:rotation(owner), backup:rotation(members[1]), overrides:[]})
@@ -693,6 +702,24 @@ async function exercise(w) {
   await api('command',{type:'service',id:service,field:'pageTogether',from:(await api('state')).services.find(row=>row.id===service).pageTogether.minutes,to:null})
   console.log('PASS an alert that joins an answered outage is told to the person who answered, or pages the backup when that mail is refused')
 
+  // Another incident that somebody merged in meanwhile was not on the page either, and that one is refused. Being given the incident is no conflict.
+  await trigger('Merged into')
+  await trigger('Merged from')
+  const opened=(await inspect('Merged into')).incident,other=(await inspect('Merged from')).incident
+  const answer=(incident,revision,status)=>api('command',{type:'transition',incident,revision,state:'acknowledged',summary:'Taking responsibility'},status)
+  await api('command',{type:'merge-incidents',incident:opened.id,revision:opened.revision,sources:[{id:other.id,revision:other.revision}],reason:'Same cause'})
+  await answer(opened.id,opened.revision,409)
+  await ack('Merged into')
+  await trigger('Given to the reader')
+  const plain=(await inspect('Given to the reader')).incident
+  await api('command',{type:'reassign',incident:plain.id,revision:plain.revision,member:owner,reason:'On site'})
+  const mine=(await inspect('Given to the reader')).incident
+  await api('command',{type:'note',incident:mine.id,revision:mine.revision,text:'The disk is full'})
+  await answer(mine.id,mine.revision)
+  assert.equal((await inspect('Given to the reader')).incident.state,'acknowledged')
+  await tick()
+  console.log('PASS an answer is refused for a merge that it did not see, and not for a note after the incident was given to its person')
+
   // A refusal does not change with waiting, so the backup hears the next minute instead of after 300 seconds.
   receivers.get(addresses[0]).next={status:403,accepted:false}
   await trigger('Refused first')
@@ -739,8 +766,8 @@ async function exercise(w) {
     const {id, services, ...policy} = (await api('paging/state')).policies.find(row => row.service === service)
     await api('paging/policies', {...policy, ...change})
   }
-  const cover = async (role, member) => {saved = await api('schedules/rota/overrides', {revision:saved.revision, override:{id:role+'-'+saved.revision, role,
-    member, start:new Date(now).toISOString(), end:new Date(now+600_000).toISOString()}})}
+  const cover = async (role, member, seconds = 600) => {saved = await api('schedules/rota/overrides', {revision:saved.revision, override:{id:role+'-'+saved.revision, role,
+    member, start:new Date(now).toISOString(), end:new Date(now+seconds*1000).toISOString()}})}
   const casey = (await api('members', {name:'Casey Untold', role:'responder', password:randomUUID()}, 201)).id
   members.push(casey)
   addresses.push('casey@example.invalid')
@@ -791,6 +818,24 @@ async function exercise(w) {
   await ack('Later rule')
   await advance(600)
   await policyOf({thirdStep:null})
+  // Nobody is backup yet, but somebody is when the saved wait ends: the wait stays, so that they are asked.
+  await cover('primary', null)
+  await cover('backup', null, 120)
+  await trigger('Backup to come')
+  await tick()
+  await advance(120)
+  await check('Backup to come', [])
+  await advance(180)
+  await check('Backup to come', [[2, 1, 'sent']])
+  await ack('Backup to come')
+  await advance(600)
+  // A rota that asks its first person twice sends them one mail when the minute job missed both times.
+  await policyOf({secondStep:'primary'})
+  await trigger('Both turns missed')
+  await advance(400)
+  await check('Both turns missed', [[2, 0, 'sent']])
+  await ack('Both turns missed')
+  await policyOf({secondStep:'backup'})
   // The owner has only a text rule. An accepted text keeps the full wait, a refused one does not.
   sender = senders.both
   await w.restart()

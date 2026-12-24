@@ -1,6 +1,6 @@
 import {available,directPolicies,type DirectPolicy} from '../../../schedule-coordination/direct.ts'
 import {waitForLateRule,type Unheard} from './late-rule.ts'
-import {boundary,currentDirect,enterLevel,totalSteps,type DirectTiming,type RotaTiming} from './direct.ts'
+import {boundary,currentDirect,enterLevel,totalSteps,writtenOut,type DirectTiming,type RotaTiming} from './direct.ts'
 import {isShared,markAnswered,pagesAgainText,shareAnswers,wasReleased} from '../../../orchestration/outage.ts';
 import {currentRecord,epochKeys,raisedText,runs,stepBase,toldId,type OnCallAfter,type OnCallEpoch,type OnCallRaise} from './epoch.ts';
 import {liveQuiet,quietEnd,type Quiet} from '../../../quiet/model.ts';
@@ -96,14 +96,15 @@ function recordDue(alert:Alert,run:OnCallRun,at:number,limit:number,options:{due
     record.state='recorded';record.recordedAt=iso(recordedAt);record.outcome=unsentOutcome(record.contact,channels)??'Notification recorded';
   }
 }
-/** Several levels that end in one sweep can ask the same person. Only the last of those pages goes to each of their contacts. */
-function onceEach(due:DuePage[],alert:Alert) {
-  const own=due.filter(page=>page.alert===alert), asks=(page:DuePage)=>page.record.member+':'+page.record.contact?.id;
-  for(const [index,page] of own.entries()) {
-    if(!own.slice(index+1).some(later=>later.record.step>page.record.step&&asks(later)===asks(page)))continue;
-    due.splice(due.indexOf(page),1);
-    page.record.state='stopped';page.record.recordedAt=null;page.record.outcome='A later level pages this person now';
-  }
+/** After a standstill several rules and steps can ask the same person in one sweep. Only the last of those pages goes to each of
+ * their contacts. */
+function onceEach(due:DuePage[]):DuePage[] {
+  const asks=({alert,record}:DuePage)=>JSON.stringify([alert.id,record.member,record.contact?.id]), last=new Map(due.map(page=>[asks(page),page]));
+  return due.filter(page=>{
+    if(last.get(asks(page))===page)return true;
+    page.record.state='stopped';page.record.recordedAt=null;page.record.outcome='Another page to this address leaves now';
+    return false;
+  });
 }
 /** The run of an alert that joined an answered outage. It mails the person at work on it and pages nobody. */
 export const tellingText = 'Told by mail; this outage was already answered';
@@ -177,15 +178,17 @@ export function chooseEscalation(state:State,alert:Alert,policies:EscalationPoli
   const policy = saved ? {...saved,secondStep:saved.secondStep??'backup'} : rulePolicy(state,alert.service!,target,urgency,channels);
   return policy&&{policy,target};
 }
-// A raise keeps the run's saved or direct policy; configuration changes cannot rewrite it. A step that ended early for a
-// refused page gets its saved wait back, because this run asks the step again.
+// A raise keeps the run's saved or direct policy; configuration changes cannot rewrite it. A step that ended early because
+// nobody could be told gets its saved wait back, because this run asks the step again: the wait saved now when that is longer.
 function keptEscalation(state:State,alert:Alert,policy:OnCallRun['policy'],policies:EscalationPolicy[],schedules:Schedule[],t0:number):Escalation|undefined {
   if(policy.secondStep==='direct'){const direct=currentDirect(state,policy);return direct&&{direct};}
   const schedule = schedules.find(s=>s.id===policy.scheduleId), saved = servicePolicy(policies,alert.service!);
-  const waits = saved?.revision===policy.revision&&saved.scheduleId===policy.scheduleId ? saved : {...policy,backupWaitSeconds:policy.thirdWaitSeconds??policy.backupWaitSeconds};
+  const same = saved?.scheduleId===policy.scheduleId ? saved : undefined;
+  const waits = same?.revision===policy.revision ? same : {...policy,primaryWaitSeconds:Math.max(policy.primaryWaitSeconds,same?.primaryWaitSeconds??0),
+    backupWaitSeconds:policy.thirdWaitSeconds??policy.backupWaitSeconds};
   return {policy:{...waits,secondStep:policy.secondStep},target:alert.coordination?.assignee ?? alert.owner ?? (schedule ? coverage(schedule,state.members,t0).primary : null)};
 }
-export function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,now:number,urgency:OnCallRun['urgency'],channels:EnabledChannels,origin:Pick<OnCallRun,'raise'|'after'>={}) {
+export function openRun(state:State,alert:Alert,escalation:Escalation,schedules:Schedule[],t0:number,now:number,urgency:OnCallRun['urgency'],channels:EnabledChannels,origin:Pick<OnCallRun,'raise'|'after'>={}) {
   const {raise} = origin;
   const {direct} = escalation;
   if(direct){
@@ -197,7 +200,7 @@ export function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,
       startedAt:iso(t0),secondStepAt:deadline,endsAt:deadline,step:1,endedAt:null,outcome:'',records:[],...origin};
     enterLevel(state,alert,run,direct,t0,now,stepRecords);
     recordDue(alert,run,now,Date.parse(deadline)-1,{defer:channels});
-    endEmptyStep(run,now,channels);
+    endEmptyStep(state,run,schedules,now,channels);
     return alert.onCall=run;
   }
   const {policy,target} = escalation;
@@ -210,7 +213,7 @@ export function openRun(state:State,alert:Alert,escalation:Escalation,t0:number,
     step:1,endedAt:null,outcome:'Step 1 recorded',records:[],...origin};
   run.records = stepRecords(state,run,1,target,t0,now);
   recordDue(alert,run,now,Date.parse(run.secondStepAt)-1,{defer:channels});
-  endEmptyStep(run,now,channels);
+  endEmptyStep(state,run,schedules,now,channels);
   alert.onCall = run;
   if(target){alert.owner??=target;if(alert.obligation)alert.obligation.target={kind:'user',id:target};}
   const assigned = 'on-call-assigned:'+run.id;
@@ -238,7 +241,7 @@ function raiseOnCall(state:State,alert:Alert,eventId:string,policies:EscalationP
     if(prior.state==='running'){prior.state='stopped';prior.endedAt=iso(now);prior.outcome=raisedText;}
     epoch = Object.fromEntries(epochKeys.map(key=>[key,prior[key]])) as OnCallEpoch;
   }
-  const run = openRun(state,alert,escalation,t0,now,'high',channels,{raise:{event:event.id,prior:epoch},...(prior?.after?{after:prior.after}:{})});
+  const run = openRun(state,alert,escalation,schedules,t0,now,'high',channels,{raise:{event:event.id,prior:epoch},...(prior?.after?{after:prior.after}:{})});
   if(prior)run.records.unshift(...prior.records);
 }
 
@@ -254,7 +257,7 @@ function moveQuiet(state:State,alert:Alert,{quiet,edge}:QuietEdge,policies:Escal
   const escalation = prior&&prior.policy.revision!==0&&keptEscalation(state,alert,prior.policy,policies,schedules,t0)||chooseEscalation(state,alert,policies,schedules,t0,urgency,channels,first);
   if(!escalation)return;
   if(alert.obligation?.target.kind==='user')alert.obligation.target={kind:'service',id:alert.service};
-  openRun(state,alert,escalation,t0,now,urgency,channels,{after:{quiet:quiet.id,edge,prior:prior??null}});
+  openRun(state,alert,escalation,schedules,t0,now,urgency,channels,{after:{quiet:quiet.id,edge,prior:prior??null}});
 }
 export const quietedText = (quiet:Quiet) => `Stopped: ${quiet.mode==='hold'?'pages held':'lowered to low urgency'} until ${quiet.until}`;
 
@@ -270,7 +273,7 @@ export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Sc
     // Already paged before or after the maintenance, answered, or held by a quiet time that has its own end.
     if(!alert||!first||!heldByWindow(first)||alert.onCall||stopReason(state,alert)||liveQuiet(state,alert,now)?.mode==='hold')continue;
     const urgency = alert.urgency??'high', escalation = chooseEscalation(state,alert,policies,schedules,now,urgency,channels,first);
-    if(escalation)openRun(state,alert,escalation,now,now,urgency,channels);
+    if(escalation)openRun(state,alert,escalation,schedules,now,now,urgency,channels);
   }
   for(const [id,edge] of edges??[]) {
     const alert = state.alerts.find(a=>a.id===id);
@@ -285,13 +288,14 @@ export function startOnCall(state:State,policies:EscalationPolicy[],schedules:Sc
     if(alert.onCall)continue;
     const t0 = Date.parse(first.acceptedAt), urgency = alert.urgency??'high';
     const escalation = chooseEscalation(state,alert,policies,schedules,t0,urgency,channels,first);
-    if(escalation)openRun(state,alert,escalation,t0,now,urgency,channels);
+    if(escalation)openRun(state,alert,escalation,schedules,t0,now,urgency,channels);
   }
 }
+export const directGoneText = 'Direct policy paused or changed';
 /** The alert is over, or its policy no longer applies. */
 function endReason(state:State,alert:Alert):string|null {
   const policy=alert.onCall?.policy;
-  if(policy?.secondStep==='direct'&&!currentDirect(state,policy))return 'Direct policy paused or changed';
+  if(policy?.secondStep==='direct'&&!currentDirect(state,policy))return directGoneText;
   if(alert.state==='recovered')return isPageAlert(alert)?'Stopped: page closed':'Stopped by source recovery';
   if(linkedIncidents(state,alert).some(i=>i.state==='resolved'))return 'Stopped: incident resolved';
   if(alert.coordination?.state==='closed')return 'Stopped: alert closed';
@@ -365,20 +369,28 @@ export function endStepWait(state:State,{alert:id,record:recordId}:{alert:string
 }
 /** A step with nobody on call, no rule or no sender leaves no page to refuse, so its wait ends as it begins.
  * The end stays ahead of this sweep: one that has passed already would leave the due index. */
-function endEmptyStep(run:OnCallRun,now:number,channels:EnabledChannels) {
+function endEmptyStep(state:State,run:OnCallRun,schedules:Schedule[],now:number,channels:EnabledChannels) {
   const step = stepOf(run);
-  if(step.length&&step.every(r=>r.state==='recorded' ? !r.rule||isUnsent(r) : !comes(run,r,channels)))shortenStep(run,now,1);
+  if(step.length&&step.every(r=>r.state==='recorded' ? !r.rule||isUnsent(r) : !comes(run,r,channels))&&!backupComes(state,run,schedules,now))shortenStep(run,now,1);
 }
-/** Ends the wait of the step under way. False when nobody follows it, or it is over as soon anyway. */
+/** Nobody is backup yet, but somebody is by the time the step's saved wait ends. Going on now would never ask them. */
+function backupComes(state:State,{policy,step,secondStepAt}:OnCallRun,schedules:Schedule[],now:number):boolean {
+  const schedule = step===1&&policy.secondStep==='backup'&&!policy.thirdStep ? schedules.find(s=>s.id===policy.scheduleId) : undefined;
+  return !!schedule&&coverage(schedule,state.members,now).backup===null&&coverage(schedule,state.members,Date.parse(secondStepAt)).backup!==null;
+}
+/** Ends the wait of the step under way. False when nobody follows it, or it is over as soon anyway. `ahead`: the step told nobody. */
 function shortenStep(run:OnCallRun,now:number,ahead:0|1=0):boolean {
   const policy = run.policy, from = boundary(run.startedAt,policy,run.step-1);
   const last = Math.max(0,...stepOf(run).filter(r=>r.state==='recorded').map(r=>Date.parse(r.dueAt)-from));
   if(policy.secondStep==='direct') {
-    // Later passes reuse the level's wait, so only the first pass may shorten it.
+    // A repeat may ask somebody else at the same level, so only the wait of this one ends. A run too long to write out reuses the
+    // wait in each repeat: only a page that was refused in the first pass ends it there.
+    const all = writtenOut(policy),waits = all??policy.waits;
     const wait = Math.max(1,Math.floor((now-from)/60000)+ahead,last/60000+1);
-    if(run.step>policy.waits.length||run.step===totalSteps(policy)||wait>=policy.waits[run.step-1])return false;
-    policy.waits[run.step-1] = wait;
-    run.secondStepAt = iso(boundary(run.startedAt,policy,1));run.endsAt = iso(boundary(run.startedAt,policy,run.step));
+    if(!all&&ahead||run.step>waits.length||run.step===totalSteps(policy)||wait>=waits[run.step-1])return false;
+    waits[run.step-1] = wait;
+    const timing = run.policy = {...policy,waits,repeatCount:all ? 0 : policy.repeatCount};
+    run.secondStepAt = iso(boundary(run.startedAt,timing,1));run.endsAt = iso(boundary(run.startedAt,timing,run.step));
   } else {
     const wait = Math.max(1,Math.floor((now-from)/1000)+ahead,last/1000+1);
     const waits = run.step===1 ? 'primaryWaitSeconds' : 'backupWaitSeconds';
@@ -416,8 +428,7 @@ export function advanceOnCall(state:State,schedules:Schedule[],now:number,channe
         enterLevel(state,alert,run,row,next,now,stepRecords);
       }
       if(run.state==='running')recordDue(alert,run,now,Date.parse(run.endsAt)-1,{due,channels});
-      onceEach(due,alert);
-      if(run.state==='running')endEmptyStep(run,now,channels);
+      if(run.state==='running')endEmptyStep(state,run,schedules,now,channels);
       continue;
     }
     const second = Date.parse(run.secondStepAt), ends = Date.parse(run.endsAt);
@@ -430,7 +441,7 @@ export function advanceOnCall(state:State,schedules:Schedule[],now:number,channe
       run.step = 2;run.outcome = `Step 2 (${run.policy.secondStep} on call) recorded`;
     }
     recordDue(alert,run,now,ends-1,{due,channels});
-    if(now<ends){endEmptyStep(run,now,channels);continue;}
+    if(now<ends){endEmptyStep(state,run,schedules,now,channels);continue;}
     const named = run.policy.thirdStep;
     if(named&&run.step===2) {
       for(const r of run.records)if(r.state==='pending'){r.state='stopped';r.outcome='Step 2 wait ended';}
@@ -441,7 +452,7 @@ export function advanceOnCall(state:State,schedules:Schedule[],now:number,channe
     }
     if(now>=Date.parse(run.endsAt)&&!goesOn(alert,run))end(run,'completed',now,`Escalation ended after step ${run.step}; nobody else is paged`);
   }
-  return due;
+  return onceEach(due);
 }
 export function holdOnCall(state:State) {
   for(const alert of state.alerts)if(alert.onCall?.state==='running')end(alert.onCall,'stopped',Date.now(),'Restored inactive; will not resume');
