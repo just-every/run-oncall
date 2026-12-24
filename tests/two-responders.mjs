@@ -435,6 +435,16 @@ async function exercise(w) {
   assert.equal(passes.pages[0].detail,'Waited for the mail service; sent as one page with others for the same person')
   await ack('Two passes')
   assert.equal((await w.renewPolicy()).status,200)
+  // The minute job stood still until the whole escalation was over. Whoever it owed a page gets one, once.
+  await trigger('Stood still')
+  await tick()
+  await trigger('Stood still from the start')
+  await advance(600)
+  await check('Stood still',[primary,[1,1,'sent'],[2,0,'sent'],[2,1,'sent']])
+  await check('Stood still from the start',[[2,0,'sent'],[2,1,'sent']])
+  await ack('Stood still','closed')
+  await ack('Stood still from the start','closed')
+  assert.equal((await w.renewPolicy()).status,200)
   console.log('PASS relay outage holds each page until the relay answers, sends it once and ends with an acknowledgment')
   for(const name of ['Revoked','Stop','Uncertain','Opt out']){
     await trigger(name)

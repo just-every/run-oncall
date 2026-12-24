@@ -13,6 +13,9 @@ export function stepEnd({run, record}: DuePage) {
   return run.policy.secondStep === 'direct' ? Date.parse(run.endsAt) : boundary(run.startedAt, run.policy, record.step);
 }
 
+/** The sweep that recorded this page also ended its level, because the minute job had stood still. */
+const overtaken = ({run, record}: DuePage) => run.state !== 'running' || run.step !== record.step;
+
 export function inWindow({page, waiting}: Claim, now: number) {
   const {run, record} = page, policy = run.policy, direct = policy.secondStep === 'direct';
   const from = boundary(run.startedAt, policy, record.step - 1);
@@ -22,9 +25,9 @@ export function inWindow({page, waiting}: Claim, now: number) {
   if (!currentRecord(run, record)) return false;
   if (waiting) return due <= recorded && recorded <= now;
   if (!(from <= due && due <= recorded && (recorded < end || handedOver(run, record)) && recorded <= now)) return false;
-  // A late rota sweep collects previously due *first* pages before it advances.
-  if (!direct) return true;
-  return run.state === 'running' && run.step === record.step && now < end && end === boundary(run.startedAt, policy, record.step);
+  // A late sweep collects previously due *first* pages before it advances.
+  if (!direct || overtaken(page)) return true;
+  return now < end && end === boundary(run.startedAt, policy, record.step);
 }
 
 export const activeOwner = `SELECT m.member_id FROM oa_operators o JOIN operator_members m ON m.operator_id=o.id
@@ -37,7 +40,7 @@ export const activeOwner = `SELECT m.member_id FROM oa_operators o JOIN operator
 export function eligibility(env: Bindings, channel: PageChannel, claim: Claim) {
   const {page: {alert, run, record}, waiting} = claim;
   const direct = run.policy.secondStep === 'direct' ? run.policy : null;
-  const current = direct && !waiting, authority = pageAuthority(alert);
+  const current = direct && !waiting && !overtaken(claim.page), authority = pageAuthority(alert);
   const sql = `SELECT 1 FROM oc_alerts a JOIN oc_members m ON m.id=d.member, json_each(a.data,'$.onCall.records') r
     WHERE a.id=d.alert AND d.alert=? AND d.member=? AND d.step=? AND d.revoked=0
       AND json_extract(a.data,'$.generation') IS ? AND json_extract(a.data,'$.service')=?
