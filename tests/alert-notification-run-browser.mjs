@@ -69,6 +69,12 @@ export async function alertNotificationRunBrowser(page,context,{worker,setTime})
   await expect(page.getByRole('button',{name:'Acknowledge',exact:true})).toHaveCount(0);
   view=await read(alert);assert.equal(view.status,'answered');assert.ok(view.records.every(r=>r.status==='answered'));
   section=await open(alert);await expect(section.getByRole('listitem').nth(1)).toContainText('Answered');await proof('answered');
+  // The front page says whose each open alert is: who answered, or who was asked and has not.
+  await page.goto(worker.origin+'/on-call');
+  const openAlerts=page.getByRole('region',{name:'Open alerts',exact:true});
+  await expect(openAlerts).toContainText('Synthetic support alert two-rules · '+actor.name+' has it');
+  await expect(openAlerts).toContainText('Synthetic support alert no-rule · '+primary.name+', not answered yet');
+  await proof('front-page');
   // No sender is connected, so the primary's wait is not waited out: the next minute records the actual backup.
   await request('/api/members/'+primary.id+'/notification-rules',{revision:2,contacts,rules});
   await send('backup-step');const second=await find('backup-step');
