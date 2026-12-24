@@ -418,6 +418,24 @@ A key never opens imports, membership, credentials, endpoints, privacy erasure, 
 
 A held call answers with the approval link. When Oncall is linked to a Business, the answer also carries `business_request`: a Business `tool` and its `arguments`. Pass the arguments unchanged to that tool once, then pass the need it returns to `session.report`. The request then stands on the owner's Today. In protocol `2026-07-28` it is `_meta["com.runeditrun/business-request"]`; in `2025-11-25` it is `business_request` in the answer. A call made with the owner's own key has none, because that agent does not work for the Business. Wait for the decision and do not start the action again.
 
+### When it can't wait for the owner's next look
+
+Oncall pages the people on call. It does not tell the owner of the Business about anything else that is urgent, such as an incident nobody answers although everybody was paged, or mail that no longer goes out. An agent that works for a Business can do that there: call `session.report` there with this as `need`.
+
+```json
+{"kind":"cannot_wait","about":"customer","request_id":"oncall-checkout-down",
+ "words":"Checkout has been down for 20 minutes and nobody has answered.",
+ "because":"Customers can't pay until somebody looks, and everyone on the rota was paged.",
+ "where":"Oncall, the open incident Checkout is down."}
+```
+
+- Send it only when the Business's own `session.report` lists `cannot_wait`. An older Business refuses it with a 400; use an ordinary need there.
+- Judge it yourself. The word "urgent" in an alert is no reason. Say in `because` what stops or is lost if the owner reads this tonight.
+- First do what you may do: [page the person on call](#page-the-person-on-call), or prepare the answer and say where it is.
+- `about` is `customer`, `money`, `safety` or `deadline`. `request_id` names the trouble, so keep it when you report the same one again.
+- `cannot_wait` in the answer says what reached the owner. `today_only` means that no mail goes to them.
+- Take it back when it is over, with `withdraw` set to `[{"class":"cannot_wait","request_id":"oncall-checkout-down"}]`. Something new gets an ID of its own.
+
 On an app linked to a Business, a yes needs the person themselves. The owner opens Oncall from their Business, uses an emailed sign-in link, or uses a passkey; a teammate signs in with their password. Somebody who came in through the installation claim or `rer signin` can read every request and press Pause, but Approve, Decline, Resume, a new key and the import switch answer 403 `person_proof_required`. The page then offers **Open from your Business**, which needs no email. A teammate who was signed in before this version signs in once more before their next decision.
 
 ## People and credentials
