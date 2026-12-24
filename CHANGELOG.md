@@ -1,3 +1,64 @@
+# 0.5.93 · 2026-12-24
+
+An answer to a page always counts. When nobody at a step can be told, the next person is paged at once. And a monitor outside Oncall can see whether pages leave.
+
+**When something breaks**
+
+- **Your answer goes through.** 0.5.92 could refuse an **Acknowledge** because something else about the incident had changed in the meantime. Now it counts. It is still refused after a merge, or when the incident was given to somebody else.
+- **The next person is paged at once** when nobody at a step can be told: nobody is on call, the person has no rule or has stopped their pages, or their address is refused. Before, Oncall kept the whole wait first. It goes on by one step a minute, so a storm of alerts does not page everybody together.
+- **If the minute job stood still**, everybody whose turn passed meanwhile is paged when it runs again, once each. This now holds for imported escalations too.
+- **A reminder needs one opt-in.** Somebody who turned on email pages for one rule gets their later mails for the same address as well. The page they confirm says when each would come.
+
+**Watch Oncall from outside**
+
+- Under **Settings → Readiness**, an administrator finds a private address for a monitor. It answers `pages-ok`, or says that pages wait or that nobody answered. Point a monitor that can call people at it, because Oncall cannot tell you itself when it stands still. [How to set it up](https://run-oncall.com/docs/paging#watch-oncall-from-outside).
+
+**Fewer texts, and more word when mail is down**
+
+- **A text whose answer is lost goes out less often.** The text service may have delivered it, so Oncall sends it again until somebody answers. That was every 5 minutes for up to a day. Now it is about 14 texts in the first hour of an alert and then one every 30 minutes: 61 in a day instead of 291. A new alert or another person starts at the first pace.
+- **The owner gets up to three texts, not one,** while mail does not work and nobody has answered: one can be slept through. When only the text service's answer was late, the same notice goes three times and then once an hour.
+
+**Smaller things**
+
+- Open alerts on the front page say whose they are.
+- The homepage and the page about running Oncall now say exactly which schedules can be brought over, what the private calendar shows, and that a copy on your own computer sends no email.
+- The demo and the shift reminder no longer offer a telephone call. Oncall pages by email and text only. A reminder channel you saved before stays until you change it.
+- The agent guide says how an agent tells the owner in their Business when something can't wait.
+
+In 1,200 made-up nights with failing mail and texts, no open alert was left untold when somebody could have been told, as in 0.5.92. 0.5.92 refused 128 answers in them, and this version none.
+
+Limits:
+
+- Oncall never phones. Texts go to the installation owner only. Give everybody on call an email rule and a phone that wakes them, or keep a pager that calls.
+- If the text service delivers texts but its answers are lost, copies still come until somebody acknowledges the alert, it is over, or a day has passed. Once it works again, a waiting text can take up to 30 minutes.
+- When every address of everybody on call is refused, nobody can be told. The alert says so, and the owner hears it only if texts work.
+- While the database is down, the monitor address answers with an error, so the monitor alarms.
+
+### Upgrade from 0.5.92
+
+Upgrade from v0.5.92 at any time. Save the code and a consistent backup of the stores. Keep the deployment identity, settings, bindings and grants. There is no migration.
+
+The upgrade itself pages nobody. In a rehearsal with open, answered and recovered alerts and a failing text relay, no switch forward, back and forward again sent a page for anything that was answered or over. Pages that wait are still sent. If answers are being refused or mail or texts fail now, do not wait: this version is the cure.
+
+Keep a protected archive, the project pin at rer 0.2.282 and the installed launcher at 0.2.282 or later. For hosted D1, record a Time Travel bookmark and serving Worker version immediately before the upgrade. Keep the present pager primary until your own rehearsal has paged each person.
+
+Keep `scripts/installer/restore.mjs` and its call in `scripts/installer/local.mjs` while the pin is rer 0.2.282. That version by itself accepts an archive made before something was erased and would bring it back.
+
+After the upgrade:
+
+1. Refresh tool discovery.
+2. Set up the monitor. An administrator copies the address from **Settings → Readiness**, or read it with `oncall.automation.read` and `kind` set to `monitor`. Look for the word `pages-ok`. The address ends in a secret: put it in the monitor only, never in a ticket, a chat or a log. **Renew address** ends the old one at once.
+3. A person's acknowledgement that carries an older incident revision is now accepted while nobody has acknowledged the incident yet and nobody else holds it. Every other change still needs the present revision, and so does an agent's. An incident that was merged or given to somebody else answers 409: read it again and decide anew.
+4. Read a text with status `retry` and no answer as waiting. After the first hour it goes out every 30 minutes. Do not page the same person again for it.
+5. Tell the owner that they can now get up to three texts while mail is down, and that the person after an unreachable one is paged a minute later instead of after the saved wait. Check with `oncall.policies.read_rota` who that is.
+6. Add `cannot_wait` to a report only when the Business's own `session.report` lists it. See **When it can't wait for the owner's next look** in `docs/agents.md`.
+
+### Return to 0.5.92
+
+Use the same stores and bindings. No data changes, nothing has to be done first, and pages that wait are still sent. The monitor address stops answering with `pages-ok`, so point that monitor at `GET /health` meanwhile; the same address works again after the next update. A text whose answer is lost goes every 5 minutes again, also after the first hour, and every minute if a gateway reports the time-out. A step in which nobody can be told keeps its whole wait, an imported escalation forgets people whose turn passed while the minute job stood still, and the owner gets one text while mail is down.
+
+The guide `docs/going-back.md` says the same, and what earlier versions need besides. Neither going back nor coming forward again pages anybody by itself. Keep incidents, pages, approvals and receipts. Never rewind the store, replay work or resend a page.
+
 # 0.5.92 · 2026-12-23
 
 When something breaks, somebody is told, or you hear that nobody could be reached. And the first question of an agent reaches you at once.
