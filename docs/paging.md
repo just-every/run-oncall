@@ -11,7 +11,7 @@ Oncall does not watch your site itself. You need a monitor that notices a fault 
 3. On the rota page, open **Paging policy**. Set in seconds how long Oncall waits for the first person, then choose **Page the backup after these waits**. Until you save them, the backup is never paged.
 4. Rehearse with a **critical** event: a warning has low urgency and does not use a high-urgency rule. Watch the mail arrive on each phone, open its link there and sign in. Let the first person stay silent once, so you see the backup's page too.
 
-A due page leaves on the next full minute. Each person gets one mail per rule. If the backup stays silent too, the run ends and nobody else is paged until the rota changes hands. Let the sender's mail ring at night in your phone's own settings.
+A due page leaves on the next full minute. Each person gets one mail per rule. Someone who sleeps heavily can be [mailed again](#mail-somebody-again-until-they-answer). If the backup stays silent too, the run ends and nobody else is paged until the rota changes hands. Let the sender's mail ring at night in your phone's own settings.
 
 ## Answer a page
 
@@ -32,7 +32,7 @@ With `MAIL_PROVIDER=rer`, leave the stock `MAIL_RECIPIENTS=owner` setting in pla
 1. The owner saves their own email rule. For a teammate, propose the exact email address in the same Business using `team.contact.ask`. The owner allows it and the recipient confirms it. This establishes relay permission only.
 2. Use an active responder or administrator. An agent can use `oncall.responders.create` with the required sponsor statement. That creates a held immediate high-urgency rule with no password. For an existing member, save an email contact and a high-urgency rule with zero delay. Keep any imported rules held until the person chooses.
 3. In **Settings → Team**, open **Contact methods and notification rules** for that person. The member or an administrator can select **Request email opt-in** on the saved rule. This sends one request to that mailbox. The equivalent authenticated request is `POST /api/members/:id/request-email-choice` with the current rule ID and revision, for example `{"rule":"page-1","revision":1}`. An agent can send the same request with `oncall.policies.request_email_choice`, at most once every 24 hours and never after the person stops pages. A 202 confirms relay acceptance only.
-4. The recipient opens the private link and selects **Turn on email pages** within 24 hours. Opening the link alone changes nothing. The choice enables only immediate high-urgency email for that rule. The link itself grants no sign-in or workspace access. Keep the link to **Stop email pages**, including after the opt-in window. Stopping retires the link. A new request cannot turn the rule on.
+4. The recipient opens the private link and selects **Turn on email pages** within 24 hours. Opening the link alone changes nothing. The choice covers that rule and the person's [later high-urgency rules](#mail-somebody-again-until-they-answer) for the same contact, and the page says when each would send. The link itself grants no sign-in or workspace access. Keep the link to **Stop email pages**, including after the opt-in window. Stopping retires the link. A new request cannot turn the rule on.
 5. When a page arrives, a Responder with no password and no company sign-in follows **Sign in and open** in the mail and presses **Sign in and open the alert**. That signs them in on that device for 12 hours with a Responder's rights. Each link works once, within 12 hours, and only while that address is still opted in. The next page brings a new link. **Open alert** below it is the ordinary link, for a device that is already signed in. Everyone else gets only that link and signs in as before.
 6. Check `oncall.policies.read_rota`. Its `now` says who a new alert of each severity would page, how and when, also for a rota with no saved escalation. `save_rota` checks both levels and refuses unreachable people unless you explicitly name them in `acceptUnreachable`. That exception saves coverage only. A direct group uses its own levels as described below.
 
@@ -44,7 +44,7 @@ With SendGrid, Resend or Cloudflare and unrestricted mail, a saved high-urgency 
 
 There are two ways to let that person in before their first shift:
 
-* Select **Ask … to confirm** there, or **Ask to confirm mailbox** on their rule in **Settings → Team**. An agent can use `oncall.policies.request_email_choice`. The person opens the private link in their own mailbox and selects **Confirm this mailbox** within 24 hours. From then on every page mail for that rule carries **Sign in and open**, with the limits described in step 5 above. The same link stops their pages.
+* Select **Ask … to confirm** there, or **Ask to confirm mailbox** on their rule in **Settings → Team**. An agent can use `oncall.policies.request_email_choice`. The person opens the private link in their own mailbox and selects **Confirm this mailbox** within 24 hours. From then on every high-urgency page mail to that contact carries **Sign in and open**, with the limits described in step 5 above. The same link stops their pages.
 * Set a password for them under **Member actions → Reset password**, and give it to them yourself.
 
 Pages keep going out while a request is open. Changing the person, their contacts or their rules retires the confirmation, and they appear in the list again. A new mail key or sender address does not. Nothing is sent, and no page changes, until somebody asks.
@@ -78,6 +78,36 @@ A rota escalation pages the primary, then the backup, and then it ends. To add o
 * It needs a second step, so an escalation with only a primary step cannot have one.
 
 An earlier version of Oncall does not know this step: see [what to do before you put one back](going-back.md#put-back-an-earlier-version-of-oncall).
+
+### Mail somebody again until they answer
+
+Each email rule sends one mail. Give a person high-urgency rules with delays of 0, 2 and 4 minutes for the same email contact, and Oncall mails them three times unless somebody acknowledges first. The delays count from the start of their step, so a backup with the same rules gets theirs after the primary wait. A rule whose delay is as long as the step's wait, or longer, is skipped. With [one page for an outage](#one-page-for-an-outage), the later mails go out once for the whole outage.
+
+Add the two later rules in **Settings → Team**. An agent reads the revision and the contact ID with `oncall.policies.read_notifications`, then calls `oncall.policies.add_notifications` once:
+
+```json
+{
+  "member": "pat",
+  "revision": 1,
+  "texting": false,
+  "contacts": [],
+  "rules": [
+    {"id": "page-2", "contact": "email-1", "delayMinutes": 2, "urgency": "high", "enabled": false},
+    {"id": "page-3", "contact": "email-1", "delayMinutes": 4, "urgency": "high", "enabled": false}
+  ],
+  "idempotency_key": "pat-mail-again-1"
+}
+```
+
+With Business mail a teammate then has to agree. **If they had opted in before, their pages stop until they do**, so ask at once. Select **Request email opt-in** on the immediate rule, or call `oncall.policies.request_email_choice` with that rule and the revision from the last answer:
+
+```json
+{"member": "pat", "rule": "page-1", "revision": 2, "idempotency_key": "pat-ask-1"}
+```
+
+The mail and its page say when Oncall would mail them: at once, and again after 2 and 4 minutes while nobody has answered. The person presses **Turn on email pages** once, which turns on all three rules. **Stop email pages** turns all three off, and any change of their rules or address ends the choice. The installation owner needs no opt-in: they save and turn on their own rules in **Settings → Team**.
+
+With your own mail service, leave `enabled` out and the mails start without a choice. If the person has no password, [ask them to confirm the mailbox](#sign-in-from-a-page-with-your-own-mail-service) afterwards, so that each mail can sign them in.
 
 ### One page for an outage
 
