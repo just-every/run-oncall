@@ -371,7 +371,8 @@ async function scenario(mode) {
       const wrong=await ask('page-2');refused(wrong,'email_choice_unavailable');assert.equal(reason(wrong),'ask_with_the_immediate_rule')
       saved(await ask('page-1'))
       const times='at once, and again after 2 and 4 minutes while nobody has answered'
-      assert.ok(choiceText.includes(times),'The person reads when they would be mailed before they agree');assert.deepEqual(await choose('read'),{times})
+      assert.ok(choiceText.includes(times),'The person reads when they would be mailed before they agree');
+      if(mode==='owner')assert.ok(choiceText.includes('no page is mailed to you, also if you turned it on before'),'And that their earlier choice no longer pages them');assert.deepEqual(await choose('read'),{times})
       const notifications=async()=>saved(await call('oncall.policies.read_notifications',{member:'dana-deep'}))
       assert.deepEqual((await notifications()).rules.map(rule=>rule.enabled),[true,false,false],'Reading the page turns nothing on')
       assert.deepEqual(await choose('on'),{enabled:true})
