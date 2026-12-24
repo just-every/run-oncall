@@ -661,6 +661,25 @@ async function exercise(w) {
   await advance(300)
   await advance(300)
   assert.equal(receipts.length,settled,'its own answer ends its pages')
+  // One joins while the person who was paged has the incident open. Their answer counts, for what they had read.
+  await advance(3600)
+  await trigger('Opened')
+  await tick()
+  const read=(await inspect('Opened')).incident
+  await trigger('Joined unseen')
+  receivers.get(addresses[0]).next={status:403,accepted:false}
+  await api('command',{type:'transition',incident:read.id,revision:read.revision,state:'acknowledged',summary:'Taking responsibility'})
+  const unseen=(await inspect('Joined unseen')).incident
+  assert.deepEqual([unseen.id,unseen.state],[read.id,'acknowledged'])
+  assert.ok(unseen.timeline.some(entry=>entry.text.startsWith('Joined unseen joined after this incident was opened to answer it')))
+  assert.ok(!unseen.timeline.some(entry=>entry.text.startsWith('Opened joined')))
+  await advance(60)
+  assert.deepEqual([receipts.at(-1).address,receipts.at(-1).status],[addresses[0],403])
+  await advance(60)
+  assert.deepEqual([receipts.at(-1).address,receipts.at(-1).text.startsWith('Joined unseen')],[addresses[1],true],'somebody hears of what the answer did not name')
+  await api('archive')
+  const own=(await api('state')).alerts.find(alert=>alert.key==='Joined unseen')
+  assert.equal(ok(await w.request('/api/triage/bulk',{action:'acknowledge',items:[{kind:'alert',id:own.id,revision:own.revision}],confirmedCount:1,reason:'Taking it',evidence:'',operationId:randomUUID()},w.cookie)).results[0].ok,true)
   await api('command',{type:'service',id:service,field:'pageTogether',from:(await api('state')).services.find(row=>row.id===service).pageTogether.minutes,to:null})
   console.log('PASS an alert that joins an answered outage is told to the person who answered, or pages the backup when that mail is refused')
 

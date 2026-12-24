@@ -195,6 +195,17 @@ export function sharedIncident(state: State, alert: Alert, now: number): Inciden
 }
 export const joinedKind = 'alert-joined';
 export const joinedId = (alert: Alert) => joinedKind + ':' + alert.id;
+const unseenKind = 'alert-unseen', unseenId = (alert: Alert) => unseenKind + ':' + alert.id;
+/** Whether the person who acknowledged this incident had opened it before the alert joined. */
+export const wasUnseen = (incident: Incident, alert: Alert) => incident.timeline.some(entry => entry.id === unseenId(alert));
+/** Notes which alerts joined in the last `changes` changes of an incident: whoever acknowledges it as it was before them has
+ * not seen those. Each join is a change of its own, so among a few more this names every one of them. */
+export function noteUnseen(state: State, incident: Incident, changes: number, actor: string, at: string) {
+  const joined = new Set(incident.timeline.filter(entry => entry.kind === joinedKind).slice(-changes).map(entry => entry.id));
+  for (const alert of state.alerts) if (joined.has(joinedId(alert)) && incident.alerts.includes(alert.id) && !wasUnseen(incident, alert))
+    incident.timeline.push({id: unseenId(alert), at, actor, kind: unseenKind,
+      text: `${state.events.find(event => event.id === alert.events[0])!.title} joined after this incident was opened to answer it, so Oncall makes sure that the person who answered hears of it`});
+}
 
 const released = new WeakMap<State, Set<string>>();
 /** Whether this request took the alert out of a shared answer, so its raise may page. */
