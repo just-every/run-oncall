@@ -89,18 +89,22 @@ export function rotaPolicyTools(env:Bindings):ToolDefinition[] {
     description:'Read the saved primary-then-backup escalation for a service and the person named after them, if any, each level’s people, whether the installation can reach each one now, and signIn: whether they can sign in to answer. For signIn false, '+wayIn+'. With or without a saved escalation, now says who a new critical, warning or info alert would page, how and when, and paging says whether the installation can page at all.',
     inputSchema:input({service:string},['service']),
     classify:async(args,ctx)=>{await nativeAccess(env,ctx,'policies:read',undefined,true);return [...standard,...peopleFacts]},
-    run:(args,ctx)=>nativeCall(async()=>{
-      const {access,snapshot}=await load(env,ctx,'policies:read',true)
-      const service=String(args.service)
-      if(!access.state.services.some(x=>x.id===service))throw new ToolRefusal('not_found')
-      const policy=snapshot.archive.policies.find(x=>policyServices(x).includes(service))??null
-      const levels=policy?await levelsOf(env,access.state,snapshot.archive.schedules.find(x=>x.id===policy.scheduleId)!,policy):[]
-      const now=await alertReach(env,snapshot,service,ctx.now())
-      // A relay round trip may cross a rule edit, revoked sponsor or rota change.
-      if(!await env.DB.prepare('SELECT 1 WHERE '+access.guard.sql+
-        ' AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)')
-        .bind(...access.guard.values,access.state.revision,snapshot.revision).first())throw new ToolRefusal('revision_conflict')
-      return {result:{policy,levels:levels.map(l=>({...l,people:l.people.map(x=>({...x,name:name(access.state,x.member)}))})),...pagingConfiguration(env),now}}
-    }),
+    // Something saved while the first look was under way does not refuse a read: it looks once more.
+    run:(args,ctx)=>nativeCall(()=>readRota(env,ctx,String(args.service)).catch(error=>{
+      if(error instanceof ToolRefusal&&error.code==='revision_conflict')return readRota(env,ctx,String(args.service))
+      throw error
+    })),
   }]
+}
+async function readRota(env:Bindings,ctx:ToolContext,service:string) {
+  const {access,snapshot}=await load(env,ctx,'policies:read',true)
+  if(!access.state.services.some(x=>x.id===service))throw new ToolRefusal('not_found')
+  const policy=snapshot.archive.policies.find(x=>policyServices(x).includes(service))??null
+  const levels=policy?await levelsOf(env,access.state,snapshot.archive.schedules.find(x=>x.id===policy.scheduleId)!,policy):[]
+  const now=await alertReach(env,snapshot,service,ctx.now())
+  // A relay round trip may cross a rule edit, revoked sponsor or rota change.
+  if(!await env.DB.prepare('SELECT 1 WHERE '+access.guard.sql+
+    ' AND EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND revision=?)')
+    .bind(...access.guard.values,access.state.revision,snapshot.revision).first())throw new ToolRefusal('revision_conflict')
+  return {result:{policy,levels:levels.map(l=>({...l,people:l.people.map(x=>({...x,name:name(access.state,x.member)}))})),...pagingConfiguration(env),now}}
 }
