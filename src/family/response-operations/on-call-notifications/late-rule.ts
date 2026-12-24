@@ -1,11 +1,10 @@
 import type {Alert, State} from '../domain.ts';
 import {boundary, totalSteps} from './direct.ts';
 import {currentRecord, stepBase} from './epoch.ts';
-import {pageChannel, type EnabledChannels, type OnCallRecord, type OnCallRun} from './model.ts';
+import {pageChannel, sends, type EnabledChannels, type OnCallRecord, type OnCallRun} from './model.ts';
 import {untold} from './untold.ts';
 
 const minute = 60_000, iso = (at: number) => new Date(at).toISOString();
-const sends = ({contact}: OnCallRecord, channels: EnabledChannels) => {const channel = pageChannel(contact);return !!channel && channels[channel];};
 /** Rules of the people an escalation asked whose time comes after the wait of their step. Somebody asked again in a later
  * step has the rule there. A rule for a channel that is off can reach nobody. */
 const lateRules = (run: OnCallRun, channels: EnabledChannels) => run.records.filter(record => currentRecord(run, record) && sends(record, channels)

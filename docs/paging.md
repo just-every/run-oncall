@@ -104,9 +104,19 @@ What waits for one person about one alert, or about [one outage](#one-page-for-a
 | Took the message | Nothing more. The page is sent. |
 | Answered with an error (a 5xx status), asked Oncall to slow down (429), or the Business relay gave no answer about the address | Tries again the next minute. When the text relay names a time, Oncall waits until then. |
 | Gave no answer after the message was handed over: a time-out, a lost connection, a missing receipt, or Oncall was interrupted | Tries again after 1 minute, then after 2, then every 5 minutes. The first message may have arrived, so somebody can get the page twice. That is a smaller harm than nobody hearing. |
-| Refused the address, the number, the sender or the key | Does not try again. The page log gives the reason. If nobody else was told at that step, the next person is paged the next minute instead of after the saved wait. |
+| Refused the address, the number, the sender or the key | Does not try again. The page log gives the reason. |
 
 A text costs money and wakes people, and the relay cannot tell a copy from a new text. So a text that may have arrived is sent again only while no other message about its alert is known to have reached the same person. An owner with an email rule and a text rule therefore gets no second text once the mail went out. With texts alone, copies are possible until somebody answers. If the relay delivers every text and each of its answers is lost, that is about 12 texts an hour for one alert, and about one a minute for several, for up to a day. Acknowledging an alert ends its texts.
+
+A step in which nobody can be told ends at once, and the next person is paged the next minute instead of after the saved wait. That happens when:
+
+- nobody is on call for the step, or the person named for it can no longer be paged;
+- the person has no notification rule for the alert's urgency, has not opted in to email pages, or has stopped them;
+- nothing here can send to their contact, such as a phone number;
+- their first rule comes later than the wait of the step;
+- the mail service refused their page, or the text relay refused their text.
+
+The saved wait stays when a page was sent, may have arrived or is still being tried, by mail or by text, and when another rule of that person is still to come in the step. The last step always keeps its time, because nobody follows it. If nobody was reached by then, it also waits for a [rule that comes later](#when-nobody-could-be-told), whichever step that rule belonged to.
 
 Waiting pages stop at once when the alert is acknowledged, closed or recovered, when its pages are put on hold (the end of the hold pages again) or its urgency changes, or when the person may no longer be paged. Oncall gives up after 24 hours. An earlier version of Oncall gives most of them up: see [what to do before you put one back](going-back.md#put-back-an-earlier-version-of-oncall).
 
