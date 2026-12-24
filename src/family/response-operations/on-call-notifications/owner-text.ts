@@ -14,21 +14,25 @@ const reached = "(n.status='sent' OR n.detail='Text relay outcome unknown')";
 export const alertTitle = (state: State, alert: Alert) =>
   (state.events.find(event => event.id === alert.events[0])?.title ?? 'Alert').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80);
 
+/** The notices of this kind the owner got, or may have got, since then. `at`: the sweep that wrote it. */
+export const notices = async (db: D1Database, kind: string, since: number) =>
+  (await db.prepare(`SELECT CAST(substr(n.id,?) AS INTEGER) AS at,n.created_at AS made,n.status FROM oc_page_deliveries n
+    WHERE n.id GLOB ? AND n.created_at>=? AND ${reached} ORDER BY n.created_at`).bind(`sms:${kind}:`.length + 1, `sms:${kind}:*`, since).all<{at: number; made: number; status: string}>()).results;
 /** When the owner last got a notice of this kind. */
 export const lastNotice = (db: D1Database, kind: string) =>
   db.prepare(`SELECT max(created_at) AS at FROM oc_page_deliveries n WHERE n.id GLOB ? AND ${reached}`).bind(`sms:${kind}:*`).first<number>('at');
 
 /** A notice to the installation owner: that something about paging does not work, never a page. `since`: no notice of this
- * kind has gone out from then on. `still`: what has to hold when the request starts. */
-type Notice = {kind: string; since: number; alert: Alert; words: string; still: {sql: string; values: unknown[]}};
+ * kind has gone out from then on. `gap`: how long after any other of this kind. `still`: what has to hold when the request starts. */
+type Notice = {kind: string; since: number; gap?: number; alert: Alert; words: string; still: {sql: string; values: unknown[]}};
 /** The text relay knows the owner's confirmed mobile. Nobody else can be told this way. False when no text was started. */
-export async function textOwner(db: D1Database, env: Bindings, relay: TextRelay, at: number, {kind, since, alert, words, still}: Notice): Promise<boolean> {
+export async function textOwner(db: D1Database, env: Bindings, relay: TextRelay, at: number, {kind, since, gap = 10 * minute, alert, words, still}: Notice): Promise<boolean> {
   const owner = ownerAddress(env) ?? '', id = `sms:${kind}:${at}`, made = Date.now();
   // A text the relay refused is tried again after ten minutes. The row has no alert, so it is never taken for a page.
   const claimed = await db.prepare(`INSERT OR IGNORE INTO oc_page_deliveries(id,status,attempts,next_attempt,created_at,updated_at)
     SELECT ?,'sending',1,?,?,? WHERE ${allowed} AND NOT EXISTS(SELECT 1 FROM oc_page_deliveries n WHERE n.id GLOB ?
-      AND (n.created_at>? OR n.created_at>=? AND ${reached}))`)
-    .bind(id, at, made, made, owner, `sms:${kind}:*`, at - 10 * minute, since).run();
+      AND (n.created_at>? OR n.status<>'sent' AND n.created_at>? OR n.created_at>=? AND ${reached}))`)
+    .bind(id, at, made, made, owner, `sms:${kind}:*`, at - gap, at - 10 * minute, since).run();
   if (!claimed.meta.changes) return false;
   const text = `${words}\n${new URL(pageLink(alert, alert.onCall!).path, env.AUTH_ORIGIN).href}`;
   const bucket = hour(at), starts = pageStarts(env.DB);
