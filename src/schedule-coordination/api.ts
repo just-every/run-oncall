@@ -54,8 +54,10 @@ export function installScheduleCoordination(api:any,body:(c:any)=>Promise<any>){
    if(row){if(input.revision!==row.revision)fail('Policy changed; reload',409);row.data.swapApproval=input.swapApproval;row.active=true;row.revision++;}
    else row=record(s.workspace,'policy',actor.id,{schedule:input.schedule,swapApproval:input.swapApproval});
   }else if(input.action==='reminder'){
-   if(!Number.isSafeInteger(input.leadMinutes)||input.leadMinutes<0||input.leadMinutes>10080||!['email','sms','voice','push'].includes(input.channel))fail('Choose 0–10,080 lead minutes and a channel');
+   if(!Number.isSafeInteger(input.leadMinutes)||input.leadMinutes<0||input.leadMinutes>10080||typeof input.channel!=='string')fail('Choose 0–10,080 lead minutes and a channel');
    row=records(s.workspace).find(r=>r.kind==='reminder'&&r.member===actor.id);
+   // Oncall sends mail and texts only. A channel that was saved before stays until its owner picks another.
+   if(!['email','sms',row?.data.channel].includes(input.channel))fail('Choose email or sms');
    if(row){if(input.revision!==row.revision)fail('Reminder changed; reload',409);row.data={leadMinutes:input.leadMinutes,channel:input.channel};row.active=true;row.revision++;}
    else row=record(s.workspace,'reminder',actor.id,{leadMinutes:input.leadMinutes,channel:input.channel});
   }else if(input.action==='subscribe'){

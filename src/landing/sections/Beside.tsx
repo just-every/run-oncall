@@ -5,10 +5,10 @@ import { Section } from "../Section";
 
 const steps: [string, string?][] = [
   ["Get the code."],
-  ["Bring your schedules.", "From Opsgenie or PagerDuty."],
+  ["Bring your schedules.", "Simple daily or weekly rotations from Opsgenie, or from a saved PagerDuty export. The preview names any it can't bring."],
   ["Check the preview.", "See every schedule before you import."],
 ];
-const mapped = [["schedule:", "Checkout"], ["user:", "Priya Shah"], ["user:", "Tom Okafor"]];
+const mapped = [["schedule:", "Checkout"], ["user:", "Priya Shah"], ["user:", "Tom Okafor"], ["user:", "Ana Ruiz"]];
 
 // The same three weeks, as the Opsgenie export has them and as Oncall's preview reads them:
 // the hand-overs line up. Only the preview marks state.
@@ -31,7 +31,7 @@ function MoveInBadge() {
           <Band className="oc-lineup-band" label="Oncall preview" segments={band(["now", "next", "later"])} />
         </div>
         <p className="oc-card-heading">Compatibility review</p>
-        <p className="oc-movein-counts">3 mapped · 0 rejected · 0 with differences</p>
+        <p className="oc-movein-counts">4 mapped · 0 rejected · 2 with differences</p>
         <ul className="oc-movein-rows">
           {mapped.map(([kind, name]) => <li key={name}><span>{kind}</span>{name}<Icon name="check" size={14} /></li>)}
         </ul>

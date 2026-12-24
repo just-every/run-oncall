@@ -153,10 +153,10 @@ After the import has completed:
 1. Under **Imported data**, press **Make schedule live** beside the schedule.
 2. Choose a service already in this workspace. Create it under **Settings → Services** first if needed.
 3. Match every imported person to a different, active responder or admin in this workspace. Create missing members under **Settings → Team** first. Oncall does not guess identities from names or grant access to imported people.
-4. Review those mappings and press **Confirm live schedule · paging OFF**.
+4. Review those mappings and press **Confirm live schedule**.
 5. Open **On call**. The adopted rotation and its overrides now appear there, including now/next and the private calendar. Check the coverage and add a backup if needed.
 
-Adoption preserves the source timezone, calendar hand-overs, validity and overrides. It refuses incomplete imports, missing or erased people, stale revisions, duplicate person mappings and schedule ID collisions. A concurrent member change, undo or erasure stops the write; reload and review again. Imported policies remain paused and paging stays off.
+Adoption preserves the source timezone, calendar hand-overs, validity and overrides. It refuses incomplete imports, missing or erased people, stale revisions, duplicate person mappings and schedule ID collisions. A concurrent member change, undo or erasure stops the write; reload and review again. Imported policies remain paused. Adoption itself pages nobody. From then on a new alert goes to whoever is on call, and Oncall pages them if they have a notification rule and this installation can send.
 
 Adoption is a native edit. Once a schedule is live, **Undo this import** refuses with `NATIVE_EDIT_CONFLICT` ("made live, so this import can no longer be undone") and keeps the adopted schedule and the import. Edit the rota under **On call**. Erasing an imported person affects the paused import and its journal, not the workspace members or the adopted native schedule; manage those separately.
 
@@ -498,4 +498,4 @@ stays OFF, and a local receiving test is not a provider receipt.
 
 One PagerDuty policy and rota retain one imported identity each, regardless of how many source services reference them. The policy retains the source service names and references for review. When making a schedule live, choose its first workspace service and select **Other services sharing this rota**. Optionally choose the **Shared escalation policy** from the reviewed import. One policy and one rota then cover the selected services; no per-service copies are made. Existing workspace services and people must be matched explicitly. Only administrators can change shared coverage.
 
-Adoption of a policy requires its one or two supported steps to reference this same rota. A one-step policy ends after its first wait; it does not invent a second notification. Different-rota targets stay paused for explicit review, as do unsupported repeats and other existing import refusals. Timing differences remain visible in import review. Adoption commits the rota, shared policy and import markers together; an audit or storage failure commits none. Paging remains OFF and no sender is enabled.
+Adoption of a policy requires its one or two supported steps to reference this same rota. A one-step policy ends after its first wait; it does not invent a second notification. Different-rota targets stay paused for explicit review, as do unsupported repeats and other existing import refusals. Timing differences remain visible in import review. Adoption commits the rota, shared policy and import markers together; an audit or storage failure commits none. Adoption enables no sender and pages nobody.

@@ -31,7 +31,7 @@ function Responders() {
 function Override() {
   return (
     <>
-      <p className="oc-mini-heading">UTC override intervals</p>
+      <p className="oc-mini-heading">Cover a shift · Europe/London</p>
       <div className="oc-override">
         <p className="oc-override-label"><b>Primary · Ana Ruiz</b><span>Tue 09:00 → 17:00</span><em>override</em></p>
         <Band
@@ -53,7 +53,7 @@ const week = [["Mon", "12"], ["Tue", "13"], ["Wed", "14"], ["Thu", "15"], ["Fri"
 function Feed() {
   return (
     <>
-      <p className="oc-mini-link"><Icon name="calendar" size={15} />Open private ICS feed (next 7 days)</p>
+      <p className="oc-mini-link"><Icon name="calendar" size={15} />Open private ICS feed</p>
       <div className="oc-week">
         <ol className="oc-week-days" aria-hidden="true">
           {week.map(([day, date]) => <li key={day}>{day}<b>{date}</b></li>)}
@@ -82,7 +82,7 @@ function Incident() {
 const parts: { icon: IconName; label: string; line: string; drawing: ReactNode; tilt: number }[] = [
   { icon: "people2", label: "Primary and backup", line: "Two rotations, each in order.", drawing: <Responders />, tilt: -1.5 },
   { icon: "swap", label: "Swaps", line: "Cover a few hours without touching the rotation.", drawing: <Override />, tilt: 1.5 },
-  { icon: "calendar", label: "Shifts in your calendar", line: "A private feed of the next seven days.", drawing: <Feed />, tilt: -1 },
+  { icon: "calendar", label: "Shifts in your calendar", line: "Subscribe by private link, or download the next seven days.", drawing: <Feed />, tilt: -1 },
   { icon: "incident", label: "Incidents, start to finish", line: "Declare, coordinate and resolve, with every decision kept.", drawing: <Incident />, tilt: 1.5 },
 ];
 

@@ -6,7 +6,7 @@ import { coverage } from './family/response-operations/schedules'
 import { pagingSnapshot } from './paging-store'
 import { workspaceWrite } from './workspace-store'
 
-const channels = ['sms', 'voice', 'push', 'email'] as const
+const channels = ['sms', 'email'] as const
 
 /** Called only inside Base's demo effect guard; ordinary delivery stays OFF. */
 export async function sendDemoPage(c: any, body: (c: any) => Promise<any>) {
