@@ -202,7 +202,7 @@ export function mapping(vendor:Vendor,source:{records:MappingRecord[]},now:numbe
    }
    if(['escalations','escalation_policies'].includes(record.kind)&&['opsgenie','pagerduty','jsm'].includes(vendor)) {
     if(vendor==='pagerduty'&&directSource(value)&&Array.isArray(value.services)&&value.services.length)
-      return {effects:[],unmapped:[{field:'escalation_rules',reason:'Direct user policy retained for workspace adoption. Review its service and responder links there. No paging is enabled.'}]}
+      return {effects:[],unmapped:[{field:'escalation_rules',reason:'Direct user policy retained for workspace adoption. Review its service and responder links there. This escalation arrives paused.'}]}
     const steps=value.rules??value.escalation_rules
     if(!Array.isArray(steps)||!steps.length||steps.length>2)throw Error(`Policy ${label}: missing or more than two steps`)
     if((value.repeat?.count??value.num_loops??0)!==0||value.repeatEnabled)throw Error(`Policy ${label}: repeats are unsupported`)
@@ -217,7 +217,7 @@ export function mapping(vendor:Vendor,source:{records:MappingRecord[]},now:numbe
      const minutes=step.escalation_delay_in_minutes??step.delay?.timeAmount
      if(step.delay&&step.delay.timeUnit!=='minutes')throw Error(`Policy ${label} step ${index+1}: unsupported delay unit`)
      if(!Number.isSafeInteger(minutes)||minutes<0||(minutes===0&&index!==0))throw Error(`Policy ${label} step ${index+1}: delay must be a whole number of at least 1 minute after the first step`)
-     if(minutes===0)differences.push({field:'rules.0.delay',reason:`Policy ${label}: immediate first notification (0 minutes) is mapped to 1 minute in the paused policy. This changes timing; it is not equivalent. The original remains in the journal. No policy is activated and paging stays OFF.`})
+     if(minutes===0)differences.push({field:'rules.0.delay',reason:`Policy ${label}: immediate first notification (0 minutes) is mapped to 1 minute in the paused policy. This changes timing; it is not equivalent. The original remains in the journal. The imported policy stays paused until adopted.`})
      const allowed=['id','condition','recipient','targets','delay','escalation_delay_in_minutes','notifyType','timeRestriction','restrictions']
      const unknown=Object.keys(step).filter(k=>!allowed.includes(k));if(unknown.length)throw Error(`Policy ${label} step ${index+1}: unmapped rules ${unknown.join(', ')}`)
      if(step.notifyType&&step.notifyType!=='default')throw Error(`Policy ${label} step ${index+1}: notifyType ${step.notifyType}`)

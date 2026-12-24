@@ -1,3 +1,4 @@
+import {pagingConfiguration} from '../paging/channels'
 import {sealCredential,sourceCustody} from '../changes/credentials';
 import {runtimeBindings} from '../auth.server';
 import {auditIdentity,auditRefusalCommitted} from '../audit-store';
@@ -13,7 +14,7 @@ const completed=`EXISTS(SELECT 1 FROM ik_provenance p JOIN ik_jobs j ON j.id=p.j
 const uncheckedIntegration=uncheckedTarget('integration');
 const safeSource=(state:State,id:string)=>{const source=state.intakeSources?.find(s=>s.id===id);if(!source||source.routing||!['pagerduty','opsgenie','splunk'].includes(source.provider))fail('Unknown service-bound compatible integration',404);return source};
 function audit(c:any,state:State,source:IntakeSource,kind:string) {
- state.audit.push({id:crypto.randomUUID(),at:source.updatedAt,actor:c.get('actor').id,kind,text:`${kind}: integration ${source.id}; revision ${source.revision}; paging OFF`});
+ state.audit.push({id:crypto.randomUUID(),at:source.updatedAt,actor:c.get('actor').id,kind,text:`${kind}: integration ${source.id}; revision ${source.revision}`});
  auditIdentity(c.env.DB,{source:{kind:'intake-source',id:source.id},subject:{kind:'intake-source',id:source.id}});
 }
 export function installIncumbentKeys(api:any,deps:Dependencies) {
@@ -21,7 +22,7 @@ export function installIncumbentKeys(api:any,deps:Dependencies) {
   const state=await deps.state(c,true);authority(state,c.get('actor'),true);
   const source=safeSource(state,c.req.param('source'));
   const held=await c.env.DB.prepare('SELECT 1 AS supplied FROM oc_incumbent_credentials WHERE source=?').bind(source.id).first();
-  return c.json({source,keySupplied:!!held,paging:'OFF'});
+  return c.json({source,keySupplied:!!held,paging:pagingConfiguration(c.env).paging});
  });
  api.post('/api/intake/incumbent',async(c:any)=>{
   const input=await deps.body(c),state=await deps.state(c,true),actor=c.get('actor');authority(state,actor,true);
@@ -51,7 +52,7 @@ export function installIncumbentKeys(api:any,deps:Dependencies) {
    c.env.DB.prepare(`DELETE FROM oc_intake_credentials WHERE source=? AND ${gate}`).bind(id,token),
    c.env.DB.prepare(`UPDATE move_in_objects SET revision=?,data=? WHERE kind='integration' AND id=? AND ${gate}`).bind('intake-'+token,JSON.stringify(next),importedId,token)]);
   if(result[0].meta.changes!==1){auditRefusalCommitted(c.env.DB);fail('Import, workspace or authority changed; reload',409);}
-  return c.json({source,keySupplied:true,paging:'OFF'},previous?200:201);
+  return c.json({source,keySupplied:true,paging:pagingConfiguration(c.env).paging},previous?200:201);
  });
  api.post('/api/intake/sources/:source/activate-incumbent',async(c:any)=>{
   const input=await deps.body(c),state=await deps.state(c,true);authority(state,c.get('actor'),true);
@@ -73,7 +74,7 @@ export function installIncumbentKeys(api:any,deps:Dependencies) {
    values:[...guard.values,source.id,held.key_digest,held.imported_digest,imported.id,imported.revision,imported.data,imported.id,imported.id]};
   const result=await c.env.DB.batch([...workspaceWrite(c.env.DB,state,state.revision,bound,token),c.env.DB.prepare(`INSERT INTO oc_intake_credentials(source,key_digest,key_custody) SELECT ?,?,? WHERE ${gate} ON CONFLICT(source) DO UPDATE SET key_digest=excluded.key_digest,key_custody=excluded.key_custody`).bind(source.id,digest,await sealCredential(nativeKey,runtimeBindings(c.env).SESSION_SECRET,sourceCustody),token)]);
   if(result[0].meta.changes!==1){auditRefusalCommitted(c.env.DB);fail('Integration or authority changed; reload',409);}
-  return c.json({source,keySupplied:true,nativeKey,paging:'OFF'});
+  return c.json({source,keySupplied:true,nativeKey,paging:pagingConfiguration(c.env).paging});
  });
 }
 

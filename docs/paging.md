@@ -10,7 +10,7 @@ Oncall does not watch your site itself. You need a monitor that notices a fault 
 
 1. Host Oncall with a mail sender. SendGrid, Resend and Cloudflare can page everyone on the rota. With `MAIL_RECIPIENTS=owner` only the owner is paged.
 2. In **Settings → Team**, give each person an email contact and a high-urgency rule with zero delay. Oncall cannot make phone calls: a phone rule is kept but sends nothing. Saving a rule says when it cannot send, and **On call** and **Settings → Team** name everyone on a rota, or with a rule of their own, who cannot be paged today.
-3. On the rota page, open **Paging policy**. Set in seconds how long Oncall waits for the first person, then choose **Page the backup after these waits**. Until you save them, the backup is never paged.
+3. On the rota page, open **Paging policy**. Set in seconds how long Oncall waits for the first person, then choose **Page the backup after these waits**. Without an escalation policy, an otherwise unassigned alert can still email the primary on duty through matching rules. It does not advance to the backup.
 4. Rehearse with a **critical** event: a warning has low urgency and does not use a high-urgency rule. Watch the mail arrive on each phone, open its link there and sign in. Let the first person stay silent once, so you see the backup's page too.
 5. Rehearse once while people sleep, in a week they have agreed to. A mail that rings by day may not wake somebody at night, and Oncall has nothing louder. Somebody it does not wake should not be first or second at night: keep a pager that calls for those nights. Let a [monitor outside Oncall](#watch-oncall-from-outside) call somebody when nobody answers.
 
@@ -205,19 +205,21 @@ The exercise uses the emitted Worker, migrated local D1 and a controlled clock. 
 
 Oncall cannot tell anybody that it has stopped. Let a monitor that does not page through Oncall ask it every minute:
 
-1. An administrator opens **Settings → Readiness** and presses **Show address** under **Watch Oncall from outside**. An agent with an administrator behind it reads the same address with `oncall.automation.read` and `kind` set to `monitor`.
+1. An administrator opens **Settings → Readiness** and presses **Show address** under **Watch Oncall from outside**. An agent with an active administrator sponsor, access to all services and `integrations:read` can read the same address, even with a [Look only key](agents.md#let-your-own-agent-in-with-a-key). Use `oncall.automation.read` and `kind` set to `monitor`.
 2. In the monitor, make a check that requests this address with a plain `GET` and looks for the word `pages-ok` in the answer.
 3. Let it alarm when it gets no answer, a status other than 200, or an answer without that word.
 
-The address ends in a secret, because it says whether anybody is being reached. Keep it in the monitor only. **Renew address** ends the old one at once: put the new one in the monitor straight away, because a wrong or old address answers 404 and says nothing. Restoring an archive ends it too, and so does [putting back an earlier version](going-back.md#put-back-an-earlier-version-of-oncall) for as long as that version runs. The public `GET /health` says only whether Oncall and its storage answer.
+Anyone with the address can read these checks without signing in. Keep it in the monitor only and redact request paths from logs. Stopping an agent key cannot recall an address it already read. **Renew address** ends the old one at once: put the new one in the monitor straight away, because a wrong or old address answers 404 and says nothing. Restoring an archive ends it too, and [versions before 0.5.93](going-back.md#put-back-an-earlier-version-of-oncall) cannot answer it. The public `GET /health` says only whether Oncall and its storage answer.
 
 The answer names two troubles, `pagesLate` and `pagesUnanswered`. A monitor that can keep two checks can look for `"pagesLate":false` in one and `"pagesUnanswered":false` in the other, on the same address.
 
-`pagesUnanswered` turns true when the escalation of a high-urgency alert has ended, so Oncall pages nobody else, and nobody has answered. It also turns true when an imported escalation is paused or changed while such an alert is open. It stays true until somebody acknowledges the alert or it is over. An alert for which Oncall has nobody to page from the start, because its service has no escalation, does not count.
+`pages-unanswered` means an active high-urgency alert still needs somebody. The check counts it when the escalation ends, including when an imported escalation stops mid-run because it was paused or changed. If the final step has nobody left to tell and no page went out, the check can alarm three minutes after the run started, even during a long final wait. If no run started at all, for example because nobody is on duty, no rule matches or no sender is connected, the check gives it three minutes from becoming urgent. Repeats do not extend the wait. A paused import on its own raises no alarm. An unassigned alert that arrived while its direct escalation was already paused stays quiet. A real alert from a live source still counts while a schedule sits in the import journal.
 
-`pagesLate` turns true when a page has waited three minutes: either the minute job has stopped, or the mail service has not taken it. The person it is for may not know of the alert yet, so let the monitor call the people on duty another way. While no page waits it stays false, also when the job or mail has stopped.
+An active quiet time, suppression, low urgency, acknowledgment or closure keeps an alert out of this count. A pending rule, a later step or time for an answer to a sent page still gets its normal wait. Open the alert, find someone to take it and check the rota, rules and sender. A page may never have left.
 
-Let the monitor's own message say which of the two it was, because the person it calls has to do different things. With `pagesLate`, look at every service yourself, since other alerts may wait too. With `pagesUnanswered`, mail works and the people on duty did not answer: open the alert and phone them.
+`pages-late` means a due job or an attempt still waiting for a sender has been waiting at least three minutes. Check every service. This answer takes precedence when both checks alarm.
+
+**`pages-ok` means neither check sees trouble right now.** It cannot tell you that a sender is working, a person is reachable or a page arrived. With nothing due even a stopped sender can look healthy. Keep an independent way to wake people and test it.
 
 ### Answer while mail is stuck
 

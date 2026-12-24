@@ -92,7 +92,7 @@ To prepare the first services and on-call coverage before anyone signs in, give 
 }
 ```
 
-On a fresh installation the owner claim creates the owner's workspace membership. Each supplied service gets a weekly rota in the company's time zone starting at setup, with the owner as primary. With no other people listed, the backup slot stays open. The service environment defaults to `production`. Use `"services": []` for a workspace without services, for example before an import. Setup retries preserve existing members, services and rotas. Paging stays off. The private owner link opens **On call**. A company agent needs no owner password or later browser session to prepare this workspace. The signed Business settings and policy doors can then use the claimed owner as sponsor. After an installation archive import, supply the exact archived member ID in `company.restoreAdministratorId` to bind the configured owner to that administrator during setup.
+On a fresh installation the owner claim creates the owner's workspace membership. Each supplied service gets a weekly rota in the company's time zone starting at setup, with the owner as primary. With no other people listed, the backup slot stays open. The service environment defaults to `production`. Use `"services": []` for a workspace without services, for example before an import. Setup retries preserve existing members, services and rotas. Setup sends no page. When hosted with mail connected, even a rota without a policy can email the primary through matching rules. The private owner link opens **On call**. A company agent needs no owner password or later browser session to prepare this workspace. The signed Business settings and policy doors can then use the claimed owner as sponsor. After an installation archive import, supply the exact archived member ID in `company.restoreAdministratorId` to bind the configured owner to that administrator during setup.
 
 To prepare local team sign-ins in the same run, add the top-level secret field `ONCALL_MEMBERS` to the private answers file. Its value is a JSON string containing a list like the one below. Each password belongs to a new workspace account. Keep the answers file mode 0600 and outside Git.
 
@@ -372,8 +372,7 @@ issuing the [private URL described above](#owner-access-without-email). Keep tha
 
 Email sign-in links and invitations return `503 mail_unavailable`. Existing
 workspace members can still use their installation-local passwords. Schedules,
-incident coordination and public pages keep working; notifications remain recorded
-without a sender and paging stays OFF. This makes no delivery guarantee.
+incident coordination and public pages keep working. With no mail sender, no email pages leave. A connected text relay can still page the installation owner.
 
 To enable mail, choose `sendgrid`, `resend`, `cloudflare` or `rer` and supply
 `MAIL_FROM` and `MAIL_API_KEY`. The direct providers also accept their native

@@ -50,7 +50,7 @@ export function AccountAdoption({planId,fingerprint,refresh}:{planId:string;fing
         <ol>{p.data.levels.map((l,i)=><li key={i}>{l.targets.map(t=>t.sourceId+' → '+t.member).join(', ')} · {l.delayMinutes} min · {l.sourceStrategy??(l.targets.length>1?'Choose assignment before activation':'Single responder')}</li>)}</ol>
       </section>)}
       <details><summary>Mapping differences ({report.differences?.length})</summary><ul>{report.differences?.map((d,i)=><li key={i}>{d.kind} {d.id} · {d.field} · {d.reason}</li>)}</ul></details></>}
-    {report?.workspaceFingerprint&&<><p>Imported notification rules are held until the member turns them on.</p>
+    {report?.workspaceFingerprint&&<><p>Imported notification rules are held until the member turns them on. Check existing rules before adopting. With mail connected, new alerts can email the primary on a live rota even without a policy.</p>
       <p>Adoption makes the listed records available in the workspace. Members receive no invitations. Save a restore point before adopting.</p>
       {changed?<button disabled={busy} onClick={()=>submit(false)}>Review updated links</button>:
         <button disabled={busy} onClick={()=>submit(true)}>Adopt workspace records</button>}</>}

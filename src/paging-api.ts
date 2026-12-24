@@ -1,3 +1,4 @@
+import {pagingConfiguration} from './paging/channels'
 import {available,directPolicies} from './schedule-coordination/direct'
 import {requireTeamCoverage} from './teams/model';
 import { demoEffect } from './modules/demo/index.mjs'
@@ -30,7 +31,7 @@ function replace<T>(list:T[],value:T,key:(v:T)=>string) {return [...list.filter(
 export function installPaging(api:any,body:(c:any,max?:number)=>Promise<any>) {
   function authority(c:any) {return {digest:c.get('sessionDigest'),member:c.get('actor').id}}
   async function context(c:any,admin=false) {const s=await pagingSnapshot(c.env.DB);const m=actor(s,c.get('actor').id,admin);return {s,m}}
-  api.get('/api/paging/state',async(c:any)=>{const {s}=await context(c);return c.json({revision:s.revision,workspaceRevision:s.workspace.revision,paging:'OFF',...s.archive})})
+  api.get('/api/paging/state',async(c:any)=>{const {s}=await context(c);return c.json({revision:s.revision,workspaceRevision:s.workspace.revision,paging:pagingConfiguration(c.env).paging,...s.archive})})
   api.post('/api/paging/schedules',async(c:any)=>{
     const {s,m}=await context(c),v=await body(c)
     requireTeamCoverage(s.workspace,m,v?.service)

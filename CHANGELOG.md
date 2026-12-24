@@ -1,3 +1,27 @@
+# 0.5.94 · 2026-12-24
+
+See who could get a page before you make an imported rota live.
+
+- **Settings → Move in** shows what a new critical alert, warning or information message could do on each selected service. Check the names, times and gaps before you confirm. The import arrives paused. Confirming sends no page, but the next alert can email the primary through matching rules even without a policy. Once a rota is live you can edit it, but you cannot undo the import.
+- **Settings → Readiness** gives an outside monitor a private address. It can now flag an urgent alert even when nobody could be paged in the first place. If no escalation started, it allows three minutes. An empty last step can also raise the alarm during a long wait. A clear check cannot prove delivery or wake anyone.
+- **Your own agent** explains what both key choices can read. With administrator access to integrations across all services, even **Look only** can read the existing monitor address. Neither key can renew it or send automation events. To withdraw access, stop the key, renew the address and update the monitor.
+
+There are no new permissions, sends or database changes. Oncall makes no calls. Texts go only to the installation owner. Keep your other pager until you have tested how each person will wake up. The preview and monitor were exercised locally with made-up alerts and captured messages. Live delivery was not tested.
+
+To go back, run 0.5.93 on the same stores with the same settings. Keep the monitor address and check urgent alerts by hand. The earlier monitor can miss alerts with nobody to page.
+
+### Upgrade from 0.5.93
+
+Save the current version and a consistent backup before updating. Keep the same deployment, stores, bindings, grants and sender settings. No migration is needed. Refresh tool discovery.
+
+Read the proposed rota in Settings → Move in with the owner. Check who is on duty and their rules. Keep the import paused until the owner wants new alerts to reach those people. Read the active service with `oncall.policies.read_rota`.
+
+Ask an independent monitor to check the private address every minute. Alarm on no response, an error, or an answer without `pages-ok`. For `pages-unanswered`, find a person to take the alert and check whether any page went out. With `integrations:read`, an administrator sponsor and all services, `oncall.automation.read` with `kind` set to `monitor` can read the existing address. Keep it out of messages and logs.
+
+### Return to 0.5.93
+
+Put the earlier code back on the same stores. Pending pages continue. Do not rewind data, repeat imports or resend pages. Live rotas stay live, permissions stay the same and the same monitor address works. Check urgent alerts manually until you update again. See `docs/going-back.md`.
+
 # 0.5.93 · 2026-12-24
 
 An answer to a page always counts. When nobody at a step can be told, the next person is paged at once. And a monitor outside Oncall can see whether pages leave.

@@ -18,11 +18,11 @@ export function emailPaging(version: Pick<EmailVersion, 'mode' | 'fallback' | 'r
   if (version.mode !== 'custom' || version.fallback === 'subject') opened.push(...urgencies(service, 'warning'));
   const urgency = !opened.length ? 'none' : opened.every(value => value === 'high') ? 'high' : opened.every(value => value === 'low') ? 'low' : 'mixed';
   const closesAlerts = version.rules.some(rule => rule.action === 'resolve');
-  const change = 'To page for it, choose Custom rules under Rules and add a Trigger rule with urgency high.';
+  const change = 'To page at high urgency, choose Custom rules under Rules and add a Trigger rule with urgency high.';
   const explanation = {
     none: 'Mail to this address opens no alert and pages nobody: every message is held for review.',
     high: 'Mail to this address opens a high-urgency alert, which can page the people on call for the service.',
-    low: `Mail to this address does not page the people on call. It opens a low-urgency alert, which reaches only a person who has a notification rule for low urgency. ${change}`,
+    low: `Mail to this address opens a low-urgency alert. It can page someone on duty who has a matching low-urgency rule. ${change}`,
     mixed: `Some mail to this address opens a high-urgency alert, which can page the people on call. The rest opens a low-urgency alert, which reaches only a person who has a notification rule for low urgency. ${change}`,
   }[urgency];
   return {urgency, closesAlerts, explanation: closesAlerts || urgency === 'none' ? explanation

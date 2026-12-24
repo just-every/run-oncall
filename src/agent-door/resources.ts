@@ -1,3 +1,4 @@
+import {pagingConfiguration} from '../paging/channels'
 import type { Bindings } from '../auth.server'
 import type { Incident, State } from '../family/response-operations/domain'
 import { Fault } from '../family/response-operations/domain'
@@ -182,7 +183,7 @@ export function oncallResources(env: Bindings): ResourceDefinition[] {
       const ids = new Set([now.primary, now.backup, ...now.windows.map(window => window.member)])
       const people = snapshot.workspace.members.filter(member => ids.has(member.id))
         .map(({ id, name, active, role }) => ({ id, name, active, role }))
-      return { service: schedule.service, json: { paging: 'OFF', service: schedule.service, schedule, now, people } }
+      return { service: schedule.service, json: { paging: pagingConfiguration(env).paging, service: schedule.service, schedule, now, people } }
     }),
     resource(env, 'actions/{id}', 'Incident follow-up', 'actions:read', (access, id) => {
       const incident = access.state.incidents.find(row => row.actions.some(action => action.id === id))

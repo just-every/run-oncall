@@ -56,7 +56,7 @@ export function receiverTools(env:Bindings):ToolDefinition[] {
   },{
     ...base,name:'oncall.integrations.bind_receiver',scope:write,readOnly:false,classes:['access','live'],
     title:'Accept alerts from a monitor that PagerDuty listens to',
-    description:'Requires imports:write. Use activate false without a credential at revision 0 or, after cancellation, at the current revision only when review returns canRestage true. Use a fresh key. Use activate true with a credential on a new or staged route at the reviewed revision. Pingdom and Cloudflare also support a SHA-256 digest. Never supply plaintext. Does not change the provider or enable paging.',
+    description:'Requires imports:write. Use activate false without a credential at revision 0 or, after cancellation, at the current revision only when review returns canRestage true. Use a fresh key. Use activate true with a credential on a new or staged route at the reviewed revision. Pingdom and Cloudflare also support a SHA-256 digest. Never supply plaintext. Leaves the provider unchanged. Once active, incoming alerts can page through existing notification rules.',
     inputSchema:input(create,[...Object.keys(fields),'revision','activate']),revisionType:'integer',
     authority:async(args,ctx)=>({subject:(await inspect(args,ctx,write)).id,widens:true}),
     target:async(args,ctx)=>({kind:'intake',id:(await inspect(args,ctx,write)).id}),

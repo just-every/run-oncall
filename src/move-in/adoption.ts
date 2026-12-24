@@ -1,3 +1,5 @@
+import {pagingConfiguration} from '../paging/channels'
+import {alertReach} from '../paging/alert-reach'
 import {directPolicies} from '../schedule-coordination/direct'
 import {markedTargets,snapshotHeld,uncheckedTarget} from './check-state'
 import {scheduleChanges} from '../schedule-coordination/model'
@@ -26,11 +28,12 @@ export function installAdoption(api:any,body:(c:any)=>Promise<any>) {
   return c.json({directPolicies:directPolicies(s.workspace),services:s.workspace.services,members:s.workspace.members.filter(m=>m.active&&['admin','responder'].includes(m.role)),rotas:s.archive.schedules.map(rota=>({id:rota.id,name:rota.name,services:[...new Set([rota.service,...(rota.services??[])])]})),
    uncheckedSchedules:marked.filter(row=>row.target_kind==='schedule'&&row.held).map(row=>row.target_id),
    withdrawnSchedules:marked.filter(row=>row.target_kind==='schedule'&&!row.held).map(row=>row.target_id),
-   uncheckedIntegrations:marked.filter(row=>row.target_kind==='integration'&&row.held).map(row=>row.target_id),paging:'OFF'})
+   uncheckedIntegrations:marked.filter(row=>row.target_kind==='integration'&&row.held).map(row=>row.target_id),paging:pagingConfiguration(c.env).paging})
  })
  api.post('/api/move-in/adopt',async(c:any)=>{
   const s=await snapshot(c),input=await body(c),db=c.env.DB as D1Database
-  if(!input||input.confirm!==true)fail('Review the service and every person mapping, then confirm schedule adoption',409)
+  const preview=input?.preview===true&&input.confirm===undefined
+  if(!preview&&input?.confirm!==true)fail('Review the service and every person mapping, then confirm schedule adoption',409)
   if(typeof input.id!=='string'||typeof input.revision!=='string'||typeof input.service!=='string'||!input.members||typeof input.members!=='object'||Array.isArray(input.members))fail('Supply the imported schedule revision, service and person mappings')
   const row=await db.prepare("SELECT revision,data FROM move_in_objects WHERE kind='schedule' AND id=?").bind(input.id).first<{revision:string;data:string}>()
   if(!row)fail('Unknown imported schedule',404)
@@ -65,7 +68,16 @@ export function installAdoption(api:any,body:(c:any)=>Promise<any>) {
    if(services.some(service=>s.archive.policies.some(p=>policyServices(p).includes(service))))fail('A selected service already references a policy',409)
    policy=validatePolicy({id:input.policy.id,service:input.service,...(services.length>1?{services}:{}),scheduleId:schedule.id,revision:1,primaryWaitSeconds:saved.steps[0].delayMinutes*60,backupWaitSeconds:(saved.steps[1]?.delayMinutes??saved.steps[0].delayMinutes)*60,retrySeconds:10,maxAttempts:1,secondStep:saved.steps.length===1?'none':'primary'},schedule)
   }
-  bound({...s.archive,schedules:[...s.archive.schedules,schedule],policies:[...s.archive.policies,...(policy?[policy]:[])]})
+  const archive={...s.archive,schedules:[...s.archive.schedules,schedule],policies:[...s.archive.policies,...(policy?[policy]:[])]}
+  bound(archive)
+  if(preview){
+   const now=Date.now(),examples=[]
+   for(const service of services){
+    const {alerts}=await alertReach(c.env,{...s,archive},service,now,{ask:false})
+    examples.push({name:s.workspace.services.find(row=>row.id===service)!.name,alerts:alerts.map(row=>row.message)})
+   }
+   return c.json({at:new Date(now).toISOString(),examples})
+  }
   scheduleChanges(s.workspace,[],[schedule],c.get('actor').id)
   checkWorkspaceSize(s.workspace)
   const token=crypto.randomUUID(),at=Date.now()
@@ -84,6 +96,6 @@ export function installAdoption(api:any,body:(c:any)=>Promise<any>) {
    db.prepare("UPDATE move_in_objects SET revision=?,data=? WHERE kind='schedule' AND id=? AND EXISTS(SELECT 1 FROM paging_control WHERE id=1 AND write_token=?)").bind(`adopted-${token}`,JSON.stringify(next),input.id,token),
   ])
   if(result[0].meta.changes!==1)fail('Import, membership or scheduling state changed, or the import is incomplete; finish importing, reload and review again',409)
-  return c.json({schedule,...(policy?{policy}:{}),paging:'OFF',undo:'NATIVE_EDIT_CONFLICT'},201)
+  return c.json({schedule,...(policy?{policy}:{}),paging:pagingConfiguration(c.env).paging,undo:'NATIVE_EDIT_CONFLICT'},201)
  })
 }

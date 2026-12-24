@@ -1234,14 +1234,14 @@ async function readinessBrowser(page,context) {
  await monitor.getByRole('button',{name:'Show address',exact:true}).click();const first=await shown.inputValue();
  assert.deepEqual(await answers(first),[200,true]);
  await monitor.getByRole('button',{name:'Renew address',exact:true}).click();
- assert.equal(await shown.inputValue(),first,'nothing changes before the renewal is confirmed');
- await monitor.scrollIntoViewIfNeeded();await page.screenshot({path:`${directory}/readiness-monitor-390.png`,fullPage:false});
+ assert.ok(await shown.inputValue()===first,'nothing changes before the renewal is confirmed');
+ await monitor.scrollIntoViewIfNeeded();await page.screenshot({path:`${directory}/readiness-monitor-390.png`,fullPage:false,mask:[shown]});
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'the address fits a phone');
  await monitor.getByRole('button',{name:'Renew address now',exact:true}).click();
  await page.waitForFunction(old=>{const input=document.querySelector('.readiness-monitor input');return input&&input.value!==old;},first);
  const second=await shown.inputValue();
  assert.deepEqual([await answers(first),await answers(second)],[[404,false],[200,true]]);
- await page.setViewportSize({width:1440,height:1000});await monitor.scrollIntoViewIfNeeded();await page.screenshot({path:`${directory}/readiness-monitor-1440.png`,fullPage:false});
+ await page.setViewportSize({width:1440,height:1000});await monitor.scrollIntoViewIfNeeded();await page.screenshot({path:`${directory}/readiness-monitor-1440.png`,fullPage:false,mask:[shown]});
  const panelAxe=await new AxeBuilder({page}).include('.readiness-monitor').withTags(['wcag2a','wcag2aa','wcag22aa']).analyze();
  assert.deepEqual(panelAxe.violations.filter(v=>['serious','critical'].includes(v.impact)),[]);
  await monitor.getByRole('button',{name:'Done',exact:true}).click();assert.equal(await shown.count(),0);

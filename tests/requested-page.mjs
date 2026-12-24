@@ -213,13 +213,26 @@ try{
  // When the minute job stops, a page that is due stays. A private address says so to a monitor outside Oncall. An
  // administrator shows and renews it, and an agent with an administrator behind it reads it.
  const {address}=await api('/api/readiness/monitor/show',{}),ask=async(url=address)=>{const answer=await fetch(url);return [answer.status,await answer.text()]};
- assert.ok(address.startsWith(w.origin+'/api/monitor/'));assert.equal((await api('/api/readiness/monitor/show',{})).address,address);
+ assert.ok(address.startsWith(w.origin+'/api/monitor/'));assert.ok((await api('/api/readiness/monitor/show',{})).address===address);
  for(const action of ['show','renew'])assert.equal((await reader.http('/api/readiness/monitor/'+action,{})).status,403,'Only an administrator sees or renews it');
  const read=async overrides=>w.tool('oncall.automation.read',{kind:'monitor'},overrides);
- assert.equal(done(await read()).address,address);
+ assert.ok((await read()).result?.structuredContent.data.address===address);
  assert.equal(error(await read({scope:'analytics:read'})).code,'insufficient_scope');
+ // An owner's read grant includes this address but never an automation action. A service token
+ // cannot read the installation-wide answer even with the integration permission.
+ const {key:look}=await api('/agents/api/keys',{name:'Outside monitor',access:'look',days:1},201);
+ const monitorRead=token=>w.tool('oncall.automation.read',{kind:'monitor'},{},token);
+ assert.ok((await monitorRead(look.token)).result?.structuredContent.data.address===address);
+ assert.equal(error(await call('automation.replay',{id:'delivery',revision:1},look.token)).code,'insufficient_scope');
+ const limited=randomBytes(32).toString('hex');
+ await api('/api/automation/clients',{name:'Bookings only',key:limited,services:['bookings'],permissions:['integrations:read']},201);
+ const refusedMonitor=await monitorRead(limited);
+ assert.ok(error(refusedMonitor)&&!JSON.stringify(refusedMonitor.body).includes(address));
+ await api('/agents/api/agents/'+encodeURIComponent(look.agent)+'/revoke',{});
+ assert.equal((await monitorRead(look.token)).status,401);
+ assert.equal((await ask())[0],200,'Revoking a reader does not invalidate a copied address');
  const {address:renewed}=await api('/api/readiness/monitor/renew',{});
- assert.notEqual(renewed,address);assert.equal(done(await read()).address,renewed);
+ assert.ok(renewed!==address);assert.ok((await read()).result?.structuredContent.data.address===renewed);
  for(const url of [address,renewed+'0',w.origin+'/api/monitor/show'])assert.deepEqual(await ask(url),[404,'{"error":"Not found"}'],'A wrong or old address says nothing');
  const stored=JSON.stringify([await api('/api/archive'),await api('/api/audit/export')]);
  for(const url of [address,renewed])assert.ok(!stored.includes(url.split('/').at(-1)));
@@ -240,6 +253,30 @@ try{
  await api('/api/triage/bulk',{operationId:randomUUID(),action:'acknowledge',items:[{id:leftAlone.id,revision:leftAlone.revision??1,kind:'alert'}],confirmedCount:1,reason:'Acknowledged from the alert'});
  assert.equal(await unanswered(),false);
  await api('/v2/enqueue',{routing_key,event_action:'resolve',dedup_key:'stopped'},202);
+
+ // No escalation starts on a service without a rota or an assignee. The alert still needs an answer.
+ await service('shipping');
+ const idle=randomBytes(32).toString('hex');
+ await api('/api/intake/sources',{id:'shipping',service:'shipping',name:'Shipping',provider:'pagerduty',key:idle,revision:0},201);
+ const shipping=(event_action,severity)=>api('/v2/enqueue',{routing_key:idle,event_action,dedup_key:'queue',payload:{summary:'Queue growing',source:'monitor',severity}},202);
+ await shipping('trigger','warning');await tick(4);assert.equal(await unanswered(),false);
+ await shipping('trigger','critical');await tick(2);assert.equal(await unanswered(),false);
+ await shipping('trigger','critical');await tick(1);assert.equal(await unanswered(),true);
+ const queue=(await api('/api/state')).alerts.find(row=>row.service==='shipping');
+ done(await call('alerts.quieten',{alert:queue.id,mode:'hold',until:new Date(now+30*minute).toISOString(),reason:'Planned restart'}));
+ await tick(4);assert.equal(await unanswered(),false);
+ await api('/api/alerts/'+queue.id+'/end-quiet',{reason:'Restart finished'});
+ await tick(3);assert.equal(await unanswered(),true);
+ await shipping('resolve','critical');assert.equal(await unanswered(),false);
+ // A long final wait with no rule cannot produce an answer to a page. A real next step still gets its turn.
+ const nobody=await api('/api/members',{name:'Lane Taylor',role:'responder',password:randomBytes(16).toString('hex')},201);
+ await api('/api/paging/schedules',{id:'shipping',service:'shipping',name:'Shipping rota',revision:0,timezone:'UTC',validFrom:'2026-01-01T00:00:00.000Z',validUntil:null,primary:rota(nobody),backup:rota(priya),overrides:[]});
+ await api('/api/paging/policies',{service:'shipping',scheduleId:'shipping',revision:0,secondStep:'none',primaryWaitSeconds:3600,backupWaitSeconds:180,retrySeconds:10,maxAttempts:1});
+ await shipping('trigger','critical');await tick(2);assert.equal(await unanswered(),false);
+ await tick(2);assert.equal(await unanswered(),true);await shipping('resolve','critical');assert.equal(await unanswered(),false);
+ await api('/api/command',{type:'policy',service:'shipping',severity:'*',action:'suppress',owner:null,reason:'Maintenance'});
+ await shipping('trigger','critical');await tick(4);assert.equal(await unanswered(),false);
+ await shipping('resolve','critical');assert.deepEqual(sent(),[]);
 
  // Company policy decides whether the page goes. Held means nothing until a person approves.
  assert.equal((await w.adopt(heldPolicy())).status,200);
@@ -267,12 +304,15 @@ try{
  await api('/api/automation/clients/'+client.id+'/revoke',{revision:client.revision});
  await tick(1);assert.deepEqual(sent(),[],'A withdrawn grant stops the unsent message');
  await acknowledge(revoked);
+ await acknowledge(held);
 
  // Pause stops the backup of a page that already reached the primary.
  const paused=await declare('Paused halfway');done(await call('incidents.page',{incident:paused}));
  await tick(1);assert.deepEqual(sent(),[toTom]);
  await api('/agents/api/pause',{paused:true});
  await tick(5);await tick(1);assert.deepEqual(sent(),[]);
+ await tick(4);assert.deepEqual(sent(),[]);
+ assert.equal(await unanswered(),false,'A page stopped by Pause is not an unanswered escalation');
  await api('/agents/api/pause',{paused:false});
 
  // People in the app use the same sender, and an agent Pause is not theirs.

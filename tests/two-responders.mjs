@@ -223,10 +223,14 @@ async function exercise(w) {
   const reader = incidentReader(w, inspect, () => [...addresses, key, intake, choiceLink?.hash.slice(1), 'private refusal', 'receipt-'])
   const primary = [1, 0, 'sent'], both = [primary, [1, 1, 'sent']]
   await channels('any')
+  const {address:monitor} = await api('readiness/monitor/show', {}), unanswered = async () => (await (await fetch(monitor)).json()).pagesUnanswered
   await trigger('Paused')
   await tick()
   assert.deepEqual((await inspect('Paused')).runs, [])
   assert.deepEqual(receipts, [])
+  await advance(240)
+  assert.equal(await unanswered(), false, 'The direct escalation was paused before this alert arrived')
+  assert.equal((await w.renewPolicy()).status, 200)
   const enabled = (await change(true, row.revision)).record
   assert.equal(enabled.data.levels[0].strategy, 'assign_to_everyone')
   await trigger('Empty')
@@ -501,7 +505,6 @@ async function exercise(w) {
   await trigger('Left alone')
   await tick()
   await check('Left alone', [primary, [1, 1, 'sent']])
-  const {address:monitor} = await api('readiness/monitor/show', {}), unanswered = async () => (await (await fetch(monitor)).json()).pagesUnanswered
   assert.equal(await unanswered(), false)
   await change(false, enabled.revision)
   assert.equal(await unanswered(), true)

@@ -10,7 +10,7 @@ Oncall is not a 911 dispatch service. For a US emergency, **call 911** directly 
 
 ## Paging alongside your existing pager
 
-Paging is OFF by default. Your existing pager wakes people until you decide otherwise; every page of Oncall says for which services it is [still needed](paging.md#what-the-settings-report). With configured channels, saved notification rules can page the selected responder by email or the installation owner by text through the Business relay. Escalation uses the saved rule delays and policy. Voice calls, push notifications and independent standby are outside the available paging channels. See [Paging](paging.md).
+Paging is off without a sender. With mail connected, matching rules can email the primary on duty even without an escalation policy. A connected text relay can page only the installation owner. Check [which services still need your existing pager](paging.md#what-the-settings-report). Voice calls, push notifications and independent standby are outside the available paging channels. See [Paging](paging.md).
 
 ## It does not decide for you
 
@@ -34,7 +34,7 @@ The legacy incident draft remains explicitly review-required, including after so
 
 ## Hosted coordination keeps your existing pager
 
-Run Oncall locally or host release 1 in your own Cloudflare account with `rer deploy`. It coordinates incidents alongside your existing pager. Paging is off by default and coordination can run without an independent standby. Hosted email-link sign-in requires a configured remote mail provider. See [Getting started](getting-started.md#host-for-your-team) for setup, deployment and removal. A local dry run does not establish hosted health or mail delivery.
+Run Oncall locally or host release 1 in your own Cloudflare account with `rer deploy`. It coordinates incidents alongside your existing pager. Check which senders are connected before making a rota live. Coordination can run without an independent standby. Hosted email-link sign-in requires a configured remote mail provider. See [Getting started](getting-started.md#host-for-your-team) for setup, deployment and removal. A local dry run does not establish hosted health or mail delivery.
 
 ## Availability and capacity are not guaranteed
 

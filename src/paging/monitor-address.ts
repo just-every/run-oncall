@@ -17,9 +17,9 @@ export const monitorKey = (db: D1Database) => db.prepare('SELECT key_digest AS d
   .bind(monitorSource).first<{digest: string; custody: string}>();
 
 /** The address, for somebody who may see it: null when there is none or `guard` no longer holds. The audit entry commits first. */
-export async function openMonitorAddress(env: Bindings, origin: string, guard: WriteGuard): Promise<string | null> {
+export async function openMonitorAddress(env: Bindings, origin: string, guard: WriteGuard, expectedDigest?: string): Promise<string | null> {
   const row = await monitorKey(env.DB);
-  if (!row) return null;
+  if (!row || expectedDigest !== undefined && row.digest !== expectedDigest) return null;
   const key = await openCredential(row.custody, runtimeBindings(env).SESSION_SECRET, sourceCustody);
   auditKind(env.DB, 'source.key-reveal');
   auditIdentity(env.DB, {subject: {kind: 'source', id: monitorSource}});
@@ -42,6 +42,7 @@ async function saveMonitorKey(env: Bindings, guard: WriteGuard, replace: boolean
 /** What the monitor asks. It has no session: the key in the address is all it shows. */
 export function installMonitorAnswer(api: any) {
   api.get(path + ':key', async (c: any) => {
+    c.header('Cache-Control', 'private, no-store');
     const held = await monitorKey(c.env.DB);
     // An address that is wrong, or was replaced, is no address.
     if (!held || await intakeHash(c.req.param('key')) !== held.digest) return c.json({error: 'Not found'}, 404);

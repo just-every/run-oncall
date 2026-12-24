@@ -29,7 +29,7 @@ async function throttle(c:any,deps:IntakeDependencies,rate:RateAdmission,rows:Sa
  // It does not replace a stale workspace snapshot: unrelated admissions can win
  // their own revision without silently discarding this key's notice.
  const count=rows.reduce((n,r)=>n+r[field],0),token=crypto.randomUUID();
- const notice={id:crypto.randomUUID(),at:new Date(rate.at).toISOString(),actor:'source:'+rate.key.id,kind:'intake-throttled',text:`Integration owner ${rate.key.owner}: key ${rate.key.name} throttled at ${count} ${field} in the rolling minute; ${required} requested; coordination notice recorded; paging remains OFF`};
+ const notice={id:crypto.randomUUID(),at:new Date(rate.at).toISOString(),actor:'source:'+rate.key.id,kind:'intake-throttled',text:`Integration owner ${rate.key.owner}: key ${rate.key.name} throttled at ${count} ${field} in the rolling minute; ${required} requested; coordination notice recorded`};
  const result=await c.env.DB.batch([
   c.env.DB.prepare(`UPDATE workspace_control SET revision=revision+1,write_token=? WHERE id=1 AND (${rate.guard.sql}) AND NOT EXISTS(SELECT 1 FROM oc_key_rate_notified WHERE key_id=? AND at>?)`).bind(token,...rate.guard.values,rate.key.id,rate.at-windowMs),
   c.env.DB.prepare('INSERT INTO oc_audit(id,ordinal,data) SELECT ?,COALESCE((SELECT MAX(ordinal)+1 FROM oc_audit),0),? WHERE EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND write_token=?)').bind(notice.id,JSON.stringify(notice),token),

@@ -28,6 +28,8 @@ Put the notice date in a calendar, a month ahead. If one of these is still missi
 
 An update pages nobody by itself, and neither does putting back an earlier version on the same store.
 
+**Back to 0.5.93** — Run that version against the same stores and bindings. There is no migration. Keep your monitor on the same address. Check urgent alerts by hand because that version can miss an unanswered alert when no escalation started. Key permissions and paging stay the same. A live rota can still page without a policy. Going back does not undo adoption.
+
 **Back to 0.5.92:** nothing has to be done first, and pages that wait are still sent. Four things change until the next update:
 
 - The [address for a monitor outside Oncall](paging.md#watch-oncall-from-outside) no longer answers with `pages-ok`, so that monitor alarms. Let it ask `GET /health` for the time being. The same address works again after the update.

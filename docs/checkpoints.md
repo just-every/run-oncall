@@ -40,8 +40,7 @@ Restore is destructive replacement, explicitly requested by `--replace`. The
 server validates the complete envelope, references and capacity before atomic
 publication. Pending imported jobs pause, existing receipts and callbacks stay
 historical, and approved handoffs receive recovery holds. Version 1 retains
-existing handoff records and holds their active approvals. Paging remains OFF;
-no send, resume, provider, account or delivery action occurs.
+existing handoff records and holds their active approvals. Restore itself sends no page. Check active rotas, rules and senders before resuming intake.
 
 The server requires current administrator authority at publication. A populated
 target preserves the current administrator identity and held password. An empty

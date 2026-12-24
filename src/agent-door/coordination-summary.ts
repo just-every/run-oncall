@@ -29,9 +29,9 @@ export function coordinationSummary(operation: string, args: Record<string, unkn
   else if (args.change === 'reassign' || args.change === 'assign-role') {
     const role = ({commander: 'lead', communications: 'communications lead', scribe: 'scribe', assignee: 'assignee'} as Record<string, string>)[String(args.role ?? 'assignee')];
     lines.push(args.member === null ? `Leave the ${role} unassigned.` : `Make ${person(args.member)} the ${role}.`);
-  } else if (args.change === 'snooze') lines.push(`Snooze for ${args.minutes} minutes; paging remains OFF.`);
-  else if (args.change === 'cancel-deadline') lines.push('Cancel pending re-trigger deadlines; paging remains OFF.');
-  else if (args.change === 'expire-deadline') lines.push('Record the due re-trigger deadline; paging remains OFF.');
+  } else if (args.change === 'snooze') lines.push(`Snooze for ${args.minutes} minutes. This change sends no page.`);
+  else if (args.change === 'cancel-deadline') lines.push('Cancel pending re-trigger deadlines. This change sends no page.');
+  else if (args.change === 'expire-deadline') lines.push('Record the due re-trigger deadline. This change sends no page.');
   else if (operation === 'reviews.update') {
     lines.push(args.accept === true || args.accept === 'true' ? 'Accept the incident review as an agent commitment.' : 'Save a review draft and clear any current acceptance.');
     lines.push(`Incident revision ${args.materialRevision}, workspace revision ${args.materialWorkspaceRevision}.`);

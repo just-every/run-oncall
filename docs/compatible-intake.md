@@ -52,13 +52,13 @@ Protocol references: [PagerDuty v2](https://docs.pagerduty.com/developer/send-al
 
 ## Administrator-supplied incumbent keys
 
-Saved files still refuse every credential-bearing field. After a completed keyless integration import, an administrator binds the supported integration to one existing service, supplies its incumbent credential once in a password field, then separately chooses **Activate compatible intake · paging OFF**. Supply and rotation always leave the integration inactive. PagerDuty v1/v2, Opsgenie API integrations and Splunk REST endpoints are supported; other integration kinds stay inactive with a named limitation. Native Oncall key rotation remains available through the existing integration management door.
+Saved files still refuse every credential-bearing field. After a completed keyless integration import, an administrator binds the supported integration to one existing service, supplies its incumbent credential once in a password field, then separately chooses **Activate integration** and **Confirm activation**. Incoming alerts can then page through existing rules. Supply and rotation always leave the integration inactive. PagerDuty v1/v2, Opsgenie API integrations and Splunk REST endpoints are supported; other integration kinds stay inactive with a named limitation. Native Oncall key rotation remains available through the existing integration management door.
 
 Only SHA-256 verification hashes are stored. The supplied key never comes back in a response, document, audit, archive or checkpoint. Activation creates a new native Oncall key shown once; dismiss it after storing it privately. Both credentials identify the same source and outage generation. Revocation deletes both hashes immediately. Restoring a checkpoint or portable archive keeps the source inactive and keyless; it needs a fresh supply and activation. Key custody marks the imported object edited, so import undo refuses to overwrite it.
 
 PagerDuty incumbent keys use the documented 32 hexadecimal characters. Opsgenie and Splunk incumbent credentials use a conservative 32–200 printable ASCII character profile without whitespace, **unverified** against every account's key format. For Splunk, supply the REST **endpoint credential**, not the URL routing label: the latter remains non-secret routing context and grants no authentication. That label has a conservative local 200-character bound and the same identity character rules, **unverified** as a provider maximum. Sender/proxy URL logs still need the endpoint segment redacted; Oncall does not fetch or validate the key with a provider.
 
-The linked PagerDuty references confirm 255-character identities and 1,024-character summaries/descriptions; the linked Opsgenie reference confirms 512-character aliases and 130-character messages (checked 23 October 2026). Context retains Oncall's existing bounded/truncated treatment, including its 300-character title; these provider text limits are not a claim of full sender equivalence. Live sender acceptance remains dated owner-role work, not performed here. Paging stays OFF.
+The linked PagerDuty references confirm 255-character identities and 1,024-character summaries/descriptions; the linked Opsgenie reference confirms 512-character aliases and 130-character messages (checked 23 October 2026). Context retains Oncall's existing bounded/truncated treatment, including its 300-character title; these provider text limits are not a claim of full sender equivalence. Live sender acceptance remains dated owner-role work, not performed here. A paused import sends nothing.
 
 ## Integration email
 
@@ -72,9 +72,9 @@ At Cloudflare, enable **Email Routing** on the configured domain, then create an
 
 ### Which mail pages somebody
 
-A new address opens **warning** alerts. On a service with no urgency rule of its own that is low urgency, which reaches only a person who has a notification rule for low urgency: nobody is woken. The page where you create the address, the address's own page and the agent tool `oncall.integrations.read` each say what mail to that address does now. Oncall never raises this by itself, because it would start waking people for every newsletter and “OK” mail sent to an address that already runs.
+A new address opens **warning** alerts. On a service with no urgency rule of its own that is low urgency, which can page a person with a matching low-urgency rule. The page where you create the address, the address's own page and the agent tool `oncall.integrations.read` each say what mail to that address does now. Oncall never raises this by itself, because it would start waking people for every newsletter and “OK” mail sent to an address that already runs.
 
-To page for it, open the address, choose **Custom rules** under **Rules** and add two rules, then publish:
+To page at high urgency, open the address, choose **Custom rules** under **Rules** and add two rules, then publish:
 
 1. A **Trigger** rule for the failure mail, such as subject matches `ALARM: (\S+)`, with the same pattern as key and **urgency** high.
 2. A **Resolve** rule for the all-clear, such as subject matches `OK: (\S+)`, with that pattern as key, so it closes the alert that the failure opened. Without a Resolve rule an “OK” mail counts as another alarm.
@@ -113,5 +113,5 @@ the existing email management door; importing a file alone never receives mail.
 Unsupported rules block activation. Discard-to-quarantine differences require
 explicit review. See [Saved email settings](move-in.md#saved-email-settings).
 Activation protects the native edit from import undo. Native permanent email
-erasure removes its imported custody as well. Paging remains OFF; saved-file
+erasure removes its imported custody as well. Activated email can trigger pages through matching rules. Saved-file
 proof grants no provider, account or cutover authority.

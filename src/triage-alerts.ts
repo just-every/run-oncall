@@ -29,7 +29,7 @@ export function coordinateAlert(state:State,actor:Member,input:any,at:string){
   if(!Number.isSafeInteger(input.minutes)||input.minutes<1||input.minutes>1440)fail('Snooze must be 1–1440 minutes');held.snoozeDue=new Date(Date.parse(at)+input.minutes*60000).toISOString();
  }else fail('Alert-only items cannot be merged; select declared incidents');
  const reason=input.action==='resolve'?(input.reason===''||input.reason===undefined?'':text(input.reason,'Resolution note',3000)):text(input.reason,'Reason',3000);
- held.history.push({id:crypto.randomUUID(),at,actor:actor.id,kind:'bulk-'+input.action,operationId:input.operationId,text:`${input.action}${reason?': '+reason:''}${input.action==='snooze'?`; due ${held.snoozeDue}, not sent (no timer)`:''}; paging OFF`});
+ held.history.push({id:crypto.randomUUID(),at,actor:actor.id,kind:'bulk-'+input.action,operationId:input.operationId,text:`${input.action}${reason?': '+reason:''}${input.action==='snooze'?`; due ${held.snoozeDue}, not sent (no timer)`:''}`});
  alert.revision=(alert.revision??1)+1;return alert;
 }
 export function validateAlertCoordination(state:State,alert:Alert){

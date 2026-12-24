@@ -28,7 +28,7 @@ function sentence(outcome: Outcome, severity: string, urgency: string, people: P
 }
 
 /** Admit one alert to a private copy and run the pager's own clock over it. Nothing is saved or sent. */
-async function simulate(env: Bindings, snapshot: PagingSnapshot, serviceId: string, severity: typeof severities[number], now: number) {
+async function simulate(env: Bindings, snapshot: PagingSnapshot, serviceId: string, severity: typeof severities[number], now: number, ask: boolean) {
   const {policies, schedules} = snapshot.archive, channels = pagingInputs(env);
   const state: State = structuredClone({...snapshot.workspace, events: [], alerts: [], incidents: [], audit: [], triage: [], intakeReceipts: []});
   const service = state.services.find(row => row.id === serviceId)!, at = new Date(now).toISOString();
@@ -48,7 +48,7 @@ async function simulate(env: Bindings, snapshot: PagingSnapshot, serviceId: stri
   if (!run) {
     const member = alert.owner ?? unmatchedRotaPrimary(state, serviceId, schedules, now)?.primary ?? null;
     if (!member) return answer('nobody_assigned', []);
-    const {reason} = await reach(env.DB, env, state, member, urgency);
+    const {reason} = await reach(env.DB, env, state, member, urgency, {ask});
     return answer('not_sendable', [{step: 1, role: first, member, name: name(member), channel: null, afterSeconds: 0, paged: false, reason}]);
   }
 
@@ -56,7 +56,7 @@ async function simulate(env: Bindings, snapshot: PagingSnapshot, serviceId: stri
   const due = new Set<OnCallRecord>();
   const answers = new Map<string, ReturnType<typeof reach>>(), reached = (record: OnCallRecord) => {
     const way = record.member + ':' + record.rule?.id;
-    if (!answers.has(way)) answers.set(way, reach(env.DB, env, state, record.member!, urgency, {rule: record.rule?.id}));
+    if (!answers.has(way)) answers.set(way, reach(env.DB, env, state, record.member!, urgency, {ask, rule: record.rule?.id}));
     return answers.get(way)!;
   };
   const stepEnd = () => Date.parse(!direct && run.step === 1 ? run.secondStepAt : run.endsAt);
@@ -89,7 +89,7 @@ async function simulate(env: Bindings, snapshot: PagingSnapshot, serviceId: stri
 }
 
 /** Who a new alert on this service would reach now, and how. */
-export async function alertReach(env: Bindings, snapshot: PagingSnapshot, service: string, now: number) {
+export async function alertReach(env: Bindings, snapshot: PagingSnapshot, service: string, now: number, {ask = true} = {}) {
   const {workspace: state, archive} = snapshot, person = (id: string | null) => id && {member: id, name: state.members.find(row => row.id === id)?.name ?? id};
   return {
     at: new Date(now).toISOString(),
@@ -99,7 +99,7 @@ export async function alertReach(env: Bindings, snapshot: PagingSnapshot, servic
       const {primary, backup} = coverage(schedule, state.members, now);
       return {schedule: schedule.id, name: schedule.name, primary: person(primary), backup: person(backup)};
     }),
-    alerts: await Promise.all(severities.map(severity => simulate(env, snapshot, service, severity, now))),
+    alerts: await Promise.all(severities.map(severity => simulate(env, snapshot, service, severity, now, ask))),
     basis: 'Worked out by the pager’s own code for a new alert at this time that only this service’s rules decide. An incident, a quiet time or a rule about that alert’s own text can change it. Nothing was saved or sent.',
   };
 }

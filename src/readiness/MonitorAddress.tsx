@@ -15,7 +15,8 @@ export function MonitorAddress() {
  };
  return <section className="panel padded readiness-monitor" aria-labelledby="monitor-title">
   <h2 id="monitor-title">Watch Oncall from outside</h2>
-  <p>Oncall cannot page anybody when its own pages stand still. Let a monitor that does not page through Oncall request this private address every minute, and alarm unless the answer contains <code>pages-ok</code>.</p>
+  <p>Oncall cannot page anybody when its own pages stand still. Let a monitor that does not page through Oncall request this private address every minute, and alarm unless the answer contains <code>pages-ok</code>. That answer cannot prove anyone can be reached.</p>
+  <p>Administrator agents with access to integrations across all services can read this address, including with a Look only key. Stopping a key leaves copies working. Renew the address to end them.</p>
   <div className="intake-actions"><button type="button" disabled={busy} onClick={()=>open('show')}>Show address</button><button type="button" disabled={busy||renewing} onClick={()=>setRenewing(true)}>Renew address</button></div>
   {renewing&&<InlineConfirm action="Renew address now" keep="Keep the address" busy={busy} onCancel={()=>setRenewing(false)} onConfirm={()=>open('renew')}>Renew this address? The old one stops answering at once, so your monitor alarms until it has the new one.</InlineConfirm>}
   {error&&<p role="alert">{error}</p>}

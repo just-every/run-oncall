@@ -1,3 +1,4 @@
+import {pagingConfiguration} from './paging/channels'
 import {scheduleNowNext} from './schedule-coverage/now-next'
 import {parsePTO} from './schedule-coverage/pto-ics'
 import {requireTeamCoverage,requireMemberPTO} from './teams/model';
@@ -20,7 +21,7 @@ export function installSchedules(api:any,body:(c:any)=>Promise<any>) {
  api.get('/api/schedules/:id/now-next',async(c:any)=>{
   const s=await pagingSnapshot(c.env.DB),schedule=s.archive.schedules.find(v=>v.id===c.req.param('id'))
   if(!schedule) fail('Unknown schedule',404)
-  return c.json({paging:'OFF',...scheduleNowNext(schedule,s.workspace.members,clock(c.req.query('at')))})
+  return c.json({paging:pagingConfiguration(c.env).paging,...scheduleNowNext(schedule,s.workspace.members,clock(c.req.query('at')))})
  })
  api.get('/api/schedules/:id/calendar.ics',async(c:any)=>{
   const s=await pagingSnapshot(c.env.DB),schedule=s.archive.schedules.find(v=>v.id===c.req.param('id'))

@@ -18,7 +18,7 @@ The export is the permanent audit, rather than a replacement for the workspace a
 
 Current mutations commit their state and permanent audit entry together in the same D1 batch. An audit-write failure rolls back the state change. This applies to workspace and native member/access/password changes; native source, intake and change keys and admission; schedules; paging refusals and historical acknowledgment/cancellation; triage bulk actions; handoffs; routing publication; move-in; import-door apply/resume; and erasure.
 
-Import apply/resume holds a durable lease. An interruption or expired lease leaves a durable failed, interrupted or uncertain outcome instead of a disappearing operation. The retained outcome is evidence of the interruption, not proof that an external recipient accepted anything. Paging remains OFF.
+Import apply/resume holds a durable lease. An interruption or expired lease leaves a durable failed, interrupted or uncertain outcome instead of a disappearing operation. The retained outcome is evidence of the interruption, not proof that an external recipient accepted anything. Import alone sends no pages.
 
 ## Capabilities that still need their own proof
 

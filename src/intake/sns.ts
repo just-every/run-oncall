@@ -117,13 +117,13 @@ export function installSnsIntake(api:any,deps:IntakeDependencies) {
         const current=await intakeCredential(c,deps,c.req.param('key'),'sns',source.id);
         if(current.state.revision!==state.revision)fail('Admission changed; retry the request',409);
         source.sns.failure='SNS confirmation pending or interrupted. Retry the subscription and maintain alternate coverage.';
-        state.audit.push({id:crypto.randomUUID(),at:new Date().toISOString(),actor:'source:intake:'+source.id,kind:'sns-confirmation-pending',text:`Integration owner ${source.routing.owner}: SNS confirmation pending; retry after interruption; paging OFF`});
+        state.audit.push({id:crypto.randomUUID(),at:new Date().toISOString(),actor:'source:intake:'+source.id,kind:'sns-confirmation-pending',text:`Integration owner ${source.routing.owner}: SNS confirmation pending; retry after interruption`});
         // Commit the attempt before the only external action. An interrupted
         // confirmation remains visibly uncertain and retries the idempotent token.
         await saveRate(c,deps,state,state.revision,rate,0);
         try {await boundedFetch(verified.subscribe);}catch(error){
           source.sns.failure='SNS confirmation failed. Retry the subscription and maintain alternate coverage.';
-          state.audit.push({id:crypto.randomUUID(),at:new Date().toISOString(),actor:'source:intake:'+source.id,kind:'sns-confirmation-failed',text:`Integration owner ${source.routing.owner}: SNS confirmation failed; alternate coverage must be maintained; paging OFF`});
+          state.audit.push({id:crypto.randomUUID(),at:new Date().toISOString(),actor:'source:intake:'+source.id,kind:'sns-confirmation-failed',text:`Integration owner ${source.routing.owner}: SNS confirmation failed; alternate coverage must be maintained`});
           await saveRate(c,deps,state,state.revision,rate,0);throw error;
         }
         source.sns.status='confirmed';delete source.sns.failure;
@@ -131,7 +131,7 @@ export function installSnsIntake(api:any,deps:IntakeDependencies) {
       if(notification)source.sns.lastNotification=new Date().toISOString();
       const receipt=receiveCompatible(state,source,'sns',input);
       receipt.sns={messageId:String(message.MessageId),fingerprint:verified.fingerprint,type:String(message.Type)};
-      state.audit.push({id:crypto.randomUUID(),at:new Date().toISOString(),actor:'source:intake:'+source.id,kind:'sns-intake',text:`SNS ${message.Type}; integration owner ${source.routing.owner}; status ${source.sns.status}; paging OFF`});
+      state.audit.push({id:crypto.randomUUID(),at:new Date().toISOString(),actor:'source:intake:'+source.id,kind:'sns-intake',text:`SNS ${message.Type}; integration owner ${source.routing.owner}; status ${source.sns.status}`});
       await saveRate(c,deps,state,state.revision,rate,admittedCount(before,state));
       return c.json({duplicate:false,id:receipt.id,status:source.sns.status},202);
     } catch(error) {if(!(error instanceof Fault))throw error;return c.json({error:error.message,...rateFaultBody(error)},error.status===409?503:error.status);}

@@ -16,7 +16,6 @@ export function applyEmail(state:State,address:EmailAddress,version:EmailVersion
     if(decision.priority)alert.priority=decision.priority;
     if(decision.urgency)emailAlertUrgency(state,alert,receipt,decision.urgency,!open);
   } else receipt.stop='stopped by source recovery';
-  // This is an explicit, non-automatic obligation while paging is OFF. An email
-  // recovery changes only this source generation, never a declared incident.
-  state.audit.push({id:crypto.randomUUID(),at:receipt.at,actor:'source:'+source,kind:'email-intake',text:`Receipt ${receipt.id}; ${receipt.outcome}; ${receipt.stop??'paging OFF; no automatic escalation'}`});
+  // An email recovery changes only this source generation, never a declared incident.
+  state.audit.push({id:crypto.randomUUID(),at:receipt.at,actor:'source:'+source,kind:'email-intake',text:`Receipt ${receipt.id}; ${receipt.outcome}; ${receipt.stop??'alert recorded'}`});
 }

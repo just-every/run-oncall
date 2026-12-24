@@ -1,6 +1,6 @@
 # Move a PagerDuty account into Oncall
 
-An installation administrator can adopt a saved PagerDuty account from **Settings → Move in**. The first review inventories the file and imports it paused. Reconcile that import, choose **Preview workspace adoption**, review the receiving member for each PagerDuty user, inspect the counts and differences, then choose **Adopt workspace records**. The resulting records appear in Team, Services, On call, Incidents, member notification preferences and internal Status. The same page lets the administrator inspect the original values for each source record.
+An installation administrator can adopt a saved PagerDuty account from **Settings → Move in**. The first review inventories the file and imports it paused. Reconcile that import, choose **Preview workspace adoption**, review the receiving member for each PagerDuty user, inspect the counts and differences, and check the active rules of linked responders before choosing **Adopt workspace records**. Imported notification rules start held. Existing rules can page the primary on a live rota by email even without a policy when mail is connected. The resulting records appear in Team, Services, On call, Incidents, member notification preferences and internal Status. The same page lets the administrator inspect the original values for each source record.
 
 ## Move through the agent door
 

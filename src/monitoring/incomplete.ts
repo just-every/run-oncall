@@ -18,7 +18,7 @@ export function retainIncomplete(state:State,source:IntakeSource,provider:Intake
   const result=receiveMonitoring(state,source,input,{provider,incomplete:evidence,explanation},at);
   const alert=result.duplicate?undefined:state.alerts.find(a=>a.id===result.receipt.alert);
   if(alert) {raiseIncompleteUrgency(state,alert,result.receipt);finishResponseAdmission(state,alert,state.events.find(e=>e.id===result.receipt.event)??null,result.receipt.id);}
-  if(!result.duplicate)state.audit.push({id:crypto.randomUUID(),at,actor:'source:'+source.id,kind:'intake-owner-notice',text:`Integration owner ${owner}: incomplete intake receipt ${result.receipt.id}; ${evidence.bytes} bytes; dropped ${evidence.dropped??'unknown'} alerts; coordination notice recorded; paging remains OFF`});
+  if(!result.duplicate)state.audit.push({id:crypto.randomUUID(),at,actor:'source:'+source.id,kind:'intake-owner-notice',text:`Integration owner ${owner}: incomplete intake receipt ${result.receipt.id}; ${evidence.bytes} bytes; dropped ${evidence.dropped??'unknown'} alerts; coordination notice recorded for the owner`});
   return result;
 }
 export function incompleteEvidence(request:{bytes:number;sha256:string;unreadBytes:number;incomplete:boolean;diagnostics:string[]},readableIds:string[],dropped:number|null,diagnostics:string[]):IncompleteEvidence {

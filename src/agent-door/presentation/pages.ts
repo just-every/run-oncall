@@ -211,8 +211,14 @@ export async function agentPage(rt: Runtime, request: Request, person: Person | 
   const read = request.method === 'HEAD' ? new Request(request.url, { method: 'GET', headers: request.headers }) : request
   let response: Response
   if (path === '/agents' || path === '/agents/') response = await dashboard(rt, read, person)
-  else if (path === OWN_KEYS_PAGE) response = await ownKeysPage(rt, read, person)
-  else {
+  else if (path === OWN_KEYS_PAGE) {
+    const page = await ownKeysPage(rt, read, person)
+    // The shared form lists tool titles. Explain what the monitor read gives away before either key is made.
+    const warning = '<p class="notice"><strong>Both choices include the private monitor address.</strong> Even Look only can read it with administrator access to all services. Anyone with the address can check for late or unanswered pages. Neither key can renew it or send automation events. If you stop a key that saw it, renew the address in Settings → Readiness too.</p>'
+    response = new HTMLRewriter().on('[data-own-key-form]', {
+      element(form) { form.before(warning, {html: true}) },
+    }).transform(page)
+  } else {
     const match = /^\/agents\/approvals\/([^/]+)\/?$/.exec(path)
     if (!match) return shell(rt, 'Agents', '<h1>Not found</h1><a href="/agents">Open Agents</a>', 404)
     let id: string

@@ -25,6 +25,6 @@ export const isMonitorAddress=(value:unknown):value is Unshown=>
 export async function showMonitorAddress(env:Bindings,saved:Unshown,guard:WriteGuard) {
   const held=await monitorKey(env.DB)
   if(!held||keyFingerprint(held.digest)!==saved.key)return saved
-  const address=await openMonitorAddress(env,env.AUTH_ORIGIN,guard)
-  return address?{...saved,address,next:'Let a monitor that does not page through Oncall request this address every minute and alarm unless the answer contains pages-ok. Keep it private: whoever has it can read whether pages stand still.'}:saved
+  const address=await openMonitorAddress(env,env.AUTH_ORIGIN,guard,held.digest)
+  return address?{...saved,address,next:'Let a monitor that does not page through Oncall request this address every minute and alarm unless the answer contains pages-ok. Keep it private. Anyone with it can see late or unanswered pages. A clear check cannot prove anyone can be reached.'}:saved
 }

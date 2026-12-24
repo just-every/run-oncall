@@ -107,7 +107,7 @@ function IncumbentKeyActivation({row,services,needsCheck,request,reload}:Activat
     setConfirmation('');
     await refreshAfterSave();
    },{retryInput:retryAllowed(input.revision)});
-  }}>Accept compatible alerts for this integration and service? Alerts page only where the service's rota has paging on.</InlineConfirm>}
+  }}>Accept compatible alerts for this integration and service? With mail connected, new alerts can email the person on duty through matching rules, even without a policy. Texts are for the installation owner only.</InlineConfirm>}
   {status?.keySupplied&&<button type="button" disabled={busy} onClick={()=>setConfirmation('revoke')}>Revoke imported integration keys</button>}
   {confirmation==='revoke'&&<InlineConfirm action="Confirm revoke" keep="Keep these keys" busy={busy} onCancel={()=>setConfirmation('')} onConfirm={()=>{
    const input={revision:status.source.revision};
@@ -143,7 +143,7 @@ function ImportedEmailActivation({row,services,needsCheck,request,reload}:Activa
      const value=await request('/api/email/addresses',{importedId:row.targetId,importedRevision:row.revision,confirmed:true,reviewedDifferences:reviewed,id:'import-'+crypto.randomUUID(),name:'Imported '+(row.value.sourceId??'email'),service,localPart:'oncall-'+privateKey(20)});
      setAddress(value.privateAddress);setConfirm(false);await reload();
     }catch(error){failures.show(error)}finally{setBusy(false)}
-   }}>Create a private receiving address and version 1 with these converted rules? Only authenticated mail is accepted. Alerts page only where the service's rota has paging on.</InlineConfirm>}
+   }}>Create a private receiving address and version 1 with these converted rules? Only authenticated mail is accepted. With mail connected, new alerts can email the person on duty through matching rules, even without a policy. Texts are for the installation owner only.</InlineConfirm>}
   </>)}
   {address&&<OneTimeSecret value={address} label="Private email address" onDone={()=>setAddress('')}/>}
   <p>Activation is an explicit edit to this imported object; import undo cannot overwrite it. Erase the native email integration to remove its settings and import custody together.</p>

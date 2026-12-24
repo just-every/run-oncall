@@ -1,19 +1,11 @@
 import { checklistDecision } from '../incident-workflows/checklist-standing'
 import type { Bindings } from '../auth.server'
-import { pagingMailMode } from '../mail.server.mjs'
-import { textRelay } from '../paging/text-relay'
 import { incidentWithinServices } from '../incident-workflows/scope'
 import { ToolRefusal, type ToolDefinition } from '../modules/agent-door/index'
 import { requireFence, sponsorFence } from './effect-authority'
 import { nativeAccess, type NativeAccess } from './native'
 
-// Configuration alone says nothing about permission, readiness or past pages.
-// In particular, never infer text readiness from another service's last page.
-export function pagingConfiguration(env: Bindings) {
-  const email = pagingMailMode(env)
-  const text = textRelay(env) ? 'owner' : null
-  return { paging: email || text ? 'CONFIGURED' : 'OFF', pagingConfiguration: { email, text } }
-}
+export { pagingConfiguration } from '../paging/channels'
 
 export function visibleIncidents(access: NativeAccess, id?: unknown) {
   const rows = access.state.incidents.filter(row => incidentWithinServices(access.state, row, access.services) && (!id || row.id === id))

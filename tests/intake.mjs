@@ -406,7 +406,7 @@ const incompleteCustody=(state,receipt,raw,readableIds,owner,target)=>{
  assert.ok(receipt.incomplete.unreadBytes>0);assert.ok(receipt.incomplete.unreadBytes<=receipt.incomplete.bytes);assert.deepEqual(receipt.incomplete.readableIds,readableIds);
  assert.ok(receipt.incomplete.diagnostics.length>0&&receipt.incomplete.diagnostics.length<=30);assert.ok(receipt.incomplete.diagnostics.every(d=>d.length<=500));assert.ok(JSON.stringify(receipt).length<16000);
  assert.deepEqual(receipt.details.incomplete,receipt.incomplete);assert.deepEqual(receipt.details.ownerNotice,{owner,paging:'off',state:'recorded'});
- assert.ok(state.audit.some(a=>a.kind==='incomplete-intake'&&a.text.includes(receipt.id)));assert.ok(state.audit.some(a=>a.kind==='intake-owner-notice'&&a.text.includes(owner)&&a.text.includes(receipt.id)&&a.text.endsWith('paging remains OFF')));
+ assert.ok(state.audit.some(a=>a.kind==='incomplete-intake'&&a.text.includes(receipt.id)));assert.ok(state.audit.some(a=>a.kind==='intake-owner-notice'&&a.text.includes(owner)&&a.text.includes(receipt.id)&&a.actor==='source:'+receipt.source));
  const alert=state.alerts.find(a=>a.id===receipt.alert);assert.ok(alert);assert.equal(alert.urgency,'high');assert.equal(alert.state,'active');pageObligation(alert,target);return alert;
 };
 try {

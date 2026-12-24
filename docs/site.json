@@ -85,7 +85,7 @@
           "slug": "compatible-intake",
           "title": "Compatible alert intake",
           "source": "docs/compatible-intake.md",
-          "summary": "Connect existing PagerDuty, Opsgenie and Splunk-shaped senders with explicit lifecycle receipts and paging OFF."
+          "summary": "Connect PagerDuty, Opsgenie and Splunk senders. Check who can be paged before sending a new alert."
         },
         {
           "slug": "routed-intake",

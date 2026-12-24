@@ -248,7 +248,7 @@ async function save(env: Bindings, ctx: ToolContext, proposal: ScheduleChange, o
     ...(receipt ? [receipt(token)] : []),
   ])
   const uri = coverageUri(next)
-  ctx.emit('schedule.changed', uri, { schedule: next.id, service: next.service, revision: next.revision, paging: 'OFF', ...(review ? { reviewDigest: review.digest, from: review.from, to: review.to } : {}) })
+  ctx.emit('schedule.changed', uri, { schedule: next.id, service: next.service, revision: next.revision, paging: paging(env, [next]), ...(review ? { reviewDigest: review.digest, from: review.from, to: review.to } : {}) })
   return { result: { schedule: next, ...(review ? { digest: review.digest, from: review.from, to: review.to, coverage: review.coverage } : { coverage: coverage(next, access.state.members, ctx.now()) }), people: people(access.state, [next]), notices: notices.map(row => row.id), paging: paging(env, [next]) }, resources: [{ uri, name: `${next.name} coordination coverage` }] }
 }
 

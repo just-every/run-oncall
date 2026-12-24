@@ -68,5 +68,6 @@ export async function revealAddress(env:Bindings,request:Pick<Request,'json'>,re
   result.content[0].text=JSON.stringify(value)
   const headers=new Headers(response.headers)
   headers.delete('content-length')
+  headers.set('Cache-Control','private, no-store')
   return new Response(JSON.stringify(answer),{status:response.status,headers})
 }
