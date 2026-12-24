@@ -5,6 +5,7 @@ import {coordinationTasks,applyCoordinationStep,coordinationPreview,validateCoor
 import {coordinateAlert} from './triage-alerts';
 import {inheritWorkspaceSnapshot} from './workspace-store';
 import {pagingSnapshot} from './paging-store';
+import {answerAgain,WorkspaceMoved} from './workspace-write';
 import {responseContext} from './manual-pages/context';
 import { auditKind, auditOutcome } from './audit-store'
 import { authority, command, fail, Fault, text, type Member, type State } from './family/response-operations/domain';
@@ -37,7 +38,7 @@ export function installTriage(api: any, deps: Dependencies) {
     await deps.save(c, state, revision);
     return c.json({views: records.filter(r => r.kind === 'view' && r.actor === actor.id)});
   });
-  const executeBulk = async (c: any, supplied?:any) => {
+  const executeBulk = async (c: any, supplied?:any, attempt=1): Promise<Response> => {
     const input = supplied ?? await deps.body(c, 256 * 1024);
     const id = text(input.operationId, 'Operation ID', 100);
     if (!['acknowledge', 'resolve', 'reassign', 'set-priority', 'set-urgency','snooze','merge','orchestrate'].includes(input.action)) fail('Unsupported bulk action');
@@ -72,7 +73,12 @@ export function installTriage(api: any, deps: Dependencies) {
       if(input.durable===true&&(!['reassign','orchestrate'].includes(input.action)||input.allMatching||payload.evidence!==''||payload.priority!==null||payload.urgency!==null||items.some((item:any)=>item.kind!=='alert')||typeof payload.reason!=='string'||!payload.reason.trim()||payload.reason.length>1000||payload.member!==null&&!initial.members.some(m=>m.id===payload.member&&m.active&&['admin','responder'].includes(m.role))))fail('Durable coordination requires selected alerts, a current responder and a reason',409);
       operation = {id, kind: 'bulk', actor: actor.id, fingerprint, at: new Date().toISOString(), results: [],...(input.durable===true?{workflow:{items,member:payload.member,reason:payload.reason,...(input.action==='orchestrate'?{action:'orchestrate' as const,version:1 as const}:{})}}:{})};
       (initial.triage ??= []).push(operation);
-      await deps.save(c, initial, initial.revision, undefined, answer);
+      try {await deps.save(c, initial, initial.revision, undefined, answer);}
+      catch (error) {
+        // A change elsewhere only means reading again. The operation keeps what it saved, and each item its own revision.
+        if (answer && await answerAgain(error, attempt)) return executeBulk(c, input, attempt + 1);
+        throw error;
+      }
     }
     const tasks=input.action==='orchestrate'?coordinationTasks(items):items;
     const completed = new Map((operation as BulkOperation).results.map(r => [r.id, r]));
@@ -122,13 +128,14 @@ export function installTriage(api: any, deps: Dependencies) {
           await deps.saveItem(c, proposed, revision, id, input.action==='orchestrate'?changed.id:item.id, answer);
           completed.set(item.id, result);
         } catch (error) {
-          if (!(error instanceof Fault) || error.status >= 500) throw error;
+          if (!(error instanceof Fault) || error.status >= 500 || error instanceof WorkspaceMoved) throw error;
           result = {id: item.id, ok: false, error: error.message,...(input.action==='orchestrate'?{kind:'workflow' as const,step:item.step}:{})};
           receipt.results.push(result);
           await deps.saveItem(c, state, revision, id, undefined, answer);
           completed.set(item.id, result);
         }
       } catch (error) {
+        if (answer && await answerAgain(error, attempt)) return executeBulk(c, input, attempt + 1);
         auditOutcome(c.env.DB,error instanceof Fault && error.status < 500 ? 'refused' : 'uncertain');
         interrupted = true;
         result = {id: item.id, ok: false, error: error instanceof Fault ? error.message : 'Storage failure; outcome unconfirmed. Replay this operation to inspect committed results.'};

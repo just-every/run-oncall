@@ -1,12 +1,15 @@
 import {changeAlertUrgency} from './urgency/model.ts';
-import {answeredWith} from './orchestration/outage.ts';
+import {answeredWith,isShared} from './orchestration/outage.ts';
 import {authority,fail,text,type Alert,type Entry,type Member,type State} from './family/response-operations/domain.ts';
 export type AlertCoordination={state:'open'|'acknowledged'|'closed';assignee:string|null;snoozeDue:string|null;history:Entry[]};
 export function coordinateAlert(state:State,actor:Member,input:any,at:string){
  authority(state,actor);const alert=state.alerts.find(a=>a.id===input.id);if(!alert)fail('Unknown alert-only item',404);
  if(state.incidents.some(i=>i.alerts.includes(alert.id)))fail('Alert belongs to a declared incident; coordinate that incident',409);
  // Acknowledging several alerts of one outage: the first answer already reached this one.
- if((alert.revision??1)!==input.revision&&!(input.action==='acknowledge'&&answeredWith(alert)))fail('Alert changed. Reload before applying your edit.',409);
+ // Its own pages and its monitor's repeats change an alert too. Until a person acts on it, that is no conflict for somebody
+ // who answers this one alert. A selection of several is still answered only as it was read.
+ const untouched=input.items?.length===1&&(alert.coordination?.history??[]).every(isShared);
+ if((alert.revision??1)!==input.revision&&!(input.action==='acknowledge'&&(untouched||answeredWith(alert))))fail('Alert changed. Reload before applying your edit.',409);
  const held=alert.coordination??={state:'open',assignee:alert.owner,snoozeDue:null,history:[]};
  if(held.state==='closed'||alert.state==='recovered')fail('Alert-only item is already closed',409);
  if(held.history.length>=10000)fail('Alert coordination history capacity reached',429);

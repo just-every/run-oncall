@@ -11,7 +11,7 @@ import { pagingSnapshot } from './paging-store';
 import { loadWorkspace } from './workspace-store';
 import { preparePage } from './manual-pages/send-page';
 import { recordNativeOrigins } from './automation/dispatch-origin';
-import { saveWorkspace } from './workspace-write';
+import { answerAgain, saveWorkspace } from './workspace-write';
 
 /** A signed-in responder asks for the same page an agent can. */
 async function pageByMember(c: any, input: any) {
@@ -30,9 +30,10 @@ export function installCommand(api: ReturnType<typeof createApi>) {
     const input = await body(c);
     if (input.type === 'page') return c.json(await pageByMember(c, input));
     const needsPolicy=['manual-page','user-assignment','request-responders','respond-request','snooze'].includes(input.type)||input.type==='transition'&&input.state==='acknowledged';
-    const snapshot=needsPolicy?await pagingSnapshot(c.env.DB):null;
-    const state=snapshot?.workspace??await loadWorkspace(c.env.DB), revision=state.revision, actor=c.get('actor');
-    const execute=async()=>{
+    const read=async()=>{const snapshot=needsPolicy?await pagingSnapshot(c.env.DB):null;return {snapshot,state:snapshot?.workspace??await loadWorkspace(c.env.DB)};};
+    const saved=await read(), actor=c.get('actor');
+    const execute=async({snapshot,state}=saved)=>{
+      const revision=state.revision;
       if (['service', 'member'].includes(input.type) && input.baseValues !== undefined) {
         authority(state, actor, true);
         const record = input.type === 'service' ? state.services.find(row => row.id === input.id) : state.members.find(row => row.id === input.id);
@@ -76,13 +77,15 @@ export function installCommand(api: ReturnType<typeof createApi>) {
       return result;
     };
     if(input.type==='manual-page'){
-      const current=state.members.find(m=>m.id===actor.id&&m.active);if(!current||!['admin','responder'].includes(current.role))fail('Only responders and admins may create manual pages',403);
+      const current=saved.state.members.find(m=>m.id===actor.id&&m.active);if(!current||!['admin','responder'].includes(current.role))fail('Only responders and admins may create manual pages',403);
       const key=commandKey({commandKey:input.operationId});
       const fingerprint=await changeHash(JSON.stringify(input));
       const done=await runOnce(c.env.DB,{actor:actor.id,command:'manual-page:'+fingerprint,key},async()=>{const made=await execute() as Incident;return {result:made.id};});
       const currentState=await authorizedState(c),currentActor=currentState.members.find(m=>m.id===actor.id&&m.active);if(!currentActor||!['admin','responder'].includes(currentActor.role))fail('Manual-page access revoked',403);
       const incident=currentState.incidents.find(i=>i.id===done.result);if(!incident)fail('Incident no longer retained',404);return c.json(incident);
     }
-    return c.json(await execute());
+    // A change elsewhere only means reading again. A change to this incident is refused by its own revision.
+    for(let attempt=1;;attempt++)try{return c.json(await execute(attempt===1?saved:await read()));}
+    catch(error){if(input.type!=='transition'||!await answerAgain(error,attempt))throw error;}
   });
 }

@@ -762,7 +762,10 @@ function applyCommand(
   const incident = state.incidents.find((i) => i.id === input.incident);
   if (!incident) fail("Unknown incident", 404);
   if (incident.mergedInto && !["complete","accept-action"].includes(input.type)) fail("This incident is a retained alias; open the merged incident",409);
-  if (input.revision !== incident.revision)
+  // A note or the incident's own timers are no conflict for the person who answers it. Giving it to somebody is.
+  const waiting = !actor.machine && input.type === "transition" && input.state === "acknowledged" && incident.state === "declared" &&
+    input.revision < incident.revision && !incident.timeline.some(entry => ["reassign", "assign-role"].includes(entry.kind));
+  if (input.revision !== incident.revision && !waiting)
     fail("Incident changed. Reload before applying your edit.", 409);
   const controlled = incidentControl(state, actor, incident, input, at, origin);
   if (controlled) return incident;
