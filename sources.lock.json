@@ -8556,7 +8556,7 @@
       "executable": false
     },
     "tests/product-browser.mjs": {
-      "sha256": "34e699206b85725c8af2e5462af1142ed5e2470def0e6b73f9c64a88dd0c5072",
+      "sha256": "d3365a67bd64d2a6052958e15b4baecd4f90f71f62b7fbabc55abe27b9bd0dae",
       "executable": false
     },
     "tests/read-budget.mjs": {

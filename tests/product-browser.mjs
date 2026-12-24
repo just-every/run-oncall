@@ -1155,7 +1155,7 @@ async function responseReportBrowser(browser) {
 }
 
 // OC-054 uses the real read door. Assertions run at 1440; 390 is visual proof only.
-async function readinessBrowser(page,context) {
+async function readinessBrowser(page,context,unattended=false) {
  const origin=new URL(page.url()).origin;
  const request=async(path,data)=>{
   const response=data===undefined?await context.request.get(path):await context.request.post(path,{headers:{origin},data});
@@ -1164,7 +1164,7 @@ async function readinessBrowser(page,context) {
  const {member}=await request('/api/session'),source='synthetic-oncall-540-browser',key=randomBytes(32).toString('hex');
  await request('/api/command',{type:'service',id:source,name:'Checkout readiness',environment:'production',owner:member.id,runbook:['Confirm the existing pager remains authoritative.'],pager:''});
  await request('/api/sources',{id:source,key,scopes:[source]});
- const intake=await context.request.post('/api/ingress/'+source,{headers:{authorization:'Bearer '+key},data:{source,eventId:source,service:source,environment:'production',key:source,generation:source,intent:'trigger',severity:'warning',title:'Checkout response latency',observedAt:new Date().toISOString(),evidence:''}});assert.equal(intake.status(),201);
+ const intake=await context.request.post('/api/ingress/'+source,{headers:{authorization:'Bearer '+key},data:{source,eventId:source,service:source,environment:'production',key:source,generation:source,intent:'trigger',severity:unattended?'critical':'warning',title:'Checkout response latency',observedAt:new Date().toISOString(),evidence:''}});assert.equal(intake.status(),201);
  await page.setViewportSize({width:1440,height:1000});
  await page.goto(origin);await page.locator('.oncall-frame').waitFor();
  await openWorkspaceSection(page,'services');
@@ -1230,9 +1230,13 @@ async function readinessBrowser(page,context) {
  }
  // The address for a monitor outside Oncall is shown, renewed and hidden here, and the monitor asks it without a session.
  const monitor=page.getByRole('region',{name:'Watch Oncall from outside',exact:true}),shown=monitor.getByLabel('Address for your monitor',{exact:true});
- const answers=async address=>{const answer=await fetch(address);return [answer.status,(await answer.text()).includes('pages-ok')];};
+ // The shared workspace already contains urgent alerts. Age a known one past the grace
+ // period so the expected status does not depend on how long the browser journey took.
+ if(unattended)await worker.time(Date.now()+4*60_000);
+ const expected=unattended?'pages-unanswered':'pages-ok';
+ const answers=async address=>{const answer=await fetch(address);return [answer.status,(await answer.json()).status??null];};
  await monitor.getByRole('button',{name:'Show address',exact:true}).click();const first=await shown.inputValue();
- assert.deepEqual(await answers(first),[200,true]);
+ assert.deepEqual(await answers(first),[200,expected]);
  await monitor.getByRole('button',{name:'Renew address',exact:true}).click();
  assert.ok(await shown.inputValue()===first,'nothing changes before the renewal is confirmed');
  await monitor.scrollIntoViewIfNeeded();await page.screenshot({path:`${directory}/readiness-monitor-390.png`,fullPage:false,mask:[shown]});
@@ -1240,7 +1244,8 @@ async function readinessBrowser(page,context) {
  await monitor.getByRole('button',{name:'Renew address now',exact:true}).click();
  await page.waitForFunction(old=>{const input=document.querySelector('.readiness-monitor input');return input&&input.value!==old;},first);
  const second=await shown.inputValue();
- assert.deepEqual([await answers(first),await answers(second)],[[404,false],[200,true]]);
+ assert.deepEqual([await answers(first),await answers(second)],[[404,null],[200,expected]]);
+ if(unattended)await worker.time(null);
  await page.setViewportSize({width:1440,height:1000});await monitor.scrollIntoViewIfNeeded();await page.screenshot({path:`${directory}/readiness-monitor-1440.png`,fullPage:false,mask:[shown]});
  const panelAxe=await new AxeBuilder({page}).include('.readiness-monitor').withTags(['wcag2a','wcag2aa','wcag22aa']).analyze();
  assert.deepEqual(panelAxe.violations.filter(v=>['serious','critical'].includes(v.impact)),[]);
@@ -1607,7 +1612,7 @@ try {
  console.log('PASS OC-056 source recovery browser: versioned policy, stopped alert, awaiting-resolution incident, commander reminder, required-summary refusal and focused tooltips at 1440; overflow, axe and hydration checked')
  }
  }
- if(!['sender-setup','response-policy','imported-email','events-source','accessibility','triage','limitations','roles','move-in-guide','support-start','readable-times','rota-timeline','owner-faults','move-in','workspace-links','alert-run'].includes(focused))await readinessBrowser(page,context)
+ if(!['sender-setup','response-policy','imported-email','events-source','accessibility','triage','limitations','roles','move-in-guide','support-start','readable-times','rota-timeline','owner-faults','move-in','workspace-links','alert-run'].includes(focused))await readinessBrowser(page,context,!focused)
  if(!focused)await importedEmailBrowser(page,context,worker)
  if(!focused)await responseReportBrowser(browser)
  if(!focused)await eventsSourceBrowser(page,context)
