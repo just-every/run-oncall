@@ -364,12 +364,13 @@ async function exercise(w, recipients) {
   const waiting = async () => (await read('/api/readiness')).signals.find(row => row.id === 'waiting-pages');
   assert.deepEqual((await waiting()).values, {waiting: 1, oldestWaitingAt: new Date(at + 1_000).toISOString(), ownerToldByText: true});
   assert.ok((await run(silent)).pages.every(page => page.status !== 'sent'), 'the text to the owner is no page of the alert');
-  assert.equal((await read('/health')).pagesLate, true, 'a monitor outside Oncall can see that mail has not taken a page');
+  const {address} = await read('/api/readiness/monitor/show', {}), monitor = () => read(new URL(address).pathname);
+  assert.equal((await monitor()).pagesLate, true,'a monitor outside Oncall can see that mail has not taken a page');
   await read('/__provider_control', {mode: 'normal'});
   await tick(at + 4_321_000);
   await assertCalls('email');
   assert.equal((await waiting()).state, 'ok');
-  assert.equal((await read('/health')).pagesLate, false);
+  assert.equal((await monitor()).pagesLate, false);
   await acknowledge(silent);
   await read('/v2/enqueue', {routing_key: intakeKey, event_action: 'resolve', dedup_key: 'silent'}, 202);
   // Mail works again after the first text: no other follows.

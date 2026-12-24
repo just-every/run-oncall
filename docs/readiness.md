@@ -111,6 +111,12 @@ retains its storage and deployment identity contract. Its paging status uses
 the same channel observations as `GET /api/paging/channels` and omits
 credentials and phone numbers.
 
+Administrators also see **Watch Oncall from outside** here: a private address
+that tells a monitor whether pages stand still or an urgent alert was left
+unanswered. **Show address** makes it on first use, and **Renew address** ends
+the old one. Both are recorded in the audit. See
+[Watch Oncall from outside](paging.md#watch-oncall-from-outside).
+
 ## Backup and restore today
 
 Follow [Export and restore](data.md) for archive custody, erasure fences, empty

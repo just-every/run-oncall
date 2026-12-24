@@ -15,6 +15,7 @@ import { targets } from '../move-in/target'
 import { protectedRecords, scopedState } from './resources'
 import { changeHash } from '../changes/credentials'
 import { addressReader } from './address-read'
+import { readMonitorAddress } from './monitor-address'
 import { sourceOpener } from './source-own-tools'
 import { listAlerts } from './alert-tools'
 import { listTriage } from './triage-tools'
@@ -161,7 +162,11 @@ export function readTools(env: Bindings): ToolDefinition[] {
     }), (args, ctx) => readAnalytics(env, args, ctx), 'computed'),
       },
     read('automation.read',
-      "Read API clients, signed-event endpoints and the outbox of events to those endpoints with their delivery state. Use it to check what an integration may do or why an event did not arrive. Pass id with kind client or endpoint for one record’s effective grants, or incident or endpoint to narrow the outbox. Needs an administrator sponsor.", 'integrations:read', ['OC-053'], input({id:string,kind:{enum:['client','endpoint']},incident:string,endpoint:string}), async (args, ctx) => {
+      "Read API clients, signed-event endpoints and the outbox of events to those endpoints with their delivery state. Use it to check what an integration may do or why an event did not arrive. Pass id with kind client or endpoint for one record’s effective grants, or incident or endpoint to narrow the outbox. Pass kind monitor alone for the private address a monitor outside Oncall asks whether pages stand still. Needs an administrator sponsor.", 'integrations:read', ['OC-053'], input({id:string,kind:{enum:['client','endpoint','monitor']},incident:string,endpoint:string}), async (args, ctx) => {
+      if(args.kind==='monitor'){
+        if(Object.keys(args).length>1)throw new ToolRefusal('invalid_arguments')
+        return readMonitorAddress(env,ctx)
+      }
       const access = await nativeAccess(env, ctx, 'integrations:read', undefined, true)
       if(args.id){
         const state=access.state

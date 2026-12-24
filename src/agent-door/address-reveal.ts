@@ -4,8 +4,9 @@ import {openCredential,sourceCustody} from '../changes/credentials'
 import {senderAddress,type AddressProvider} from '../intake/address'
 import {agentOpener,keyFingerprint,shownAt,shownText} from '../routing/key-opener'
 import {loadWorkspace,workspaceWrite} from '../workspace-store'
+import {isMonitorAddress,showMonitorAddress} from './monitor-address'
 
-const tools=['oncall.integrations.create_source','oncall.integrations.rotate_source']
+const tools=['oncall.integrations.create_source','oncall.integrations.rotate_source'],monitorTool='oncall.automation.read'
 type Unshown={id:string;key:string;address:null;next:string}
 type Caller={agent:{id:string};sponsor:{id:string};consent:string|null}
 const replace='For a new address call oncall.integrations.rotate_source with a new idempotency_key; the old one then stops working. An administrator can also read it with Show key in Settings → Routing.'
@@ -21,11 +22,14 @@ function allowed(caller:Caller) {
     values:[caller.sponsor.id,caller.agent.id,caller.agent.id,caller.consent]}
 }
 
-/** Record that the address is being shown, then open its key. Only the first answer that commits this carries the address. */
-async function show(env:Bindings,saved:Unshown,decision:string) {
+async function callerOf(env:Bindings,decision:string) {
   const row=await env.DB.prepare('SELECT row FROM agent_door_audit WHERE id=?').bind(decision).first<{row:string}>()
-  if(!row)return saved
-  const caller=JSON.parse(row.row) as Caller,guard=allowed(caller)
+  return row?JSON.parse(row.row) as Caller:null
+}
+
+/** Record that the address is being shown, then open its key. Only the first answer that commits this carries the address. */
+async function show(env:Bindings,saved:Unshown,caller:Caller) {
+  const guard=allowed(caller)
   // Another change to the workspace only means reading it again. Unshown is a true answer when it stays busy.
   for(let attempt=0;attempt<5;attempt++) {
     const state=await loadWorkspace(env.DB),source=state.intakeSources?.find(item=>item.id===saved.id&&item.active)
@@ -48,13 +52,18 @@ async function show(env:Bindings,saved:Unshown,decision:string) {
 }
 
 /** The door keeps every answer so that a repeat runs nothing twice. The key must not be in what it keeps, so an address
- * joins the finished answer here, on its way out, for the agent that made it. */
+ * joins the finished answer here, on its way out: one for alerts for the agent that made it, the one for a monitor for
+ * every agent that may read it. */
 export async function revealAddress(env:Bindings,request:Pick<Request,'json'>,response:Response):Promise<Response> {
-  const call=await request.json<{method?:string;params?:{name?:string}}>().catch(()=>null)
-  if(call?.method!=='tools/call'||!tools.includes(call.params?.name??''))return response
-  const answer=await response.clone().json<any>(),result=answer.result,saved=result?.structuredContent as Unshown|undefined
-  if(result?.isError!==false||!saved||saved.address!==null||typeof saved.key!=='string')return response
-  const value=await show(env,saved,result._meta['com.runeditrun/decision'].id)
+  const call=await request.json<{method?:string;params?:{name?:string}}>().catch(()=>null),name=call?.params?.name??''
+  if(call?.method!=='tools/call'||name!==monitorTool&&!tools.includes(name))return response
+  const answer=await response.clone().json<any>(),result=answer.result,saved=result?.structuredContent
+  if(result?.isError!==false||!saved)return response
+  const monitor=name===monitorTool&&isMonitorAddress(saved.data)
+  if(!monitor&&(name===monitorTool||saved.address!==null||typeof saved.key!=='string'))return response
+  const caller=await callerOf(env,result._meta['com.runeditrun/decision'].id)
+  if(!caller)return response
+  const value=monitor?{...saved,data:await showMonitorAddress(env,saved.data,allowed(caller))}:await show(env,saved,caller)
   result.structuredContent=value
   result.content[0].text=JSON.stringify(value)
   const headers=new Headers(response.headers)

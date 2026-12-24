@@ -1228,6 +1228,24 @@ async function readinessBrowser(page,context) {
   console.log('CHECKLIST_LAYOUT '+JSON.stringify({width,...await checklist.evaluate(node=>({viewport:innerWidth,documentWidth:document.documentElement.scrollWidth,minimumTextSize:Math.min(...[...node.querySelectorAll('h3,p,strong,span')].map(element=>parseFloat(getComputedStyle(element).fontSize)))}))}));
   await checklist.scrollIntoViewIfNeeded();await page.screenshot({path:`${directory}/oc044-checklist-${width}.png`,fullPage:false});
  }
+ // The address for a monitor outside Oncall is shown, renewed and hidden here, and the monitor asks it without a session.
+ const monitor=page.getByRole('region',{name:'Watch Oncall from outside',exact:true}),shown=monitor.getByLabel('Address for your monitor',{exact:true});
+ const answers=async address=>{const answer=await fetch(address);return [answer.status,(await answer.text()).includes('pages-ok')];};
+ await monitor.getByRole('button',{name:'Show address',exact:true}).click();const first=await shown.inputValue();
+ assert.deepEqual(await answers(first),[200,true]);
+ await monitor.getByRole('button',{name:'Renew address',exact:true}).click();
+ assert.equal(await shown.inputValue(),first,'nothing changes before the renewal is confirmed');
+ await monitor.scrollIntoViewIfNeeded();await page.screenshot({path:`${directory}/readiness-monitor-390.png`,fullPage:false});
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'the address fits a phone');
+ await monitor.getByRole('button',{name:'Renew address now',exact:true}).click();
+ await page.waitForFunction(old=>{const input=document.querySelector('.readiness-monitor input');return input&&input.value!==old;},first);
+ const second=await shown.inputValue();
+ assert.deepEqual([await answers(first),await answers(second)],[[404,false],[200,true]]);
+ await page.setViewportSize({width:1440,height:1000});await monitor.scrollIntoViewIfNeeded();await page.screenshot({path:`${directory}/readiness-monitor-1440.png`,fullPage:false});
+ const panelAxe=await new AxeBuilder({page}).include('.readiness-monitor').withTags(['wcag2a','wcag2aa','wcag22aa']).analyze();
+ assert.deepEqual(panelAxe.violations.filter(v=>['serious','critical'].includes(v.impact)),[]);
+ await monitor.getByRole('button',{name:'Done',exact:true}).click();assert.equal(await shown.count(),0);
+ console.log('PASS the address for an outside monitor is shown, renewed and hidden on Readiness');
  console.log('PROBE OC-044 acceptance 1 checklist: emitted Settings Readiness -> protected API and all rendered dependency states, owners, field-proof dates and not-done labels agree; refresh preserves durable and paging records with zero outbound requests; desktop axe and overflow pass; screenshots at 1440 and 390');
  console.log('INSTALLATION_RECEIPT '+JSON.stringify({observedAt:report.observedAt,release:report.release,installation:report.installation}));
  console.log('PASS OC-054 Readiness Settings navigation, real matrix/signal rendering, pager refusal, refresh, axe/overflow/hydration at 1440; Readiness visual proof once at 1440/390');

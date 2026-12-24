@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {useWorkspaceContext} from '../app/shell/WorkspaceContext';
 import type {HostingChecks, InstallationDependency, Readiness} from './types';
+import {MonitorAddress} from './MonitorAddress';
 import './readiness.css';
 import {shortTime} from '../reviews/time';
 
@@ -32,10 +33,10 @@ function HostingStatus({checks}:{checks:HostingChecks}) {
  })}</ul>;
 }
 export function ReadinessSection() {
- const {page}=useWorkspaceContext();
- return page==='readiness'?<ReadinessPage/>:null;
+ const {page,admin}=useWorkspaceContext();
+ return page==='readiness'?<ReadinessPage admin={admin}/>:null;
 }
-function ReadinessPage() {
+function ReadinessPage({admin}:{admin:boolean}) {
  const [report,setReport]=useState<Readiness|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[version,setVersion]=useState(0);
  useEffect(()=>{
   const abort=new AbortController();setLoading(true);setReport(null);setError('');
@@ -57,6 +58,7 @@ function ReadinessPage() {
    <section className="panel padded readiness-coverage" aria-labelledby="coverage-title" data-coverage={report.pagerCoverage.state}>
     <h2 id="coverage-title">Pager coverage: {report.pagerCoverage.state}</h2><p>{report.pagerCoverage.reason}</p>
    </section>
+   {admin&&<MonitorAddress/>}
    <section aria-labelledby="matrix-title">
     <h2 id="matrix-title">Release readiness matrix</h2>
     <dl className="readiness-release"><div><dt>Release</dt><dd>Oncall {report.release.version}</dd></div><div><dt>Source SHA</dt><dd>{report.release.deployment.sourceSha??'Not bound in this deployment'}</dd></div><div><dt>Artifact fingerprint</dt><dd>{report.release.deployment.fingerprint??'Not bound in this deployment'}</dd></div><div><dt>Deployment version</dt><dd>{report.release.deployment.versionId??'Not bound in this deployment'}</dd></div><div><dt>Observed</dt><dd><time dateTime={report.observedAt}>{shortTime(report.observedAt)}</time></dd></div></dl>
