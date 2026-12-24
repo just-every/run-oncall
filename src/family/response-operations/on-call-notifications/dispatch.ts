@@ -9,7 +9,7 @@ import {holdPages, skipPages} from './waiting';
 
 export type Isolated = (work: () => Promise<void>) => Promise<void>;
 /** A page to send in this sweep: claimed for the first time, or one that waits since an earlier sweep. */
-export type Attempt = {id: string; page: DuePage; waiting?: {next: number; tries: number; busy: boolean}; send: (tell: boolean) => Promise<Outcome>};
+export type Attempt = {id: string; page: DuePage; waiting?: {next: number; tries: number; busy: boolean; gentle: boolean}; send: (tell: boolean) => Promise<Outcome>};
 type Channel = 'email' | 'text';
 /** What a sweep hears from the mail service and from the text relay. One that was not asked is missing. */
 type Heard = Partial<Record<Channel, 'answered' | 'silent'>>;
@@ -20,12 +20,13 @@ const channelOf = ({page}: Attempt): Channel => pageChannel(page.record.contact)
 const address = ({record}: DuePage) => JSON.stringify([record.contact?.type, record.contact?.id]);
 
 /** The page that speaks for all that one person waits for: the worst alert, then the latest step, then the one that was
- * tried before, so that a mail service that drops doubles can. */
+ * tried before, so that a mail service that drops doubles can. A text that is only repeated every half hour comes last:
+ * an alert that is new to the person does not wait for its turn. */
 function first(outage: Outage | null, attempts: Attempt[], at: number) {
   const level = ({alert}: DuePage) => outage?.find(down => down.alert.id === alert.id)?.levelAt(at);
   return [...attempts].sort(({page: a, waiting: x}, {page: b, waiting: y}) => {
     const left = level(a), right = level(b);
-    return (left && right ? byLevel(left, right) : 0) || b.record.step - a.record.step || (y?.tries ?? 0) - (x?.tries ?? 0)
+    return Number(x?.gentle ?? false) - Number(y?.gentle ?? false) || (left && right ? byLevel(left, right) : 0) || b.record.step - a.record.step || (y?.tries ?? 0) - (x?.tries ?? 0)
       || a.run.startedAt.localeCompare(b.run.startedAt) || a.alert.id.localeCompare(b.alert.id) || b.record.dueAt.localeCompare(a.record.dueAt);
   });
 }
@@ -67,7 +68,7 @@ async function dispatch(db: D1Database, env: Bindings, {outage, attempts}: Share
         if (waited) {await skipPages(db, rest, waitedDetail[channelOf(next)]); break;}
       } else if (result.came === 'silent' || result.came === 'busy') {
         // Asked once in each sweep. The rest for this person wait as well, so an answer in between cannot send them side by side.
-        await holdPages(env, rest, result.came === 'silent' ? result.until : at + minute / 3);
+        await holdPages(env, rest, result.came === 'silent' ? result.others ?? result.until : at + minute / 3);
         done.add(to);
         break;
       }

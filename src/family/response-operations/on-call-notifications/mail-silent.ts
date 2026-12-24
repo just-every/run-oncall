@@ -42,10 +42,11 @@ export async function tellOwnerMailIsSilent(db: D1Database, env: Bindings, relay
   if (!oldest?.onCall) return;
   const words = (label: string, alert: Alert) => `Mail is not working: ${pages.length === 1 ? '1 page was' : pages.length + ' pages were'} not sent. ${label}: ${alertTitle(state, alert)}`;
   const from = Math.min(pages[0].at, at - hour);
+  const newest = Math.max(...[...new Set(pages.map(page => page.alert))].map(id => pages.find(page => page.alert === id)!.at));
   const worked = await db.prepare("SELECT max(updated_at) AS at FROM oc_page_deliveries WHERE id GLOB 'email:*' AND status='sent'").first<number>('at') ?? 0;
   const texts = await notices(db, kind, Math.min(from, Math.max(worked, at - day))), last = texts.at(-1);
   if (!last || last.made < from) {
-    await textOwner(db, env, relay, at, {kind, alert: oldest, since: from, words: words('First', oldest), still: {sql: `EXISTS(${unsent})`, values: [...since]}});
+    await textOwner(db, env, relay, at, {kind, alert: oldest, since: from, newest, words: words('First', oldest), still: {sql: `EXISTS(${unsent})`, values: [...since]}});
     return;
   }
   const waiting = await unheard(db, state, pages), fresh = news(state, waiting, pages, last.at);
@@ -55,6 +56,6 @@ export async function tellOwnerMailIsSilent(db: D1Database, env: Bindings, relay
   const alert = fresh ?? waiting[0];
   if (!alert || !again && !fresh) return;
   // Half a minute short of five, because sweeps do not start on the exact second.
-  await textOwner(db, env, relay, at, {kind, alert, since: last.made + 1, gap: again ? 4.5 * minute : 10 * minute, words: words(fresh ? 'New' : 'First', alert),
+  await textOwner(db, env, relay, at, {kind, alert, since: last.made + 1, newest, gap: again ? 4.5 * minute : 10 * minute, words: words(fresh ? 'New' : 'First', alert),
     still: {sql: `EXISTS(SELECT 1 FROM (${unsent}) WHERE status='retry' AND alert IN (SELECT value FROM json_each(?)))`, values: [...since, JSON.stringify(waiting.map(alert => alert.id))]}});
 }

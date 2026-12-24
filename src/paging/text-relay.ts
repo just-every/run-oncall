@@ -21,6 +21,8 @@ export function textRelay(env: Bindings) {
 }
 
 export type TextRelay = NonNullable<ReturnType<typeof textRelay>>;
+/** How the detail begins of a text whose answer came too late for a gateway on the way: the relay may have taken it. */
+export const lateAnswer = unknown.sms + ': its answer came too late';
 /** `later`: the relay answered and did not take the text now. `unknown`: it gave no answer, so the text may have left. */
 type TextResult = {status: 'sent' | 'refused' | 'later' | 'unknown'; detail: string; lastFour?: string; ref?: string; at?: number};
 
@@ -70,6 +72,7 @@ export async function relayText(relay: TextRelay, text: string, fetchPage: typeo
     const at = retryTime(response.headers.get('Retry-After'), Date.now());
     return at === null ? {status: 'later', detail: 'The text relay takes no more texts for now (HTTP 429)'} : {status: 'later', detail: `Limited until ${new Date(at).toISOString()}`, at};
   }
+  if (response.status === 504 || response.status === 524) return {status: 'unknown', detail: `${lateAnswer} (HTTP ${response.status})`};
   if (response.status === 408 || response.status >= 500) return {status: 'later', detail: `The text relay answered with an error (HTTP ${response.status})`};
   return {status: 'refused', detail: `${refusedText} (HTTP ${response.status})`};
 }

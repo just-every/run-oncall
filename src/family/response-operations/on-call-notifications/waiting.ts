@@ -7,7 +7,7 @@ import type {State} from '../domain';
 import type {PageChannel} from './budget';
 import {eligibility, inWindow, type Claim} from './eligibility';
 import {emailComposer, sendClaimedEmailPage, type Mail} from './email';
-import type {Outcome} from './settle';
+import {firstHourOver, textedSince, type Outcome} from './settle';
 import {sendClaimedTextPage, textComposer} from './text';
 import {told} from './together';
 import type {Attempt} from './dispatch';
@@ -22,12 +22,12 @@ const sendable = 'EXISTS(SELECT 1 FROM json_each(?) WHERE d.id GLOB value)';
 const patterns = ({mail, relay}: Senders) => JSON.stringify([...(mail ? ['email:*'] : []), ...(relay ? ['sms:*'] : [])]);
 const channelOf = (id: string): PageChannel => id.startsWith('sms:') ? 'sms' : 'email';
 
-type Row = {id: string; alert: string; member: string; status: 'retry' | 'sending'; tries: number; next: number; made: number; detail: string | null};
+type Row = {id: string; alert: string; member: string; status: 'retry' | 'sending'; tries: number; next: number; made: number; detail: string | null; since: number | null};
 /** Every page that did not go out, or may not have, whatever the reason: one state, one clock and one count of tries for
  * mails and texts. All are read, due or not, so that what waits for one person goes out as one page. Those of another
  * sweep that is still sending are named too, so that this one does not send beside it. Mails come before texts. */
 export async function waitingPages(db: D1Database, senders: Senders) {
-  return (await db.prepare(`SELECT id,alert,member,status,attempts AS tries,next_attempt AS next,created_at AS made,detail FROM oc_page_deliveries d
+  return (await db.prepare(`SELECT id,alert,member,status,attempts AS tries,next_attempt AS next,created_at AS made,detail,${textedSince} AS since FROM oc_page_deliveries d
     WHERE status IN ('retry','sending') AND alert IS NOT NULL AND ${sendable} ORDER BY id GLOB 'sms:*',next_attempt,created_at,id`).bind(patterns(senders)).all<Row>()).results;
 }
 
@@ -84,7 +84,7 @@ export async function resumePages(db: D1Database, env: Bindings, senders: Sender
       return [];
     }
     const page = {alert, run, record}, claim = {id, page, attempt: tries + 1, waiting: true};
-    return [{id, page, waiting: {next, tries, busy: status === 'sending'}, send: async (tell): Promise<Outcome> => {
+    return [{id, page, waiting: {next, tries, busy: status === 'sending', gentle: channel === 'sms' && (!tries || isUnknown(row.detail)) && firstHourOver(row.since, next)}, send: async (tell): Promise<Outcome> => {
       // A hold ends the wait: its own end pages again when nobody has answered by then.
       const quiet = liveQuiet(state, alert, at), {refusal, write} = await compose(channel, claim, tries ? made : at);
       const ended = quiet?.mode === 'hold' ? `Stopped before sending: pages held until ${quiet.until}`

@@ -5,10 +5,18 @@ import {eligible, type Claim} from './eligibility';
 import type {Refusal} from './handoff';
 
 /** What came of one try. `silent`: the page may not have left and waits until the time given. `refused`: the mail service
- * or the text relay answered, and will not take it. `stopped`: it ended here first. `busy`: another sweep has it. */
-export type Outcome = {came: 'sent' | 'refused' | 'stopped' | 'busy'} | {came: 'silent'; until: number};
+ * or the text relay answered, and will not take it. `stopped`: it ended here first. `busy`: another sweep has it.
+ * `others`: how long the person's other pages wait for this one, when that is shorter. */
+export type Outcome = {came: 'sent' | 'refused' | 'stopped' | 'busy'} | {came: 'silent'; until: number; others?: number};
 
-const soon = 20_000;
+const soon = 20_000, hour = 3_600_000;
+/** After an hour of texts whose answers were lost, a copy goes out every half hour. Ahead of it, because sweeps do not start on the exact second. */
+const gentle = 30 * 60_000 - 40_000;
+/** When the person of page `d` got the first text about its alert. A new alert, a new person and an escalation that starts again begin anew. */
+export const textedSince = `(SELECT min(p.created_at) FROM oc_page_deliveries p WHERE p.id GLOB 'sms:*' AND p.alert=d.alert AND p.member=d.member
+  AND p.created_at>=(SELECT unixepoch(json_extract(a.data,'$.onCall.startedAt'))*1000 FROM oc_alerts a WHERE a.id=d.alert))`;
+/** Whether a text that is due then belongs to the slower pace. */
+export const firstHourOver = (since: number | null, at: number) => since !== null && at >= since + hour;
 const write = (env: Bindings, {id, attempt}: Claim, change: string, ...values: (string | number | null)[]) => pageStarts(env.DB).settlement()
   .prepare(`UPDATE oc_page_deliveries SET ${change},updated_at=? WHERE id=? AND status='sending' AND attempts=?`).bind(...values, Date.now(), id, attempt).run();
 
@@ -17,11 +25,17 @@ export const settle = (env: Bindings, claim: Claim, status: 'sent' | 'failed' | 
   write(env, claim, 'status=?,provider_ref=?,to_hint=?,detail=?', status, ref ?? null, lastFour ?? null, detail);
 
 /** Tried again at the time a service gave, or the next minute after an error answer. Without any answer the message may
- * have left, so the waits grow to five minutes: a second copy is a smaller harm than nobody hearing, but not one every minute. */
+ * have left, so the waits grow to five minutes: a second copy is a smaller harm than nobody hearing, but not one every minute.
+ * A text wakes people and costs money, so after its first hour they grow to thirty. */
 export async function tryAgain(env: Bindings, claim: Claim, detail: string, {answered, at}: {answered: boolean; at?: number}): Promise<Outcome> {
-  const until = at ?? Date.now() + (answered ? soon : [soon, 80_000][claim.attempt - 1] ?? 260_000);
+  const now = Date.now();
+  let until = at ?? now + (answered ? soon : [soon, 80_000][claim.attempt - 1] ?? 260_000);
+  // An alert that is still in its own first hour keeps the pace of that hour.
+  const others = until;
+  if (!answered && claim.id.startsWith('sms:')
+    && firstHourOver(await env.DB.prepare(`SELECT ${textedSince} AS since FROM oc_page_deliveries d WHERE d.id=?`).bind(claim.id).first<number>('since'), until)) until = now + gentle;
   await write(env, claim, "status=CASE WHEN revoked=1 THEN 'failed' ELSE 'retry' END,detail=?,next_attempt=?", detail, until);
-  return {came: 'silent', until};
+  return {came: 'silent', until, others};
 }
 
 /** Nothing was handed over, so asking again cannot send this page twice, and the try does not count.

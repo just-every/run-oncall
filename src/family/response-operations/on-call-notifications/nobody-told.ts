@@ -21,7 +21,7 @@ export async function tellOwnerNobodyWasTold(db: D1Database, env: Bindings, rela
   const last = await lastNotice(db, kind) ?? 0, rows = recent.filter(row => row.since > last);
   if (!rows.length) return [];
   const open = last + hour > at ? last + hour : at + 10 * minute, count = rows.length;
-  if (last + hour <= at && await textOwner(db, env, relay, at, {kind, since: last + 1, alert: rows[0].alert,
+  if (last + hour <= at && await textOwner(db, env, relay, at, {kind, since: last + 1, newest: Math.max(...rows.map(row => row.since)), alert: rows[0].alert,
     words: `${reachedWords(rows.every(row => row.perhaps))} about ${count === 1 ? '1 open alert' : count + ' open alerts'}, and Oncall sends no more pages. First: ${alertTitle(state, rows[0].alert)}`,
     // Whatever was saved since this sweep read the alerts may have been the answer. Then the next look decides.
     still: {sql: 'EXISTS(SELECT 1 FROM workspace_control WHERE id=1 AND revision=?)', values: [state.revision]}}) && (await lastNotice(db, kind) ?? 0) > last) return [];

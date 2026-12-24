@@ -449,6 +449,21 @@ async function exercise(w, recipients) {
   await pass(1_201, 1_741);
   await assertCalls('email');
   assert.deepEqual([(await run(late)).state, (await run(late)).nobodyReached], ['completed', null]);
+  await acknowledge(late);
+  // The answer to every text is lost. Copies go out until somebody answers, and after an hour only one each half hour.
+  at += 3_600_000;
+  await saveRules(admin, 6, [contact.text], [rule('text-only', contact.text, 0)]);
+  const copies = await start('copies', 'mail-silent-text-lost');
+  await pass(1, 3_541);
+  const {attempts} = await page(copies);
+  assert.ok(attempts > 10, 'the first hour keeps its pace');
+  await pass(3_601, 7_141);
+  await expectPage(copies, 'retry', attempts + 2);
+  await calls();
+  await read('/__provider_control', {mode: 'normal'});
+  await pass(7_201, 9_001);
+  await expectPage(copies, 'sent', attempts + 3);
+  await acknowledge(copies);
 
   assert.deepEqual(await w.outboundRequests(), []);
 }
