@@ -13,7 +13,7 @@ const unrestricted = 'https://api.resend.com/emails'
 const relay = 'https://relay.example.invalid/api/managed-mail/send'
 const reach = new URL('reach', relay).href
 const textRelay = new URL('text', relay).href
-let texts = 0
+let texts = 0, backupReach
 const permitted = new Set(['alex@example.invalid'])
 let stopped=false, uncertain=false, unavailable=false, checks=0, choiceLink, invitations=0
 const key = randomUUID(), intake = randomUUID()
@@ -68,6 +68,10 @@ async function edge(request) {
     checks++
     const body=await request.json()
     assert.deepEqual(Object.keys(body),['to'])
+    if (backupReach && body.to === addresses[1]) {
+      backupReach.entered.resolve()
+      await backupReach.resume.promise
+    }
     if(stopped)return Response.json({error:'private refusal'}, {status:401})
     if(unavailable)return new Response('busy', {status:503})
     if(uncertain)return Response.json({reachable:'true'})
@@ -589,8 +593,35 @@ async function exercise(w) {
   await second('backup')
   console.log('PASS an unanswered alert pages the next first person once at the handover')
 
-  // An outage longer than both rota steps still leaves each page owed while nobody has the alert.
   await configure('owner')
+  // A reach check can outlive the alert. A stopped retry must still account for the first, unconfirmed submission.
+  for (const retry of [false, true]) {
+    const name = retry ? 'Answered during backup retry' : 'Answered during backup reach'
+    await trigger(name)
+    await tick()
+    await check(name, [primary])
+    if (retry) {
+      receivers.get(addresses[1]).next = {status:202, accepted:false}
+      await advance(300)
+      await check(name, [primary, [2, 1, 'retry']])
+    }
+    backupReach = {entered:Promise.withResolvers(), resume:Promise.withResolvers()}
+    const sweep = advance(retry ? 60 : 300)
+    try {
+      await Promise.race([backupReach.entered.promise, sweep])
+      assert.equal((await inspect(name)).runs[0].pages[1].status, 'sending')
+      await ack(name)
+    } finally {
+      backupReach.resume.resolve()
+      backupReach = undefined
+      await sweep
+    }
+    await check(name, [primary, [2, 1, retry ? 'failed' : 'skipped']])
+    assert.equal((await w.adopt()).status, 200)
+    await reader.check(name, 'team', retry ? {accepted:1, unknown:1} : {accepted:1, skipped:1})
+  }
+
+  // An outage longer than both rota steps still leaves each page owed while nobody has the alert.
   unavailable=true
   await trigger('Long outage')
   await tick()

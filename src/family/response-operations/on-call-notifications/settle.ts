@@ -47,12 +47,19 @@ export async function notHanded(env: Bindings, claim: Claim, detail: string): Pr
   return {came: 'silent', until};
 }
 
+// A claim counts provisionally while sending. If the alert stopped during a retry, keep the
+// previous provider outcome (possibly unknown), just as revocation between sweeps does.
+export const stopBeforeHandoff = (env: Bindings, claim: Claim, {status, detail}: Refusal) =>
+  write(env, claim, `attempts=attempts-1,
+    status=CASE WHEN revoked=1 AND attempts>1 THEN 'failed' ELSE ? END,
+    detail=CASE WHEN revoked=1 AND attempts>1 THEN coalesce(detail || '. ','') ELSE '' END || ?`, status, detail);
+
 /** A page that was stopped before it was handed over. One that only ran out of local time, or of the messages this hour
  * allows, is still owed and goes out later. Any other stop is final. */
 export async function notStarted(db: D1Database, env: Bindings, channel: PageChannel, claim: Claim, {status, detail}: Refusal, recipient: () => Promise<boolean>): Promise<Outcome> {
   if (detail === budgetRefusal(channel)) return notHanded(env, claim, detail);
   if (await eligible(db, env, channel, {...claim, waiting: true}) && await recipient())
     return notHanded(env, claim, `Oncall could not start this ${channel === 'sms' ? 'text' : 'mail'} in time. Tried again while this alert waits for someone`);
-  await settle(env, claim, status, detail);
+  await stopBeforeHandoff(env, claim, {status, detail});
   return {came: 'stopped'};
 }

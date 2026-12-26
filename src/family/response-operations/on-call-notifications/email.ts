@@ -1,4 +1,3 @@
-import {pageStarts} from '../../../paging/page-starts';
 import type {Bindings} from '../../../auth.server';
 import {ownerAddress, pagingMail} from '../../../mail.server.mjs';
 import {businessRefusal, mailbox as mailable, relayAnswer} from './business-email';
@@ -15,7 +14,7 @@ import {heldByWindow, openingEvent} from '../imported-window';
 import {handoff} from './handoff';
 import {pageSignInLink} from './page-sign-in';
 import {isUnknown, unknown} from '../../../paging/deliveries';
-import {notHanded, notStarted, settle, tryAgain, type Outcome} from './settle';
+import {notHanded, notStarted, settle, stopBeforeHandoff, tryAgain, type Outcome} from './settle';
 import type {Claim} from './eligibility';
 
 export type Mail = NonNullable<ReturnType<typeof pagingMail>>;
@@ -174,8 +173,7 @@ export async function sendClaimedEmailPage(db: D1Database, env: Bindings, mail: 
   const answer = mail.mode !== 'team' || await relayAnswer(env, message.to[0]);
   if (answer === null) return notHanded(env, attempt, unanswered);
   if (!answer) {
-    await pageStarts(env.DB).settlement().prepare("UPDATE oc_page_deliveries SET status='skipped',attempts=attempts-1,detail=?,updated_at=? WHERE id=? AND status='sending' AND attempts=?")
-      .bind(notAllowed, Date.now(), attempt.id, attempt.attempt).run();
+    await stopBeforeHandoff(env, attempt, {status: 'skipped', detail: notAllowed});
     return {came: 'refused'};
   }
   // Which HTTP answer came back tells a service in trouble from one that may have taken the mail.
@@ -189,7 +187,7 @@ export async function sendClaimedEmailPage(db: D1Database, env: Bindings, mail: 
     })!.sender.send(message));
   if ('detail' in outcome && !isUnknown(outcome.detail)) {
     if (asked) return notStarted(db, env, 'email', attempt, outcome, () => stillEligible(db, env, mail, attempt));
-    await settle(env, attempt, outcome.status, outcome.detail);
+    await stopBeforeHandoff(env, attempt, outcome);
     return {came: 'stopped'};
   }
   const result = 'result' in outcome ? outcome.result : null;
