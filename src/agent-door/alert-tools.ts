@@ -1,5 +1,6 @@
 import type { Alert, Event, Incident, State } from '../family/response-operations/domain'
 import { firstAnswer } from '../family/response-operations/on-call-notifications/answer'
+import { currentRecord } from '../family/response-operations/on-call-notifications/epoch'
 import { isUnsent, recordOutcome } from '../family/response-operations/on-call-notifications/unsent'
 import { visibleIncidents } from './incident-list'
 import type { IntakeReceipt } from '../intake/model'
@@ -40,7 +41,7 @@ function observation(event: Event | undefined, receipt: IntakeReceipt | undefine
 }
 
 /** An allowlist, never a spread of payload custody or a routing member snapshot. */
-export function projectAlert(state: Pick<State, 'events' | 'intakeReceipts'>, alert: Alert) {
+export function projectAlert(state: Pick<State, 'events' | 'intakeReceipts' | 'members'>, alert: Alert) {
   const events = state.events.filter(event => event.service === alert.service && alert.events.includes(event.id))
   const receipts = (state.intakeReceipts ?? []).filter(receipt => receipt.alert === alert.id && receipt.service === alert.service)
   const first = events.find(event => event.intent === 'trigger') ?? events[0]
@@ -52,14 +53,18 @@ export function projectAlert(state: Pick<State, 'events' | 'intakeReceipts'>, al
     key: alert.key, generation: alert.generation, state: alert.state, urgency: alert.urgency ?? null,
     originalSeverity: alert.originalSeverity ?? first?.severity ?? receipts[0]?.severity ?? null,
     originalPriority: alert.originalPriority !== undefined ? alert.originalPriority : first?.priority ?? receipts[0]?.priority ?? null,
-    priority: alert.priority ?? null, suppressed: alert.suppressed, owner: alert.owner, paging: alertPaging(alert), observations }
+    priority: alert.priority ?? null, suppressed: alert.suppressed, owner: alert.owner, paging: alertPaging(alert, state.members), observations }
 }
 
 /** The coordination decision only picks an owner. Whether anybody is being paged is the notification run's to say. */
-function alertPaging(alert: Alert) {
+function alertPaging(alert: Alert, members: State['members']) {
   const run = alert.onCall
   if (!run) return null
-  const step = run.records.filter(record => record.step === run.step), unsent = step.filter(isUnsent)
+  // An urgency raise reuses step numbers and keeps the earlier records as history.
+  const step = run.records.filter(record => record.step === run.step && currentRecord(run, record))
+  // Erasure also clears the rule and contact, even on a page that was accepted.
+  const unsent = step.filter(record => isUnsent(record) || (record.state === 'recorded' && record.rule === null
+    && !members.some(member => member.id === record.member && member.erased)))
   const ids = (records: typeof step) => [...new Set(records.flatMap(record => record.member ?? []))]
   const people = ids(step.filter(record => !unsent.includes(record)))
   // Somebody whose only rules cannot send was never paged, however far the run has gone.
@@ -82,6 +87,7 @@ export function projectMovedAlerts(state: State, moved: Set<string>) {
   return state.alerts.filter(alert => moved.has(alert.id)).map(alert => projectAlert({
     events:[...new Set(alert.events)].map(id => events.get(id)).filter(event => event !== undefined),
     intakeReceipts:receipts.get(alert.id),
+    members:state.members,
   }, alert))
 }
 

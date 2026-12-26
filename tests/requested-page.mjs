@@ -154,6 +154,10 @@ try{
  assert.equal((await agentSave({thirdStep:sam.id})).thirdStep,sam.id);
  // Erasing the named person ends the step instead of leaving a name nobody can page.
  await api('/api/erasure/member/'+sam.id,{workspaceRevision:(await api('/api/state')).revision,confirmation:'erase '+sam.id,identitiesReviewed:true,importedPeople:[]});
+ const history=done(await w.tool('oncall.alerts.list',{service:'bookings'}));
+ const third=history.alerts.find(row=>row.key===ignored);
+ assert.equal(history.pageEvidence.find(entry=>entry.alert===third.id).handoff.accepted,3);
+ assert.deepEqual([third.paging.step,third.paging.people,third.paging.notSent],[3,[sam.id],undefined],'Erasing a rule does not undo its accepted page');
  assert.ok(!Object.hasOwn(await policy(),'thirdStep'));
  assert.equal((await rotaOf()).levels.length,2);
  await api('/api/archive');await api('/api/paging/archive');
@@ -270,10 +274,46 @@ try{
  await shipping('resolve','critical');assert.equal(await unanswered(),false);
  // A long final wait with no rule cannot produce an answer to a page. A real next step still gets its turn.
  const nobody=await api('/api/members',{name:'Lane Taylor',role:'responder',password:randomBytes(16).toString('hex')},201);
- await api('/api/paging/schedules',{id:'shipping',service:'shipping',name:'Shipping rota',revision:0,timezone:'UTC',validFrom:'2026-01-01T00:00:00.000Z',validUntil:null,primary:rota(nobody),backup:rota(priya),overrides:[]});
- await api('/api/paging/policies',{service:'shipping',scheduleId:'shipping',revision:0,secondStep:'none',primaryWaitSeconds:3600,backupWaitSeconds:180,retrySeconds:10,maxAttempts:1});
+ const mailbox='river@kilnbook.invalid',backup=await person('River Chen','responder',mailbox);
+ await api('/api/paging/schedules',{id:'shipping',service:'shipping',name:'Shipping rota',revision:0,timezone:'UTC',validFrom:'2026-01-01T00:00:00.000Z',validUntil:null,primary:rota(nobody),backup:rota(backup),overrides:[]});
+ const shippingPolicy=await api('/api/paging/policies',{service:'shipping',scheduleId:'shipping',revision:0,secondStep:'none',primaryWaitSeconds:3600,backupWaitSeconds:180,retrySeconds:10,maxAttempts:1});
  await shipping('trigger','critical');await tick(2);assert.equal(await unanswered(),false);
  await tick(2);assert.equal(await unanswered(),true);await shipping('resolve','critical');assert.equal(await unanswered(),false);
+ // A backup has a delayed email and an unsupported phone rule for low urgency only.
+ await api('/api/members/'+backup.id+'/notification-rules',{revision:1,contacts:[
+  {id:'work',type:'email',label:'Work',address:mailbox,countryCode:null},
+  {id:'desk',type:'phone',label:'Desk',address:'2025550123',countryCode:1}],
+  rules:[{id:'call',contact:'desk',urgency:'low',delayMinutes:0},{id:'later',contact:'work',urgency:'low',delayMinutes:2}]});
+ await api('/api/paging/policies',{...shippingPolicy,secondStep:'backup'});
+ const currentQueue=async()=>{
+  const before=(await w.outboundRequests()).length;
+  const {alerts,pageEvidence}=done(await w.tool('oncall.alerts.list',{service:'shipping',state:'active'}));
+  assert.equal((await w.outboundRequests()).length,before);
+  assert.equal(alerts.length,1);
+  const [row]=alerts;
+  return {row,paging:row.paging,evidence:pageEvidence.find(entry=>entry.alert===row.id)};
+ };
+ for(const raised of [false,true]){
+  if(raised){
+   await shipping('trigger','warning');await tick(1);
+   const {paging,evidence}=await currentQueue();
+   assert.deepEqual([paging.step,paging.people,paging.notSent,evidence.recordedPages],[2,[backup.id],undefined,0],'The delayed email is still pending');
+   await tick(2);assert.deepEqual(sent(),[mailbox]);
+   const low=await currentQueue();
+   assert.deepEqual([low.paging.people,low.paging.notSent],[[backup.id],undefined],'One usable channel is enough');
+   assert.deepEqual(low.evidence.pages.map(p=>[p.member,p.handoff,p.delivery]),[[backup.id,'accepted','unknown']]);
+  }
+  await shipping('trigger','critical');await tick(1);
+  const {row,paging,evidence}=await currentQueue();
+  const [run]=(await api('/api/on-call/notifications?alert='+encodeURIComponent(row.id))).runs;
+  const reason=run.records.at(-1).outcome;
+  assert.equal(reason,'No high-urgency notification rule for this person');
+  assert.deepEqual([row.urgency,paging.state,paging.step,sent()],['high','running',2,[]]);
+  assert.deepEqual(evidence.pages.map(p=>[p.member,p.handoff,p.delivery]),raised?[[backup.id,'accepted','unknown']]:[]);
+  assert.equal(run.raise?.prior?.urgency,raised?'low':undefined);
+  assert.deepEqual([paging.people,paging.notSent],[[],[{member:backup.id,reason}]],'Only the current step of the current urgency says who is being paged');
+  await shipping('resolve','critical');await tick(4);assert.deepEqual(sent(),[]);
+ }
  await api('/api/command',{type:'policy',service:'shipping',severity:'*',action:'suppress',owner:null,reason:'Maintenance'});
  await shipping('trigger','critical');await tick(4);assert.equal(await unanswered(),false);
  await shipping('resolve','critical');assert.deepEqual(sent(),[]);
