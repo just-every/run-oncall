@@ -28,6 +28,11 @@ Put the notice date in a calendar, a month ahead. If one of these is still missi
 
 An update pages nobody by itself, and neither does putting back an earlier version on the same store.
 
+**Back to 0.5.95:** nothing has to be done first. There is no migration, saved rotas stay as they are and pages that wait are still sent. Incidents that rose by themselves stay readable. A schedule change you were reviewing has to be reviewed again. Until the next update, 0.5.95 tells you less about who comes next:
+
+- **Next hand-over** can name a time when only another layer opens and the same person stays on, or a midnight at which nobody changes. It does not warn that a gap comes first. Read the timeline and **Gaps this week** for the real change.
+- When a layer starts or ends in an hour that the clocks skip or repeat, the timeline, the gaps, the preview and the calendar feed can be wrong for up to a day. **Now** is right. If an alert is unanswered at that moment, the person who takes over can be paged up to a day late, so tell them yourself.
+
 **Back to 0.5.94:** there is no migration, and pages that wait are still sent. First check in Oncall which pages wait and who has each open alert. An incident can now rise to high by itself, and plain 0.5.94 does not know that entry on its timeline. It still pages and shows the incident, but it refuses to make or restore a checkpoint, to restore an archive, to erase a record or to bring over a PagerDuty account. So build 0.5.94 with this addition, in a separate checkout, before you need it:
 
 ```sh

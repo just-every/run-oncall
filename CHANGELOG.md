@@ -1,3 +1,29 @@
+# 0.5.96 · 2026-12-27
+
+See who really covers next, when a gap starts and who ends it.
+
+- **Next means the next change.** The **On call** list and each rota's page now show the same next turn, for primary and backup separately. Take a rota that follows the sun, where New York opens at 14:00 while London stays on until 17:00. Oncall now names New York at 17:00. Before, it called 14:00 the next hand-over, although nobody changed.
+- **Gaps come with their relief.** When nobody follows, **Next** says when the gap starts, who comes back and when, for example a gap from 01:00 until London returns at 09:00. Before, this could show midnight and the person already on call.
+- **The same person going on is not a hand-over.** It says **Next turn**. If the search for the next shift reaches its limit of 366 days, it says so.
+- **Clock changes land at the right minute.** When a layer starts or ends in an hour that the clocks skip or repeat, the timeline, gaps, preview and calendar feed now change at that moment. Before, they could show the earlier person for up to a day. A backup who covers primary for part of a shift is shown as unavailable for that part only.
+- **One page can now go out sooner.** If an alert is still unanswered when such a clock change brings somebody new on call, that person is paged then. In our test 0.5.95 paged them 21 hours late. On ordinary days the same pages went out at the same times in both versions, and incidents still turn urgent as in 0.5.95.
+
+There are no new permissions, settings or database changes. This was tested locally with made-up people and alerts and captured mail. Live delivery was not tested.
+
+To go back, run 0.5.95 on the same stores. It shows the old hand-over times again, so read the timeline instead. Before you go further back, read **Back to 0.5.94** in `docs/going-back.md`: plain 0.5.94 cannot handle an incident that has risen by itself.
+
+### Upgrade from 0.5.95
+
+Save the current version and a consistent backup before updating. Keep the same deployment, stores, bindings, grants and sender settings. No migration is needed. The update itself pages nobody.
+
+If an alert is unanswered and the clocks change within the next day, make sure a person has it before you update. Its next check was already set by the earlier version and can still be late.
+
+Then open **On call** and look at **Next** for each rota. Where it shows a coverage gap, tell the owner when it starts and who returns, and ask who covers it. A backup does not fill a primary gap. `oncall.schedules.coverage` reads the same windows and gaps for a chosen range. A schedule change that was reviewed before the update has to be reviewed again.
+
+### Return to 0.5.95
+
+Follow **Back to 0.5.95** in `docs/going-back.md`. Put 0.5.95 on the same stores. Pending pages and saved rotas stay as they are. Do not rewind data, restore the backup, repeat imports or resend pages.
+
 # 0.5.95 · 2026-12-27
 
 See an incident turn urgent during maintenance, while pages stay quiet.
