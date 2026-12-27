@@ -1,7 +1,7 @@
 import type { Bindings } from '../auth.server'
 import type { Entry, State } from '../family/response-operations/domain'
 import { fail } from '../family/response-operations/domain'
-import { coverage, coverageSpans, preview, validateSchedule, type Coverage, type CoverageSpan, type Schedule } from '../family/response-operations/schedules'
+import { coverage, coverageSpans, preview, scheduleServices, validateSchedule, type Coverage, type CoverageSpan, type Schedule } from '../family/response-operations/schedules'
 import { onCallLine } from './coordination-summary'
 import { bound, canonical, lookAgain, pagingSnapshot, putSchedule, type PagingSnapshot } from '../paging-store'
 import { reviewSchedule, type ScheduleReview } from '../schedule-coverage/review'
@@ -88,7 +88,7 @@ async function savedSchedule(env: Bindings, ctx: ToolContext, args: Record<strin
 
 async function readSchedules(env: Bindings, ctx: ToolContext, args: Record<string, unknown>) {
   const { access, snapshot } = await snapshotAccess(env, ctx, 'schedules:read', args.service)
-  const schedules = snapshot.archive.schedules.filter(row => access.services.includes(row.service) && (args.service === undefined || row.service === args.service) && (args.id === undefined || row.id === args.id))
+  const schedules = snapshot.archive.schedules.filter(row => access.services.includes(row.service) && (args.service === undefined || scheduleServices(row).includes(args.service as string)) && (args.id === undefined || row.id === args.id))
   if (args.id !== undefined && !schedules.length) throw new ToolRefusal('not_found')
   return { access, schedules }
 }

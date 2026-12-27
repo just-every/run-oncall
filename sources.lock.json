@@ -196,7 +196,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "8088e34947209da07ba0bd7b35ba1446efddd3ced24868a7ba9d487f91cbde75",
+      "sha256": "449a50a30e3a32fdad6be5d84af42b2258bc578d8573c668fd2e3bf76b45e619",
       "executable": false
     },
     "docs/audit.md": {
@@ -2112,7 +2112,7 @@
       "executable": false
     },
     "src/agent-door/schedule-tools.ts": {
-      "sha256": "32ef3024d9d8ab16c0a86e0c7f05f6c2293ab71a835ec0884296c100070814fe",
+      "sha256": "7b07ebc0a18dce0ece963576165b858ce87517ea9b0d08da386676ccada14cda",
       "executable": false
     },
     "src/agent-door/service-create-tool.ts": {

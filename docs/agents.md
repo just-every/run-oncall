@@ -118,6 +118,12 @@ Call it again with a new idempotency key to see what became of the message. `acc
 
 `oncall.triage.list` lists incidents unless `kind` is `alerts`. `openAlerts` counts every active alert in the services you can read, so an empty incident list does not mean nothing is wrong. With `kind` set to `alerts` it lists alerts that have no incident. On an alert, `decision` explains only who owns it. `paging` says whether Oncall is paging somebody about it, whom and at which step. It is null when no page was started.
 
+## See who is on duty
+
+`oncall.schedules.read` with a `service` lists the rotas you can read that cover it, also when the rota is shared and another service comes first. `oncall.schedules.coverage` with a rota's `id` then gives the people and the gaps for a range.
+
+You can read a rota when its first service is in your access. If your access does not cover every service, an empty list does not mean that nobody is on duty. Say so, and ask a workspace member to look at **On call**.
+
 ## Read a refusal
 
 Every refusal carries a `code`, a `message` that says what happened and a `next` that says what to do. A refusal under Oncall's own rules adds a `reason` in plain words. A missing record and one outside your grant both answer `not_found`, with the same words.
