@@ -84,8 +84,10 @@ try {
   // The due decisions after admission: pending records whose time has come, by rule urgency.
   const dueNow = run => run.records.filter(r => r.state === 'pending' && r.status === 'due').map(r => r.rule.urgency);
   const sentPages = run => run.pages.map(page => [page.channel, page.step, page.status]);
+  const incidentFor = async alert => (await read('/api/state')).incidents.find(item => item.alerts.includes(alert.id));
+  const triage = (alert, urgency) => read('/api/triage?status=open&q=' + encodeURIComponent(alert.key) + '&urgency=' + urgency);
   const acknowledge = async alert => {
-    const incident = (await read('/api/state')).incidents.find(item => item.alerts.includes(alert.id));
+    const incident = await incidentFor(alert);
     await read('/api/command', {type: 'transition', incident: incident.id, revision: incident.revision, state: 'acknowledged', summary: 'On it'});
   };
 
@@ -184,9 +186,23 @@ try {
   const runningStart = at;
   await ingest(signal('running-low', 'running-low-1', 'warning'));
   const runningLow = await alertFor('running-low');
+  const warning = await incidentFor(runningLow);
+  assert.deepEqual((await triage(runningLow, 'low')).items.map(i => i.id), [warning.id]);
+  const ranked = await read('/api/command', {type: 'set-priority', incident: warning.id, revision: warning.revision, priority: 'P3'});
   await cron();
   await clock(runningStart + 60_000);
-  await ingest(signal('running-low', 'running-low-2', 'critical'));
+  const critical = signal('running-low', 'running-low-2', 'critical');
+  const receipt = await ingest(critical);
+  const high = await triage(runningLow, 'high');
+  assert.deepEqual(high.items.map(i => [i.id, i.urgency, i.priority, i.revision]), [[warning.id, 'high', 'P3', ranked.revision + 1]]);
+  assert.equal((await triage(runningLow, 'low')).total, 0);
+  const raisedIncident = await incidentFor(runningLow);
+  assert.deepEqual([raisedIncident.severity, raisedIncident.assignee], ['warning', admin.id]);
+  assert.deepEqual(raisedIncident.timeline.slice(0, -1), ranked.timeline);
+  assert.equal(raisedIncident.timeline.at(-1).metadata.event, receipt.id);
+  assert.equal((await ingest(critical, 200)).duplicate, true);
+  await ingest(signal('running-low', 'running-low-3', 'info'));
+  assert.deepEqual(await incidentFor(runningLow), raisedIncident, 'a retry and a lower observation leave the raise alone');
   run = await runOf(runningLow);
   assert.deepEqual([run.raise.prior.state, run.raise.prior.urgency, dueNow(run)], ['stopped', 'low', ['high']]);
   assert.deepEqual(run.records.filter(r => r.rule.urgency === 'low').map(r => [r.rule.id, r.state]), [['low-now', 'recorded'], ['low-later', 'stopped']]);
@@ -202,8 +218,14 @@ try {
   await clock(at + 600_000);
   await ingest(signal('delayed', 'delayed-1', 'warning'));
   const delayed = await alertFor('delayed');
+  const original = await incidentFor(delayed);
+  const elevated = await read('/api/command', {type: 'set-urgency', incident: original.id, revision: original.revision, urgency: 'high'});
+  await read('/api/command', {type: 'set-urgency', incident: original.id, revision: elevated.revision, urgency: 'low', reason: 'Planned load test'});
   await clock(at + 600_000);
   const late = await ingest(signal('delayed', 'delayed-2', 'critical'));
+  assert.equal((await incidentFor(delayed)).urgency, 'low', 'explicit incident triage survives a paging raise');
+  assert.deepEqual((await triage(delayed, 'low')).items.map(i => i.id), [original.id]);
+  assert.equal((await alertFor('delayed')).urgency, 'high');
   run = await runOf(delayed);
   assert.deepEqual([run.records.length, run.records[0].dueAt, run.records[0].status], [1, iso(Date.parse(late.acceptedAt) + 120_000), 'waiting']);
   await tick(Date.parse(late.acceptedAt) + 119_999);
@@ -222,9 +244,11 @@ try {
   await acknowledge(answered);
   const stopped = await runOf(answered);
   assert.equal(stopped.status, 'answered');
+  const answeredIncident = await incidentFor(answered);
   await clock(at + 60_000);
   await ingest(signal('answered', 'answered-2', 'critical'));
   await cron();
+  assert.deepEqual(await incidentFor(answered), answeredIncident);
   assert.deepEqual(await runOf(answered), stopped, 'the answered low run stays as it was');
   assert.equal((await mails()).length, 1);
 
@@ -238,6 +262,9 @@ try {
   await ingest(signal('recover-after', 'recover-after-2', 'critical'));
   await clock(at + 60_000);
   await ingest(signal('recover-after', 'recover-after-3', 'warning', 'recover'));
+  const awaitingResolution = await incidentFor(recoverAfter);
+  assert.deepEqual([awaitingResolution.state, awaitingResolution.urgency], ['declared', 'high']);
+  assert.ok(awaitingResolution.sourceRecovery);
   run = await runOf(recoverAfter);
   assert.deepEqual([run.state, run.outcome, run.records.map(r => r.state)], ['stopped', 'Stopped by source recovery', ['stopped']]);
   await tick(at + 600_000);
@@ -251,8 +278,13 @@ try {
   assert.deepEqual(await mails(), []);
   // A new generation of the same key is a fresh critical with its own single high page.
   const next = await ingest(signal('recover-before', 'recover-before-4', 'critical', 'trigger', 'recover-before-next'));
-  run = await runOf(await alertFor('recover-before', 'recover-before-next'));
+  const nextAlert = await alertFor('recover-before', 'recover-before-next');
+  run = await runOf(nextAlert);
   assert.deepEqual([run.raise, run.startedAt, dueNow(run)], [null, next.acceptedAt, ['high']]);
+  const nextIncident = await incidentFor(nextAlert);
+  await ingest(signal('recover-before', 'recover-before-5', 'warning', 'recover'), 409);
+  assert.deepEqual(await incidentFor(nextAlert), nextIncident);
+  assert.deepEqual(await runOf(nextAlert), run);
   await cron();
   assert.equal((await mails()).length, 1);
 
@@ -302,6 +334,59 @@ try {
   await tick(at + 600_000);
   assert.deepEqual([await urgencies(split), (await mails()).length], [['low', 'high'], 2], 'no page repeats');
 
+  // Maintenance interrupts an already assigned incident. Its urgency changes at admission, before the window ends.
+  await resetMail();
+  await ingest(signal('interrupted', 'interrupted-1', 'warning'));
+  const interrupted = await alertFor('interrupted');
+  const assigned = await incidentFor(interrupted);
+  assert.deepEqual([assigned.urgency, assigned.assignee], ['low', admin.id]);
+  await cron();
+  await tick(at + 60_000);
+  assert.deepEqual(await urgencies(interrupted), ['low']);
+  const start = at + 60_000, end = start + 180_000;
+  await read('/api/command', {type: 'policy', service: 'checkout', severity: 'critical', action: 'suppress', owner: admin.id,
+    reason: 'Checkout maintenance', baseVersion: 0, suppressionWindow: {start: iso(start), end: iso(end)}});
+  await resetMail();
+  await clock(start);
+  const during = signal('interrupted', 'interrupted-2', 'critical');
+  const heldTrigger = await ingest(during);
+  const suppressed = await alertFor('interrupted');
+  assert.deepEqual([suppressed.suppressed, suppressed.urgency], [true, 'high']);
+  const elevatedDuring = await incidentFor(interrupted);
+  assert.deepEqual([elevatedDuring.urgency, elevatedDuring.revision, elevatedDuring.assignee], ['high', assigned.revision + 1, admin.id]);
+  assert.deepEqual(elevatedDuring.timeline.slice(0, -1), assigned.timeline);
+  const raise = elevatedDuring.timeline.at(-1);
+  assert.deepEqual([raise.kind, raise.at, raise.actor, raise.metadata.event], ['urgency-raised', heldTrigger.acceptedAt, 'source:raise-monitor', heldTrigger.id]);
+  assert.deepEqual((await triage(interrupted, 'high')).items.map(i => i.id), [assigned.id]);
+  assert.equal((await ingest(during, 200)).duplicate, true);
+  await clock(start + 60_000);
+  await ingest(signal('interrupted', 'interrupted-3', 'critical'));
+  await ingest(signal('first-held', 'first-held-1', 'critical'));
+  const firstHeld = await alertFor('first-held');
+  assert.equal(await incidentFor(firstHeld), undefined);
+  await cron();
+  await tick(end - 1);
+  assert.deepEqual(await mails(), [], 'maintenance holds notifications');
+  assert.equal((await alertFor('interrupted')).suppressed, true);
+  assert.deepEqual(await incidentFor(interrupted), elevatedDuring);
+  await tick(end);
+  assert.equal((await alertFor('interrupted')).suppressed, false);
+  assert.deepEqual((await triage(interrupted, 'high')).items.map(i => i.id), [assigned.id]);
+  assert.equal((await triage(interrupted, 'low')).total, 0);
+  assert.deepEqual(await incidentFor(interrupted), elevatedDuring, 'expiry neither reassigns nor repeats the raise');
+  assert.deepEqual(await urgencies(firstHeld), ['high'], 'an alert first seen in maintenance pages at expiry');
+  assert.equal((await incidentFor(firstHeld)).createdAt, iso(end));
+  await tick(end + 60_000);
+  assert.deepEqual(await urgencies(interrupted), [], 'the already paged incident gets no new page at expiry');
+  assert.equal((await mails()).length, 1);
+
+  // Capture the automatic raise before a responder lowers the incident. Both snapshots must restore as recorded.
+  const checkpoint = await read('/api/recovery/checkpoint');
+  const lowered = await read('/api/command', {type: 'set-urgency', incident: assigned.id, revision: elevatedDuring.revision,
+    urgency: 'low', reason: 'Planned checkout work confirmed'});
+  assert.equal(lowered.urgency, 'low');
+  await resetMail();
+
   // Strict archives keep a raised run and refuse a forged raise.
   const archive = await read('/api/archive');
   const raised = archive.alerts.find(a => a.id === priorLow.id);
@@ -313,8 +398,30 @@ try {
   const before = await read('/api/state');
   await request('/api/restore', {mode: 'replace', archive: forged}, 400);
   assert.deepEqual(await read('/api/state'), before);
+  const rejectHistory = async (id, change) => {
+    const invalid = structuredClone(archive);
+    change(invalid.incidents.find(i => i.id === id));
+    await request('/api/restore', {mode: 'replace', archive: invalid}, 400);
+    assert.deepEqual(await read('/api/state'), before);
+  };
+  await rejectHistory(warning.id, i => {i.timeline.find(e => e.kind === 'urgency-raised').metadata.event = runningLow.events[0];});
+  await rejectHistory(warning.id, i => {i.urgency = 'low';});
+  await rejectHistory(assigned.id, i => {i.timeline.splice(-1, 0, {...raise, id: crypto.randomUUID()});});
+  await rejectHistory(original.id, i => {
+    // A real raising trigger cannot override this incident's earlier explicit urgency decision.
+    i.urgency = 'high';
+    i.timeline.push({...raise, id: crypto.randomUUID(), at: late.acceptedAt, metadata: {event: late.id}});
+    i.revision++;
+  });
+  const recovered = await request('/api/recovery/restore', {mode: 'replace', checkpoint});
+  cookie = [recovered.cookie, cookie].filter(Boolean).join('; ');
+  assert.deepEqual(await incidentFor(interrupted), elevatedDuring);
+  assert.deepEqual((await triage(interrupted, 'high')).items.map(i => i.id), [assigned.id]);
+  assert.deepEqual(await incidentFor(recoverAfter), awaitingResolution);
   const restore = await request('/api/restore', {mode: 'replace', archive});
   const held = await read('/api/state', undefined, 200, [restore.cookie, cookie].filter(Boolean).join('; '));
+  assert.deepEqual(held.incidents.find(i => i.id === assigned.id), lowered);
+  assert.deepEqual(await mails(), [], 'restoring either snapshot sends nothing');
   const kept = held.alerts.find(a => a.id === priorLow.id).onCall;
   assert.deepEqual([kept.raise, kept.records.length], [raised.onCall.raise, raised.onCall.records.length]);
   assert.ok(held.alerts.filter(a => a.onCall).every(a => a.onCall.state !== 'running'));
@@ -328,4 +435,4 @@ try {
 } finally {
   await w.close();
 }
-console.log('PASS Oncall urgency raise: a later critical in an open generation pages high-urgency rules once from the raise, with no earlier run or after a low run, across restart, duplicates, repeats, acknowledgment, recovery, a new generation and an earlier merge or split; low pages are never repeated and restore and erasure stay usable');
+console.log('PASS Oncall urgency raise, paging and triage across restart, retries, acknowledgment, recovery, merge and split. Maintenance holds pages while incident urgency rises. Checkpoint and archive restores preserve the recorded decisions and erasure stays usable.');

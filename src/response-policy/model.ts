@@ -11,7 +11,7 @@ import { decideResponse, historicalResponsePolicy, publishedResponsePolicy, resp
 import { latestRecovery, receiptForEvent, responseReceipt } from './receipts.ts';
 import type { ResponsePolicy } from './types.ts';
 import { isPageAlert } from '../manual-pages/page-alert.ts';
-import { openingEvent } from '../family/response-operations/imported-window.ts';
+import { heldByWindow, openingEvent } from '../family/response-operations/imported-window.ts';
 import type { AlertUrgencyEntry } from '../urgency/types.ts';
 
 export { decideResponse, publishedResponsePolicy, responsePolicyAuditText } from './rules.ts';
@@ -46,8 +46,21 @@ export function responseAdmissionUrgency(state: State, alert: Alert, first: Even
   return urgency;
 }
 /** A later trigger in this generation raised the alert to high urgency at its own admission. */
-const raisedHigh = (state: State, alert: Alert, event: Event) => alert.events[0] !== event.id &&
+export const raisedHigh = (state: State, alert: Alert, event: Event) => alert.events[0] !== event.id &&
   !!alert.urgencyHistory?.some(entry => entry.to === 'high' && admittedBy(state, entry, event));
+
+export const urgencyRaiseText = 'A new trigger raised the opening alert and this incident from low to high urgency.';
+
+/** Follow the opening alert while the incident still has its inherited urgency. */
+function raiseIncidentUrgency(state: State, alert: Alert, event: Event) {
+  const incident = state.incidents.find(i => i.automaticDeclaration?.alert === alert.id && i.alerts.includes(alert.id) && !i.mergedInto);
+  if (!incident || incident.state !== 'declared' || incidentUrgency(incident) !== 'low' ||
+    incident.timeline.some(entry => entry.kind === 'set-urgency')) return;
+  incident.urgency = 'high';
+  incident.revision++;
+  incident.timeline.push({id: crypto.randomUUID(), at: event.acceptedAt, actor: `source:${event.source}`,
+    kind: 'urgency-raised', text: urgencyRaiseText, metadata: {event: event.id}});
+}
 
 export const automaticDeclarationText = (event: Event, policyVersion: number, rule: string | null) =>
   `Automatically declared from alert: ${event.title}. Response policy ${policyVersion}; rule ${rule ?? 'default'}. No human acknowledgment has been recorded.`;
@@ -78,8 +91,15 @@ export function finishResponseAdmission(state: State, alert: Alert, event: Event
     obligation.policy = decideResponse(policy, first ? responseAdmissionUrgency(state, alert, first) : 'high', first?.decision.transformation?.severity ?? first?.severity ?? 'critical', first?.decision.policy ?? null);
   }
   if (!event) return;
-  if (event.intent === 'trigger' && raisedHigh(state, alert, event) && !alert.suppressed && automatic) releaseWorse(state, alert, event.acceptedAt);
-  if (event.intent === 'trigger' && (openingEvent(state, alert)?.id === event.id || raisedHigh(state, alert, event)) && !alert.suppressed && automatic) markOnCallStart(state,alert,event);
+  if (event.intent === 'trigger' && automatic && (!alert.suppressed || heldByWindow(event))) {
+    const raised = raisedHigh(state, alert, event);
+    if (raised) {
+      // Maintenance holds notifications, but the open incident records the actual trigger.
+      if (!alert.suppressed) releaseWorse(state, alert, event.acceptedAt);
+      if (alert.state === 'active' && alert.urgency === 'high') raiseIncidentUrgency(state, alert, event);
+    }
+    if (!alert.suppressed && (raised || openingEvent(state, alert)?.id === event.id)) markOnCallStart(state, alert, event);
+  }
   if (alert.state === 'recovered') {
     const recovered = state.events.find(e => alert.events.includes(e.id) && e.intent === 'recover');
     if (recovered && !obligation.stoppedAt) {

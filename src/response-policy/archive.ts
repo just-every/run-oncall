@@ -1,6 +1,6 @@
 import { heldByWindow } from '../family/response-operations/imported-window.ts';
 import { fail, type Alert, type Entry, type Event, type Incident, type State } from '../family/response-operations/domain.ts';
-import { automaticDeclarationText, cancellationText, responseAdmissionUrgency, sourceRecoveryText } from './model.ts';
+import { automaticDeclarationText, cancellationText, raisedHigh, responseAdmissionUrgency, sourceRecoveryText, urgencyRaiseText } from './model.ts';
 import { latestRecovery, responseReceipt } from './receipts.ts';
 import { decideResponse, historicalResponsePolicy, responseDate, responseFields, responsePolicyAuditText, validateResponsePolicy } from './rules.ts';
 import type { ResponseDecision, IncidentSourceRecovery } from './types.ts';
@@ -73,6 +73,15 @@ function validDeclaredEntry(state: State, incident: Incident, entry: Entry) {
     entry.text === automaticDeclarationText(event, a.policyVersion, a.rule) && metadata.event === a.event &&
     metadata.policyVersion === a.policyVersion && metadata.rule === a.rule && lifecycle.from === null && lifecycle.to === 'declared' && entry.operationId === undefined && entry.review === undefined;
 }
+function validUrgencyRaise(state: State, incident: Incident, entry: Entry) {
+  const {event: id} = responseFields(entry.metadata, ['event']);
+  const alert = state.alerts.find(a => a.id === incident.automaticDeclaration?.alert);
+  const event = state.events.find(e => e.id === id);
+  return !!alert && !!event && event.intent === 'trigger' && alert.events.includes(event.id) && raisedHigh(state, alert, event) &&
+    event.id !== incident.automaticDeclaration?.event && Date.parse(event.acceptedAt) >= Date.parse(incident.createdAt) &&
+    entry.at === event.acceptedAt && entry.actor === `source:${event.source}` && entry.text === urgencyRaiseText &&
+    entry.lifecycle === undefined && entry.operationId === undefined && entry.review === undefined;
+}
 type RetainedRecovery = IncidentSourceRecovery & {alerts?:string[]};
 const recoveryMarkers = (incident:Incident): RetainedRecovery[] => [...(incident.sourceRecovery?[incident.sourceRecovery]:[]),...(incident.sourceRecoveryHistory??[])];
 function recoveryEvent(state: State, incident: Incident, marker:RetainedRecovery): Event | undefined {
@@ -96,6 +105,7 @@ export function validResponseSourceEntry(state: State, incident: Incident, entry
   if (!entry.actor.startsWith('source:')) return false;
   try {
     return entry.kind === 'declared' ? validDeclaredEntry(state, incident, entry) :
+      entry.kind === 'urgency-raised' ? validUrgencyRaise(state, incident, entry) :
       entry.kind === 'source-recovery' ? validRecoveryEntry(state, incident, entry) : false;
   } catch { return false; }
 }
@@ -144,11 +154,19 @@ export function validateResponseArchive(state: State) {
       automaticAlerts.add(incident.automaticDeclaration.alert);
     }
     validateIncidentRecovery(state, incident);
+    let urgencyChange: 'set-urgency' | 'urgency-raised' | undefined;
     for (const entry of incident.timeline) {
+      if (entry.kind === 'set-urgency') urgencyChange = entry.kind;
+      if (entry.kind === 'urgency-raised') {
+        if (urgencyChange || !validUrgencyRaise(state, incident, entry)) fail('Invalid incident urgency raise');
+        urgencyChange = entry.kind;
+        continue;
+      }
       const agentOnly=entry.metadata?.agent&&Object.keys(entry.metadata).every(key=>key==='agent');
       if (Object.hasOwn(entry, 'metadata') && !agentOnly && !(entry.kind === 'declared' && validDeclaredEntry(state, incident, entry)) &&
         !(entry.kind === 'source-recovery' && validRecoveryEntry(state, incident, entry))) fail('Invalid response timeline metadata');
       if (entry.actor.startsWith('source:') && !validResponseSourceEntry(state, incident, entry)) fail('Invalid source-attributed incident timeline');
     }
+    if (urgencyChange === 'urgency-raised' && incident.urgency !== 'high') fail('Incident urgency differs from its history');
   }
 }
