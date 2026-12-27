@@ -1155,12 +1155,18 @@ async function responseReportBrowser(browser) {
   for(const width of [1440,390]){await page.setViewportSize({width,height:1000});await page.screenshot({path:`${directory}/oc037-response-report-${width}.png`,fullPage:true})}
   // End at local midnight. The 04:05Z acknowledgement is still on duty, five minutes beyond the cut.
   await page.setViewportSize({width:1440,height:1000})
+  const cut=page.waitForResponse(r=>{const u=new URL(r.url());return u.pathname==='/api/reports/response'&&u.searchParams.get('to')==='2030-10-29T04:00:00.000Z'})
   await panel.getByLabel('Until date (excluded)',{exact:true}).fill('2030-10-29')
+  const shorter=await (await cut).json(),answered=shorter.incidents.find(row=>row.id===scenario.late.id).mtta
+  assert.deepEqual([shorter.cohort.count,shorter.load.acknowledged,answered.sourceAt],[1,1,scenario.acknowledgement.at])
+  assert.ok(Date.parse(answered.sourceAt)>Date.parse(shorter.cohort.to))
   await expect(panel.locator('.review-snapshot strong')).toHaveText('1 incident')
   await stat(metric('Acknowledgement'),'Average','1.6 h')
   await stat(person(scenario.night.name),'Primary','2 h')
   await expect(person(scenario.night.name)).toContainText('Outside scheduled coverage 0')
-  await expect(late).toContainText('This acknowledgement falls outside the period.')
+  await stat(person(scenario.night.name),'Acknowledged','1')
+  const answeredAt=new Date(scenario.acknowledgement.at).toLocaleString('en-US',{timeZone:scenario.zone,month:'short',day:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit'})
+  await expect(late.locator('section').filter({has:page.getByRole('heading',{name:'Acknowledgement',exact:true,level:4})})).toContainText('Source time: '+answeredAt)
   assert.deepEqual(errors,[])
   console.log('PROBE OC-037 dashboard: emitted Reviews at 1440 -> measured mean 38.3 minutes, p50 15 minutes, p95 1.6 hours, 5-case cohort and load for 6 and 2 scheduled hours match frozen API and downloaded CSV; visual proof once at 1440 and 390')
  } finally {try{await context?.close()}finally{await w.close()}}

@@ -8560,7 +8560,7 @@
       "executable": false
     },
     "tests/product-browser.mjs": {
-      "sha256": "11bd21aabe2be8658b8ef2a009f2c15c30d0e2824a26432626b6ff453a0e5457",
+      "sha256": "863157a7f62f4d67646fb4404166b07a8f11fbfe33aefcc7443273100e2be284",
       "executable": false
     },
     "tests/read-budget.mjs": {
