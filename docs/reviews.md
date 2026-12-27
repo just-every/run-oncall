@@ -26,7 +26,7 @@ The screen shows seconds below a minute, then minutes or hours to one decimal pl
 
 ### Check scheduled load
 
-**Load by scheduled coverage** uses elapsed time in the period up to the observation, with the current [rota](schedules.md), overrides and membership. These hours describe scheduled duty. They cannot establish hours worked or team load. Later changes can recompute past coverage. If a schedule change blocks the CSV, refresh the report and compare the revisions again.
+**Load by scheduled coverage** uses elapsed time in the period up to the observation, with the current [rota](schedules.md), overrides and membership. These hours describe scheduled duty. They cannot establish hours worked or team load. Later changes can recompute past coverage. Reviews reads every rota. An agent whose access covers only some services can report fewer hours and more answers outside coverage, and its answer says so in [`load.mayUndercount`](agents.md#read-analytics). If a schedule change blocks the CSV, refresh the report and compare the revisions again.
 
 In New York the shift from 22:00 on 2 November to 06:00 on 3 November 2030 spans nine hours. The repeated hour counts twice. A shared shift covers each listed service, but overlapping time counts once per responder in each role.
 

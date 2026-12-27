@@ -66,7 +66,9 @@ export async function analyticsReads(){
    const localNative=await nativeReport(fixture.local);
    assert.deepEqual((await read({view:'response',...filters,service:fixture.local})).data,localNative);
    const local=await read({view:'response',...filters},scoped.token);
-   assert.deepEqual(local.data,{...localNative,cohort:{...localNative.cohort,service:null}},'Scope before all report, schedule and noise totals are computed');
+   const {mayUndercount,...localLoad}=local.data.load;
+   assert.ok(mayUndercount,'Narrower access says that its load can be too low');
+   assert.deepEqual({...local.data,load:localLoad},{...localNative,cohort:{...localNative.cohort,service:null}},'Scope before all report, schedule and noise totals are computed');
    assert.deepEqual(local.data.incidents.map(row=>row.id),[fixture.incidents[0].id,fixture.pending.id]);
    assert.equal(local.data.cohort.count,2);
    assert.equal(local.data.aggregates.mtta.measured,1);assert.equal(local.data.aggregates.mtta.mean,60);

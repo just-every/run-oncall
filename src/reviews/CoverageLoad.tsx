@@ -23,7 +23,7 @@ export function CoverageLoad({load,showBasis=true,zone=browserZone()}: {load: Lo
     <p>{load.schedules.length ? <>Current schedules · {load.schedules.map(s => `${s.name} (${s.timezone}), revision ${s.revision}`).join(' · ')}.</> : 'No schedule covers this cohort, so load cannot be normalised by coverage.'}</p>
     <p>First acknowledgements {load.acknowledged} ({load.acknowledgedByAgent} by an agent{load.unnamedAcknowledgements ? `, ${load.unnamedAcknowledgements} naming no responder` : ''}) · no acknowledgement entry {load.unacknowledged} · acknowledgement state unknown {load.unknownAcknowledgements}.</p>
     {load.unacknowledged > 0 && <p className="review-meta">With no entry, a declaration still waiting has a censored time. An incident resolved without acknowledgement has an unknown time. Neither adds to responder load.</p>}
-    <p className="muted">Outside scheduled coverage means the responder held neither primary nor backup duty for that service when they acknowledged. These figures cannot establish hours worked or after-hours interruptions.</p>
+    <p className="muted">Outside scheduled coverage means the responder held neither primary nor backup duty for that service when they acknowledged. These figures cannot establish hours worked or after-hours interruptions. Reviews reads every rota. An agent with access to only some services can report fewer hours and more answers outside coverage.</p>
     <h4>Responders</h4>
     {!load.responders.length && <p>No responder holds a schedule slot or acknowledged an incident in this cohort.</p>}
     <div className="coverage-load-grid">{load.responders.map(r => <article className="response-metric" key={r.member}>

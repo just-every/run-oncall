@@ -10,8 +10,8 @@ import { recentChanges } from '../changes/model'
 import { reviewMaterial } from '../reviews/material'
 import { pagingSnapshot } from '../paging-store'
 import { handoffSnapshot } from '../handoff-store'
-import { responseReport } from '../reviews/report'
-import { coverageLoad } from '../reviews/load'
+import { responseReport, type ResponseReport } from '../reviews/report'
+import { coverageLoad, type Scheduling } from '../reviews/load'
 import { alertNoise } from '../reviews/noise'
 import { ToolRefusal, type ClassAndFacts, type ResourceContext, type ResourceDefinition } from '../modules/agent-door/index.ts'
 import { nativeAccess, type NativeAccess } from './native'
@@ -64,6 +64,16 @@ export function scopedState(access: NativeAccess): State {
     changeSources: state.changeSources?.filter(row => services.includes(row.service)),
     erasedReportCases: state.erasedReportCases?.filter(row => services.includes(row.service)),
   }
+}
+
+/** Load from the rotas this access can read. Narrower access always carries the same note, so the note
+ * itself never tells whether a rota is missing. The readiness view already refuses on the same test. */
+export function scopedLoad({ state: { services }, services: granted }: NativeAccess, state: State, { revision, schedules }: Scheduling, report: ResponseReport) {
+  const load = coverageLoad(state, { revision, schedules: schedules.filter(row => granted.includes(row.service)) }, report)
+  if (services.every(row => granted.includes(row.id))) return load
+  return { mayUndercount: 'This access does not cover every service. Load counts only rotas whose first service it covers, so a rota shared with other services can be missing. ' +
+    'This note appears on every such answer, whether or not a rota is missing. Read scheduled hours as minimums. A person can be missing, and someone who was on duty can be counted as outside coverage. ' +
+    'Do not judge coverage gaps, rates or shares from this answer. Acknowledgement and resolution times are not affected. A workspace member can read every rota in Reviews, Response numbers.', ...load }
 }
 
 function resource(env: Bindings, path: string, name: string, permission: string, read: Reader, admin = false): ResourceDefinition {
@@ -145,9 +155,8 @@ export function oncallResources(env: Bindings): ResourceDefinition[] {
       if (snapshot.workspace.revision !== access.state.revision) return null
       const state = scopedState({ ...access, state: snapshot.workspace }), to = end.toISOString()
       const report = responseReport(state, { from, to }, to)
-      const schedules = snapshot.archive.schedules.filter(row => access.services.includes(row.service))
       return report.cohort.count ? { json: { ...report,
-        load: coverageLoad(state, { revision: snapshot.revision, schedules }, report),
+        load: scopedLoad(access, state, { revision: snapshot.revision, schedules: snapshot.archive.schedules }, report),
         noise: alertNoise(state, report) } } : null
     }),
     resource(env,'members/{id}','Native member','access:read',(access,id)=>{const member=access.state.members.find(row=>row.id===id);return member?{json:{people:[member]}}:null},true),

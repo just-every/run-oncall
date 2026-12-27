@@ -2,12 +2,11 @@ import type { Bindings } from '../auth.server'
 import { ToolRefusal, type ToolContext } from '../modules/agent-door/index.ts'
 import { pagingSnapshot } from '../paging-store'
 import { responseReport } from '../reviews/report'
-import { coverageLoad } from '../reviews/load'
 import { alertNoise } from '../reviews/noise'
 import { pageReport } from '../reviews/pages'
 import { handoff, isPage, pageColumns, type Page } from './incident-pages'
 import { nativeAccess, type NativeAccess } from './native'
-import { scopedState } from './resources'
+import { scopedLoad, scopedState } from './resources'
 import { incidentWithinServices } from '../incident-workflows/scope'
 
 const refused = (reason: string) => new ToolRefusal('invalid_arguments', reason, { reason })
@@ -48,8 +47,7 @@ export async function readAnalytics(env: Bindings, args: Record<string, unknown>
   const input = Object.fromEntries(['from', 'to', 'service'].filter(key => args[key] !== undefined).map(key => [key, args[key]]))
   const report = responseReport(state, input, args.at as string | undefined)
   const result = { ...report,
-    load: coverageLoad(state, { revision: snapshot.revision,
-      schedules: snapshot.archive.schedules.filter(row => access.services.includes(row.service)) }, report),
+    load: scopedLoad(access, state, { revision: snapshot.revision, schedules: snapshot.archive.schedules }, report),
     noise: alertNoise(state, report) }
   const current = await nativeAccess(env, ctx, 'analytics:read', args.service)
   if (current.state.revision !== state.revision || access.services.some(id => !current.services.includes(id)))
