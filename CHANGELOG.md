@@ -1,3 +1,31 @@
+# 0.5.97 · 2026-12-27
+
+Compare how duty and incidents are shared, also when one rota covers several services and an answer comes after the period ends.
+
+- **A shared rota counts for every service it covers.** **Reviews → Response numbers** used to give its hours only to the first service. The other services went without those hours, and people who answered there while on duty were counted as outside coverage. Now each service gets the hours, and a person's shared shift still counts once for that person.
+- **Late answers are counted and explained.** An incident declared on Sunday at 23:59 and acknowledged on Monday at 00:01 belongs to Sunday's week, with its two minutes. The report shows when the answer came and says that this was after the period.
+- **No answer and unknown are two different things.** The report now shows first acknowledgements, incidents without one, and acknowledgements it cannot know at the report time. If you read a report as of an earlier moment, an answer that came later adds nothing to anybody's load. Before, it did.
+- **Small numbers stay visible.** Times under a minute show in seconds, a small rate shows as `<0.01`, and an "at least" time is never rounded up.
+- **You can check the figures yourself.** The report shows the revision of each rota, and [Reviews](https://run-oncall.com/docs/reviews) explains how to get the same numbers from the CSV, also in a week when the clocks change.
+
+Hours are scheduled hours, not hours worked. The report cannot tell you who was woken at night, and it does not decide how to share the duty.
+
+There are no new permissions, settings or database changes. Alerts, rotas and paging work as in 0.5.96. This was tested locally with made-up people and incidents.
+
+To go back, run 0.5.96 on the same stores. It shows the old load figures again for shared rotas. Before you go further back than 0.5.95, read **Back to 0.5.94** in `docs/going-back.md`: plain 0.5.94 cannot handle an incident that has risen by itself.
+
+### Upgrade from 0.5.96
+
+Save the current version and a consistent backup before updating. Keep the same deployment, stores, bindings, grants and sender settings. No migration is needed. The update itself pages nobody.
+
+If you update from 0.5.95 or earlier, an alert is unanswered and the clocks change within the next day, make sure a person has it before you update. Its next check was already set by the earlier version and can still be late.
+
+Load figures for rotas that cover several services will change, so make a comparison from before the update again: export both periods with this version. `oncall.analytics.read` with `view` set to `response` gives the same figures as **Reviews**. If your access does not include the first service of a shared rota, you still do not see that rota's hours for the other services, and answers there count as outside coverage. Ask the owner to read the figures in **Reviews** in that case.
+
+### Return to 0.5.96
+
+Follow **Back to 0.5.96** in `docs/going-back.md`. Put 0.5.96 on the same stores. Pending pages, rotas and incidents stay as they are. Do not rewind data, restore the backup, repeat imports or resend pages.
+
 # 0.5.96 · 2026-12-27
 
 See who really covers next, when a gap starts and who ends it.

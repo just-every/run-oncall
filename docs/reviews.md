@@ -35,7 +35,7 @@ In New York the shift from 22:00 on 2 November to 06:00 on 3 November 2030 spans
 | `responder-load` | `loadAcknowledgements × 86400 / scheduledPrimarySeconds` |
 | `service-load` | `loadIncidents × 86400 / scheduledPrimarySeconds` |
 
-Use raw seconds and round the rate to two decimals. No primary hours means no rate. A small positive rate appears as `<0.01`. Shares use one decimal place, with `<0.1%` and `>99.9%` for shares close to either end. **Load to coverage** divides acknowledgment share by primary-hour share. A value above one means a greater share of acknowledgments than of primary hours.
+Use raw seconds. The CSV keeps the full rate and the screen rounds it to two decimals. No primary hours means no rate. A small positive rate appears as `<0.01`. Shares use one decimal place, with `<0.1%` and `>99.9%` for shares close to either end. **Load to coverage** divides acknowledgment share by primary-hour share. A value above one means a greater share of acknowledgments than of primary hours.
 
 Backup duty counts for coverage at the instant of acknowledgment, even outside the declaration period, but adds no primary hours. **Outside scheduled coverage** means neither role covered that responder for that service at that instant. An explicit acknowledgment without a usable time can count toward load without supplying a measured duration or an outside-coverage finding.
 
