@@ -62,7 +62,10 @@ export async function resourceJourney() {
       assert.equal(scopedRead.value.cohort.service,null,'A grant-scoped month has no explicit service query filter');
       // The query-filter envelope differs from a grant scope; every native
       // record and aggregate still agrees, including scoped coverage and noise.
-      assert.deepEqual(scopedRead.value,{...permitted,cohort:{...permitted.cohort,service:null}},'Scoped report equals the native permitted projection');
+      const {mayUndercount,...scopedLoad}=scopedRead.value.load;
+      assert.ok(mayUndercount,'Narrower access says that its load can be too low');
+      assert.equal(report.load.mayUndercount,undefined,'Access to every service carries no such note');
+      assert.deepEqual({...scopedRead.value,load:scopedLoad},{...permitted,cohort:{...permitted.cohort,service:null}},'Scoped report equals the native permitted projection');
       assert.ok(!scopedRead.value.load.schedules.some(row=>row.service==='agent-foreign-service'));
       assert.ok(!scopedRead.value.load.services.some(row=>row.service==='agent-foreign-service'));
      }else assert.deepEqual(scopedRead.value,read.value,'Scoped reader sees the same permitted native record');
