@@ -1121,10 +1121,13 @@ async function responseReportBrowser(browser) {
   await expect(person(scenario.relief.name)).toContainText('Acknowledgement share 33.3% · primary-hour share 25% · load to coverage 1.33')
   await stat(person(scenario.owner.name),'Backup','8 h')
   await stat(person('Synthetic night response'),'Primary covered','8 h');await stat(person('Synthetic night response'),'Primary uncovered','23 h')
+  await stat(person('Synthetic night response'),'Incidents per 24 covered hours','15')
+  await expect(load).toContainText('Synthetic New York night (America/New_York), revision 1')
   const noise=panel.locator('.alert-noise-stats')
   for(const [label,value] of [['Alerts triggered','1'],['Trigger events','2'],['Repeated alerts','1'],['Noisy keys','1']])await stat(noise.locator('..'),label,value)
   await panel.getByText('How these are counted',{exact:true}).click()
   await expect(panel).toContainText('Exact UTC bounds: Mon, 28 Oct 2030 04:00:00 GMT inclusive to Wed, 30 Oct 2030 04:00:00 GMT exclusive.')
+  await expect(panel).toContainText(`Observed through ${snapshot.generatedAt} · workspace revision ${snapshot.revision} · scheduling revision ${snapshot.load.schedulingRevision}`)
   await expect(panel).toContainText('They are scheduled hours, not worked hours.')
   await panel.getByText('Incidents in this period (5)',{exact:true}).click()
   const late=panel.locator('.review-record').filter({has:page.getByRole('link',{name:scenario.late.title,exact:true})})
@@ -1150,6 +1153,15 @@ async function responseReportBrowser(browser) {
   assert.deepEqual(errors,[])
   const directory=process.env.ONCALL_BROWSER_EVIDENCE??'./evidence/browser';await mkdir(directory,{recursive:true})
   for(const width of [1440,390]){await page.setViewportSize({width,height:1000});await page.screenshot({path:`${directory}/oc037-response-report-${width}.png`,fullPage:true})}
+  // End at local midnight. The 04:05Z acknowledgement is still on duty, five minutes beyond the cut.
+  await page.setViewportSize({width:1440,height:1000})
+  await panel.getByLabel('Until date (excluded)',{exact:true}).fill('2030-10-29')
+  await expect(panel.locator('.review-snapshot strong')).toHaveText('1 incident')
+  await stat(metric('Acknowledgement'),'Average','1.6 h')
+  await stat(person(scenario.night.name),'Primary','2 h')
+  await expect(person(scenario.night.name)).toContainText('Outside scheduled coverage 0')
+  await expect(late).toContainText('This acknowledgement falls outside the period.')
+  assert.deepEqual(errors,[])
   console.log('PROBE OC-037 dashboard: emitted Reviews at 1440 -> measured mean 38.3 minutes, p50 15 minutes, p95 1.6 hours, 5-case cohort and load for 6 and 2 scheduled hours match frozen API and downloaded CSV; visual proof once at 1440 and 390')
  } finally {try{await context?.close()}finally{await w.close()}}
 }

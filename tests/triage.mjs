@@ -1,4 +1,4 @@
-import {nightResponseScenario,assertNightResponse,responseCsvRows} from './response-report-fixture.mjs';
+import {nightResponseScenario,assertNightResponse,assertSharedNightLoad,responseCsvRows} from './response-report-fixture.mjs';
 import {autonomousCoordination} from './agent-policy-fixture.mjs';
 import assert from 'node:assert/strict'
 import {randomBytes,createHash} from 'node:crypto'
@@ -1283,6 +1283,7 @@ try{
  try{
  const night=await nightResponseScenario(nightWorker),req=(path,data)=>nightWorker.request(path,data,night.cookie),nightReport=ok(await req('/api/reports/response?'+night.query));
  assertNightResponse(nightReport,night);
+ assertSharedNightLoad();
  const coverageAt=async at=>ok(await req('/api/schedules/'+night.service+'/now-next?at='+at)).now;
  const nightCoverage=await coverageAt('2030-10-29T04:05:00.000Z'),reliefCoverage=await coverageAt('2030-10-29T08:05:00.000Z'),outsideCoverage=await coverageAt('2030-10-29T10:15:00.000Z');
  assert.equal(nightCoverage.timezone,'America/New_York');

@@ -11,6 +11,7 @@ import { duration, DurationSource, incidentStateLabel, severityLabel } from './d
 import './reviews.css';
 
 const metrics = [['mtta', 'Acknowledgement'], ['mttr', 'Resolution'], ['recovery', 'Human recovery attestation'], ['sourceRecovery', 'Source-reported recovery']] as const;
+const utcBound = (value: string) => value.endsWith('.000Z') ? new Date(value).toUTCString() : value;
 type Filters = {from: string; to: string; service: string};
 function parameters(filters: Filters) {
   const params = new URLSearchParams(filters);
@@ -51,9 +52,8 @@ export function ResponseReport({state}: {state: State}) {
     {report && <>
       <div className="review-snapshot">
         <p><strong>{report.cohort.count} {report.cohort.count===1?'incident':'incidents'}</strong> · {report.cohort.service ? state.services.find(s => s.id === report.cohort.service)?.name ?? report.cohort.service : 'All services'}</p>
-
-
-
+        <p>Declared from {shortTime(report.cohort.from,zone)} up to but excluding {shortTime(report.cohort.to,zone)}.</p>
+        <p className="review-meta">Responses through {shortTime(report.generatedAt,zone)} count even if they came after the period ended.</p>
         <button type="button" disabled={loading||exporting} onClick={async()=>{
           setExporting(true);
           try{
@@ -82,7 +82,11 @@ export function ResponseReport({state}: {state: State}) {
       <AlertNoise noise={report.noise} state={state} showDefinition={false}/>
       <CoverageLoad load={report.load} showBasis={false} zone={zone}/>
       <details className="review-material"><summary>How these are counted</summary>
-        <p>Declarations from {shortTime(report.cohort.from,zone)} inclusive to {shortTime(report.cohort.to,zone)} exclusive · {zone}.</p><p>Exact UTC bounds: {new Date(report.cohort.from).toUTCString()} inclusive to {new Date(report.cohort.to).toUTCString()} exclusive.</p><p>Observed through {shortTime(report.generatedAt,zone)}. Unassignable declaration timestamps: {report.cohort.unassignableDeclarations}; erased cases with unknown durations: {report.cohort.erased}.</p><p>Censored cases are lower bounds and are excluded from measured averages and percentiles. Unknown durations have no measurable source.</p><p>{report.noise.definition}</p><p>{report.cohort.inclusion}</p><ul>{report.load.basis.map(line=><li key={line}>{line}</li>)}</ul>
+        <p>Exact UTC bounds: {utcBound(report.cohort.from)} inclusive to {utcBound(report.cohort.to)} exclusive.</p>
+        <p>Observed through {report.generatedAt} · workspace revision {report.revision} · scheduling revision {report.load.schedulingRevision}.</p>
+        <p>Unassignable declaration timestamps {report.cohort.unassignableDeclarations} · erased cases with unknown durations {report.cohort.erased}.</p>
+        <p>Only measured times enter averages, percentiles and distributions. Censored times are lower bounds rounded down. Unknown times have no measurable source.</p>
+        <p>{report.noise.definition}</p><p>{report.cohort.inclusion}</p><ul>{report.load.basis.map(line=><li key={line}>{line}</li>)}</ul>
         <dl>{Object.entries(report.definitions).map(([key, value]) => <div key={key}><dt>{metrics.find(([name]) => name === key)?.[1] ?? key}</dt><dd>{value}</dd></div>)}</dl>
         <h3>Unavailable evidence and limits</h3><ul>{report.limitations.map(limit => <li key={limit}>{limit}</li>)}</ul>
       </details>
@@ -91,7 +95,11 @@ export function ResponseReport({state}: {state: State}) {
         {report.incidents.map(row => <article className="review-record" key={row.id}>
           <h3>{row.href ? <a href={row.href}>{row.title}</a> : row.title} <span className="tag">{incidentStateLabel(row.state)}</span></h3>
           <p className="review-meta">{row.serviceName ?? 'Former service'} · {severityLabel(row.severity)}<br />Declared {row.declaredAt ? shortTime(row.declaredAt,zone) : 'Time unavailable'} · {row.incidentRevision === null ? 'Retained erased case; durations unknown' : ''}</p>
-          <div className="response-metrics">{metrics.map(([key, label]) => <section key={key}><h4>{label}</h4><DurationSource value={row[key]} zone={zone}/></section>)}</div>
+          <div className="response-metrics">{metrics.map(([key, label]) => <section key={key}>
+            <h4>{label}</h4><DurationSource value={row[key]} zone={zone}/>
+            {key === 'mtta' && row.mtta.status === 'measured' && row.mtta.sourceAt && Date.parse(row.mtta.sourceAt) >= Date.parse(report.cohort.to) &&
+              <p>This acknowledgement falls outside the period. It counts here because the incident was declared during the period.</p>}
+          </section>)}</div>
         </article>)}
       </details>
     </>}

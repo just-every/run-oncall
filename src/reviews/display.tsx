@@ -23,7 +23,16 @@ export function followupActor(incident: Incident, action: Action, record: NonNul
 }
 
 export const utc = (value: string) => shortTime(value);
-export const duration = (seconds: number | null) => seconds === null ? 'No samples' : seconds < 3600 ? `${new Intl.NumberFormat('en', {maximumFractionDigits: 1}).format(seconds / 60)} min` : `${new Intl.NumberFormat('en', {maximumFractionDigits: 1}).format(seconds / 3600)} h`;
+const decimal = new Intl.NumberFormat('en', {maximumFractionDigits: 1});
+const secondsFormat = new Intl.NumberFormat('en', {maximumFractionDigits: 3});
+export function duration(seconds: number | null, lowerBound = false) {
+  if (seconds === null) return 'No samples';
+  if (seconds < 60) return seconds > 0 && seconds < 0.001 ? '<0.001 s' : `${secondsFormat.format(seconds)} s`;
+  const unit = seconds < 3600 ? 60 : 3600;
+  // Rounding an "at least" value up would claim more time than we observed.
+  const elapsed = lowerBound ? Math.floor(seconds / (unit / 10)) / 10 : seconds / unit;
+  return `${decimal.format(elapsed)} ${unit === 60 ? 'min' : 'h'}`;
+}
 export function EvidenceLink({url, children}: {url: string | null | undefined; children?: ReactNode}) {
   let safe = false;
   try { safe = !!url && ['https:', 'http:'].includes(new URL(url).protocol); } catch { /* Retained invalid links remain visible as text. */ }
@@ -31,7 +40,7 @@ export function EvidenceLink({url, children}: {url: string | null | undefined; c
 }
 export function DurationSource({value,zone=browserZone()}: {value: ResponseDuration;zone?:string}) {
   return <div className="response-source">
-    <strong>{value.status === 'unknown' ? 'Unknown duration' : value.status === 'censored' ? `At least ${duration(value.seconds)} · censored` : `${duration(value.seconds)} · measured`}</strong>
+    <strong>{value.status === 'unknown' ? 'Unknown duration' : value.status === 'censored' ? `At least ${duration(value.seconds, true)} · censored` : `${duration(value.seconds)} · measured`}</strong>
     <p>{value.reason.replace(/\bgeneratedAt\b/g, 'the report time').replace(/\bseconds is a lower bound\b/g, 'the duration is a lower bound')}</p>
     {value.acknowledgedBy && <p>{acknowledgedText(value.acknowledgedBy)}</p>}
     <p className="review-meta">Source time: {value.sourceAt ? shortTime(value.sourceAt,zone) : 'Unavailable'}<br />

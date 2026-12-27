@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict'
 import {randomBytes} from 'node:crypto'
+import {heldWorkspace} from './worker.mjs'
+import {responseReport} from '../src/reviews/report.ts'
+import {coverageLoad} from '../src/reviews/load.ts'
+import {periodBounds} from '../src/reviews/time.ts'
+import {alertNoise} from '../src/reviews/noise.ts'
+import {exportResponseCsv} from '../src/reviews/csv.ts'
 
 // A real night rota and human transitions through the emitted HTTP doors.
 export async function nightResponseScenario(w) {
@@ -76,3 +82,48 @@ export function assertNightResponse(report,s,{from='2030-10-29T02:00:00.000Z',to
 }
 
 export const responseCsvRows=text=>text.trim().split('\r\n').map(line=>[...line.matchAll(/"((?:[^"]|"")*)"/g)].map(match=>match[1].replaceAll('""','"')))
+
+// Read the same shared shift with and without a service filter. New York repeats 01:00.
+export function assertSharedNightLoad() {
+ const held=heldWorkspace(),[home,other]=held.services,[backup,primary]=held.members
+ const zone='America/New_York',bounds=periodBounds('custom',zone,'2030-10-28','2030-11-04')
+ assert.deepEqual(bounds,{from:'2030-10-28T04:00:00.000Z',to:'2030-11-04T05:00:00.000Z'})
+ const rotation=member=>({anchorLocal:'2030-11-02T22:00',periodDays:1,members:[member.id],ambiguity:'earlier'})
+ const schedule={id:'night',name:'Night',revision:4,service:home.id,services:[home.id,other.id],timezone:zone,
+  validFrom:'2030-11-03T02:00:00.000Z',validUntil:'2030-11-03T11:00:00.000Z',primary:rotation(primary),backup:rotation(backup),overrides:[]}
+ const incident=(id,createdAt,at,actor)=>{
+  const timeline=[{id:id+'-start',kind:'declared',actor:primary.id,at:createdAt,text:'Declared'}]
+  if(at)timeline.push({id:id+'-ack',kind:'transition',actor:actor.id,at,text:'declared → acknowledged: Investigating'})
+  return {...held.incidents[1],id,title:id,createdAt,service:other.id,state:at?'acknowledged':'declared',
+   revision:timeline.length,timeline,alerts:[],actions:[],review:'',recovery:''}
+ }
+ const state={...held,incidents:[
+  incident('open',bounds.from),
+  incident('fold','2030-11-03T05:55:00.000Z','2030-11-03T06:05:00.000Z',primary),
+  incident('late','2030-11-04T04:59:00.000Z','2030-11-04T05:01:00.000Z',backup),
+  incident('next',bounds.to),
+ ]}
+ const project=(service,observed='2030-11-04T06:00:00.000Z')=>{
+  const report=responseReport(state,{...bounds,service},observed)
+  return {...report,load:coverageLoad(state,{revision:7,schedules:[schedule]},report),noise:alertNoise(state,report)}
+ }
+ const filtered=project(other.id),all=project(),load=filtered.load
+ assert.deepEqual(filtered.incidents.map(row=>[row.id,row.mtta.status,row.mtta.seconds]),[
+  ['open','censored',170*3600],['fold','measured',600],['late','measured',120]])
+ assert.deepEqual(load.schedules.map(s=>[s.service,s.revision]),[[other.id,4]])
+ assert.deepEqual(load.services.map(s=>[s.service,s.schedules,s.primarySeconds,s.uncoveredPrimarySeconds,s.per24PrimaryHours]),
+  [[other.id,1,9*3600,160*3600,8]])
+ assert.deepEqual(all.load.services.find(s=>s.service===other.id),load.services[0])
+ assert.equal(all.load.services.find(s=>s.service===home.id).primarySeconds,9*3600)
+ assert.deepEqual(all.load.responders,load.responders,'one shared shift counts once per responder')
+ const p=load.responders.find(r=>r.member===primary.id),b=load.responders.find(r=>r.member===backup.id)
+ assert.deepEqual([p.primarySeconds,p.outsideCoverage,b.backupSeconds,b.outsideCoverage,b.per24PrimaryHours],[9*3600,0,9*3600,1,null])
+ const earlier=project(other.id,bounds.to)
+ assert.deepEqual([earlier.aggregates.mtta.measured,earlier.aggregates.mtta.censored,earlier.aggregates.mtta.unknown],[1,1,1])
+ assert.deepEqual([earlier.load.acknowledged,earlier.load.unacknowledged,earlier.load.unknownAcknowledgements],[1,1,1])
+ assert.equal(earlier.load.responders.find(r=>r.member===backup.id).acknowledgements,0,'do not credit a later answer before it was observed')
+ assert.equal(project(other.id,'2030-11-04T05:01:00.000Z').load.acknowledged,2,'the observation instant is inclusive')
+ const [header,...rows]=responseCsvRows(exportResponseCsv(filtered)),service=rows.find(row=>row[0]==='service-load')
+ assert.deepEqual(['loadSubjectId','loadIncidents','loadAcknowledgements','scheduledPrimarySeconds','per24PrimaryHours'].map(k=>service[header.indexOf(k)]),
+  [other.id,'3','2','32400','8'])
+}

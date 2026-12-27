@@ -1,7 +1,6 @@
 import type { State } from '../family/response-operations/domain.ts';
-import { coverageSpans, type Schedule } from '../family/response-operations/schedules.ts';
+import { coverageSpans, scheduleServices, type Schedule } from '../family/response-operations/schedules.ts';
 import type { ResponseReport } from './report.ts';
-import { acknowledgements as acknowledgementsOf, acknowledger } from './acknowledger.ts';
 import type { AlertNoise } from './noise.ts';
 
 export type Scheduling = {revision: number; schedules: Schedule[]};
@@ -23,26 +22,40 @@ function slot<T>(map: Map<string, T>, key: string, make: () => T): T {
 
 /** Scheduled coverage per responder and service from current schedules, and acknowledgement load normalised by it. */
 export function coverageLoad(state: State, scheduling: Scheduling, report: ResponseReport) {
-  const from = Date.parse(report.cohort.from), through = Math.max(from, Math.min(Date.parse(report.cohort.to), Date.parse(report.generatedAt)));
-  const schedules = scheduling.schedules.filter(s => report.cohort.service === null || s.service === report.cohort.service)
+  const from = Date.parse(report.cohort.from), observed = Date.parse(report.generatedAt);
+  const through = Math.max(from, Math.min(Date.parse(report.cohort.to), observed));
+  const selected = report.cohort.service;
+  const serviceIdsInView = new Set(state.services.map(s => s.id));
+  const schedules = scheduling.schedules.filter(s => selected === null || scheduleServices(s).includes(selected))
     .sort((a, b) => a.id.localeCompare(b.id));
-  const held = new Map<string, {primary: Interval[]; backup: Interval[]}>(), covered = new Map<string, Interval[]>();
+  const held = new Map<string, {primary: Interval[]; backup: Interval[]}>();
+  const covered = new Map<string, {schedules: Schedule[]; primary: Interval[]}>();
   for (const schedule of schedules) {
-    const service = slot(covered, schedule.service, () => []);
+    // A shared shift covers each listed service in the report, but the responder holds it only once.
+    const ids = selected === null ? scheduleServices(schedule).filter(id => id === schedule.service || serviceIdsInView.has(id)) : [selected];
+    const services = ids.map(id => slot(covered, id, () => ({schedules: [], primary: []})));
+    for (const service of services) service.schedules.push(schedule);
     for (const span of coverageSpans(schedule, state.members, from, through)) {
       const interval: Interval = [span.start, span.end];
       for (const window of span.coverage.windows)
         if (window.member !== null) slot(held, window.member, () => ({primary: [], backup: []}))[window.role].push(interval);
-      if (span.coverage.primary !== null) service.push(interval);
+      if (span.coverage.primary !== null) for (const service of services) service.primary.push(interval);
     }
   }
-  const scheduledAt = (member: string, service: string, at: number) => schedules.some(s => s.service === service &&
-    coverageSpans(s, state.members, at, at + 1).some(span => span.coverage.primary === member || span.coverage.backup === member));
-  const acknowledgements = report.incidents.flatMap(row => {
-    const incident = state.incidents.find(i => i.id === row.id), entry = incident && acknowledgementsOf(incident)[0];
-    if (!incident || !entry) return [];
-    const at = Date.parse(entry.at), {by, member} = acknowledger(state, entry, incident);
-    return [{by, member, service: incident.service, scheduled: member !== null && Number.isFinite(at) ? scheduledAt(member, incident.service, at) : null}];
+  // An incident declared in this period may be acknowledged after its end.
+  const scheduledAt = (member: string, service: string, at: number) => covered.get(service)?.schedules.some(s =>
+    coverageSpans(s, state.members, at, at + 1).some(span => span.coverage.primary === member || span.coverage.backup === member)) ?? false;
+  let unknownAcknowledgements = report.cohort.erased;
+  const acknowledgements = report.incidents.flatMap(({service, mtta}) => {
+    if (!mtta.acknowledgedBy) return [];
+    const at = Date.parse(mtta.sourceAt ?? '');
+    // A retained entry can postdate a replay's observation. It cannot supply load at that instant.
+    if (at > observed) {
+      unknownAcknowledgements++;
+      return [];
+    }
+    const {by, member} = mtta.acknowledgedBy;
+    return [{by, member, service, scheduled: member !== null && mtta.status === 'measured' ? scheduledAt(member, service, at) : null}];
   });
   const byAgent = (rows: typeof acknowledgements) => rows.filter(a => a.by === 'agent').length;
   const totalPrimary = [...held.values()].reduce((sum, h) => sum + seconds(h.primary), 0);
@@ -60,22 +73,25 @@ export function coverageLoad(state: State, scheduling: Scheduling, report: Respo
   const range = (through - from) / 1000;
   const serviceIds = [...new Set([...covered.keys(), ...report.incidents.map(i => i.service)])].sort();
   const services = serviceIds.map(id => {
-    const incidents = report.incidents.filter(i => i.service === id).length, primarySeconds = covered.has(id) ? seconds(covered.get(id)!) : null;
-    return {service: id, name: state.services.find(s => s.id === id)?.name ?? null, schedules: schedules.filter(s => s.service === id).length,
+    const coverage = covered.get(id), primarySeconds = coverage ? seconds(coverage.primary) : null;
+    const incidents = report.incidents.filter(i => i.service === id).length;
+    return {service: id, name: state.services.find(s => s.id === id)?.name ?? null, schedules: coverage?.schedules.length ?? 0,
       incidents, acknowledgements: acknowledgements.filter(a => a.service === id).length,
       primarySeconds, uncoveredPrimarySeconds: primarySeconds === null ? null : range - primarySeconds,
       per24PrimaryHours: primarySeconds === null ? null : ratio(incidents, primarySeconds / DAY_SECONDS)};
   });
   return {schedulingRevision: scheduling.revision, from: new Date(from).toISOString(), through: new Date(through).toISOString(),
-    schedules: schedules.map(s => ({id: s.id, name: s.name, service: s.service, revision: s.revision, timezone: s.timezone})),
-    acknowledged: acknowledgements.length, acknowledgedByAgent: byAgent(acknowledgements), unnamedAcknowledgements: acknowledgements.filter(a => a.member === null).length, unacknowledged: report.incidents.length - acknowledgements.length - report.cohort.erased, unknownAcknowledgements:report.cohort.erased, responders, services,
+    schedules: schedules.map(s => ({id: s.id, name: s.name, service: selected ?? s.service, revision: s.revision, timezone: s.timezone})),
+    acknowledged: acknowledgements.length, acknowledgedByAgent: byAgent(acknowledgements), unnamedAcknowledgements: acknowledgements.filter(a => a.member === null).length,
+    unacknowledged: report.incidents.length - acknowledgements.length - unknownAcknowledgements, unknownAcknowledgements, responders, services,
     basis: [
       'Scheduled hours come from the current revision of each schedule (its rotations and overrides) and current membership, over the cohort range up to the observation time. They are scheduled hours, not worked hours.',
       'Earlier schedule revisions are not retained, so a schedule change recomputes past scheduled hours; the schedule revisions used are listed. A slot held by a member who is now inactive or not a responder counts as uncovered.',
-      'Erased declaration cases have unknown acknowledgment state, shown separately from unacknowledged incidents. Shares use only observed retained acknowledgments; no erased case is attributed or treated as zero.',
-      'Load is the first explicit acknowledgement of each cohort incident, the entry acknowledgement time is measured to. An acknowledgement an agent recorded counts for the responder it named and is also counted as by an agent; one whose record names no responder is counted as unnamed and given to nobody.Unacknowledged incidents are counted as unattributed, never assigned to anyone.',
-      'Load is normalised by scheduled primary hours, the role a page reaches first; backup hours are shown separately. Load to coverage is the share of acknowledgements divided by the share of primary hours: 1 means load in proportion to coverage. Without primary hours no rate is given.',
-      'Outside coverage counts acknowledgements made while the responder held neither primary nor backup on a schedule of that incident\'s service. Overlapping schedules count each hour once.',
+      'Erased cases and first acknowledgements dated after the observation have unknown acknowledgement state at that time. Neither contributes to responder load or shares.',
+      'The first explicit acknowledgement counts with the incident’s declaration period, even when recorded after that period. Outside coverage checks primary and backup duty for that service at the time of acknowledgement.',
+      'An agent’s acknowledgement counts for the responder it named and also as by an agent. Acknowledgements without a named responder and incidents without an acknowledgement stay unattributed.',
+      'Responder rates count first acknowledgements per 24 scheduled primary hours. Service rates count incidents declared per 24 hours with primary coverage. Neither rate is available without primary hours.',
+      'Load to coverage divides the share of acknowledgements by the share of primary hours. A value of 1 means load in proportion to coverage. A shared shift counts for each service it covers. Overlapping hours count once per service and once per responder in each role.',
       'Teams are not modelled yet, so load is broken out by responder and by service.',
     ]};
 }

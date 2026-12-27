@@ -1,16 +1,29 @@
 import type { CoverageLoad as Load } from './load';
 import {shortTime,browserZone} from './time';
+import {duration} from './display';
 
-const hours = (seconds: number | null) => seconds === null ? 'No schedule' : `${new Intl.NumberFormat('en', {maximumFractionDigits: 1}).format(seconds / 3600)} h`;
-const rate = (value: number | null, none: string) => value === null ? none : new Intl.NumberFormat('en', {maximumFractionDigits: 2}).format(value);
-const share = (value: number | null) => value === null ? 'none' : new Intl.NumberFormat('en', {style: 'percent', maximumFractionDigits: 1}).format(value);
+const hours = (seconds: number | null) => seconds === null ? 'No schedule' : seconds === 0 ? '0 h' : duration(seconds);
+const decimal = new Intl.NumberFormat('en', {maximumFractionDigits: 2});
+const percent = new Intl.NumberFormat('en', {style: 'percent', maximumFractionDigits: 1});
+function rate(value: number | null, none: string) {
+  if (value === null) return none;
+  return value > 0 && value < 0.01 ? '<0.01' : decimal.format(value);
+}
+function share(value: number | null) {
+  if (value === null) return 'none';
+  if (value > 0 && value < 0.001) return '<0.1%';
+  if (value < 1 && value > 0.999) return '>99.9%';
+  return percent.format(value);
+}
 
 export function CoverageLoad({load,showBasis=true,zone=browserZone()}: {load: Load;showBasis?:boolean;zone?:string}) {
   return <section className="coverage-load" aria-labelledby="coverage-load-heading">
     <h3 id="coverage-load-heading">Load by scheduled coverage</h3>
     <p>Scheduled hours from <time>{shortTime(load.from,zone)}</time> to <time>{shortTime(load.through,zone)}</time>.</p>
-    <p>{load.schedules.length ? <>Current schedules: {load.schedules.map(s => `${s.name} (${s.timezone})`).join('; ')}.</> : 'No schedule covers this cohort, so load cannot be normalised by coverage.'}</p>
-    <p className="muted">Scheduled hours, not worked hours. Acknowledgements: {load.acknowledged}, {load.acknowledgedByAgent} by an agent{load.unnamedAcknowledgements ? `, ${load.unnamedAcknowledgements} naming no responder` : ''} · unacknowledged incidents, left unattributed: {load.unacknowledged} · erased cases with unknown acknowledgement: {load.unknownAcknowledgements}.</p>
+    <p>{load.schedules.length ? <>Current schedules · {load.schedules.map(s => `${s.name} (${s.timezone}), revision ${s.revision}`).join(' · ')}.</> : 'No schedule covers this cohort, so load cannot be normalised by coverage.'}</p>
+    <p>First acknowledgements {load.acknowledged} ({load.acknowledgedByAgent} by an agent{load.unnamedAcknowledgements ? `, ${load.unnamedAcknowledgements} naming no responder` : ''}) · no acknowledgement entry {load.unacknowledged} · acknowledgement state unknown {load.unknownAcknowledgements}.</p>
+    {load.unacknowledged > 0 && <p className="review-meta">With no entry, a declaration still waiting has a censored time. An incident resolved without acknowledgement has an unknown time. Neither adds to responder load.</p>}
+    <p className="muted">Outside scheduled coverage means the responder held neither primary nor backup duty for that service when they acknowledged. These figures cannot establish hours worked or after-hours interruptions.</p>
     <h4>Responders</h4>
     {!load.responders.length && <p>No responder holds a schedule slot or acknowledged an incident in this cohort.</p>}
     <div className="coverage-load-grid">{load.responders.map(r => <article className="response-metric" key={r.member}>
@@ -31,7 +44,7 @@ export function CoverageLoad({load,showBasis=true,zone=browserZone()}: {load: Lo
         <div><dt>Primary covered</dt><dd>{hours(s.primarySeconds)}</dd></div>
         <div><dt>Primary uncovered</dt><dd>{hours(s.uncoveredPrimarySeconds)}</dd></div>
         <div><dt>Incidents</dt><dd>{s.incidents}</dd></div>
-        <div><dt>Per 24 covered hours</dt><dd>{rate(s.per24PrimaryHours, s.schedules ? 'No covered hours' : 'No schedule')}</dd></div>
+        <div><dt>Incidents per 24 covered hours</dt><dd>{rate(s.per24PrimaryHours, s.schedules ? 'No covered hours' : 'No schedule')}</dd></div>
       </dl>
       <p className="review-meta">Schedules: {s.schedules} · acknowledged: {s.acknowledgements}</p>
     </article>)}</div>
