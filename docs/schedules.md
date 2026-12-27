@@ -51,7 +51,15 @@ Schedule and override changes retain one **recorded obligation** for each affect
 
 ## Who is on now and next
 
-**On call** shows **Now**, **Next hand-over** and **Gaps this week** beside the **This week** timeline. The gap list and timeline cover the same seven elapsed days, from one day before the observation time to six days after it, including earlier uncovered hours. Open a rota for its **Now** and **Next** panels and **Next two weeks** timeline. The editor’s **Preview coverage** shows the resolved windows and gaps for its displayed range. Neither starts a timer or sends anything.
+**On call** shows **Now** and **Next** for primary and backup separately. The earlier event comes first in the list. Open a rota to see each role alongside its **Next two weeks** timeline. Read the time in the rota’s named zone, including the offset shown for that date.
+
+A **Hand-over** names the person taking over. **Next turn** means the same person continues into another scheduled turn. In the weekday example above, New York opens at 14:00 UTC on Monday 9 November 2026. London still covers until 17:00 UTC, when New York takes over. Los Angeles takes over at 22:00 UTC.
+
+If **Next** shows a **Coverage gap**, arrange relief by the gap start. At 23:00 UTC that Monday, the primary gap starts at 01:00 UTC on Tuesday and London resumes at 09:00 UTC. If you return during the gap, **Next coverage window** shows who covers first and when. Check backup separately. A backup assignment does not fill a primary gap.
+
+**Gaps this week** and the **This week** timeline cover the same seven elapsed days, from one day before the observation time to six days after it, including earlier uncovered hours. If a gap crosses the edge of that range, **Started before** or **continues past** marks the displayed limit.
+
+To find coverage after a gap, **Next** looks ahead up to 366 elapsed days from the time you check. It tells you if the search reaches that limit. Scheduled turns follow their own local calendar. The editor’s **Preview coverage** shows the resolved windows and gaps for its displayed range. These views start no timer and send nothing.
 
 **Previous two weeks**, **Next two weeks** and **Current two weeks** on a rota page browse bounded 14-day windows. Past pages show previous resolved shifts and overlapping retained cover overrides in the rota’s named zone. They evaluate the saved rota; they do not reconstruct earlier edits or prove who actually responded. The supported date range remains 2000–2100.
 
