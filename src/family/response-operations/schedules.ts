@@ -132,32 +132,64 @@ function localResolver(format: Intl.DateTimeFormat) {
   return resolve;
 }
 
+// The projections of a skipped or repeated minute under the offsets on either
+// side bracket the clock jump. Search that short interval in whole seconds.
+function clockJump(format: Intl.DateTimeFormat, low: number, high: number): number {
+  const before = wallEpoch(format, low) - low;
+  while (high - low > 1000) {
+    const mid = Math.floor((low + high) / 2000) * 1000;
+    if (wallEpoch(format, mid) - mid === before) low = mid;
+    else high = mid;
+  }
+  return high;
+}
+
 function createLocalResolver(format: Intl.DateTimeFormat) {
-  const cache = new Map<string, number | null>();
-  return (wall: number, policy: Ambiguity): number | null => {
-    if (wall < MIN || wall >= MAX) return null;
-    const key = `${wall}:${policy}`;
-    if (cache.has(key)) return cache.get(key)!;
+  const cache = new Map<number, { instants: number[]; crossings: number[] }>();
+  function minute(wall: number) {
+    const cached = cache.get(wall);
+    if (cached) return cached;
     const offsets = new Set<number>();
     for (let hours = -48; hours <= 48; hours += 6) {
       const probe = wall + hours * 3_600_000;
       offsets.add(wallEpoch(format, probe) - probe);
     }
-    const candidates = [...offsets].map(offset => wall - offset)
-      .filter(at => wallEpoch(format, at) === wall).sort((a, b) => a - b);
-    const result = !candidates.length || (candidates.length > 1 && policy === "reject")
-      ? null : policy === "later" ? candidates[candidates.length - 1] : candidates[0];
+    const projections = [...offsets].map(offset => wall - offset).sort((a, b) => a - b);
+    const instants = projections.filter(at => wallEpoch(format, at) === wall);
+    // A wall-clock rule can switch at the jump itself and again when a
+    // repeated hour arrives. Only exact instants may anchor a rotation.
+    let crossings = instants;
+    if (instants.length !== 1 && projections.length > 1) {
+      const jump = clockJump(format, projections[0], projections[projections.length - 1]);
+      if (!instants.includes(jump)) crossings = [...instants, jump].sort((a, b) => a - b);
+    }
+    const result = { instants, crossings };
     if (cache.size >= 512) cache.delete(cache.keys().next().value!);
-    cache.set(key, result);
+    cache.set(wall, result);
     return result;
+  }
+  return {
+    resolve(wall: number, policy: Ambiguity): number | null {
+      if (wall < MIN || wall >= MAX) return null;
+      const { instants } = minute(wall);
+      if (!instants.length || (instants.length > 1 && policy === "reject")) return null;
+      return policy === "later" ? instants[instants.length - 1] : instants[0];
+    },
+    crossings: (wall: number) => minute(wall).crossings,
   };
+}
+
+/** All UTC boundaries of a layer's local date or business-hour threshold. */
+export function wallCrossings(wall: number, zone: string): readonly number[] {
+  if (wall < MIN || wall >= MAX) return [];
+  return zone === "UTC" ? [wall] : localResolver(formatter(zone)).crossings(wall);
 }
 
 /** A nonexistent or policy-rejected repeated wall minute has no UTC instant. */
 export function resolveLocal(local: string, zone: string, ambiguity: Ambiguity): number | null {
   if (!ambiguous(ambiguity)) fail("Invalid ambiguity policy");
   if (zone === "UTC") return localEpoch(local);
-  return localResolver(formatter(zone))(localEpoch(local), ambiguity);
+  return localResolver(formatter(zone)).resolve(localEpoch(local), ambiguity);
 }
 
 export function validateSchedule(input: unknown, known?: {
@@ -221,9 +253,15 @@ function evaluationClock(at: number, endpoint = false): void {
 type RawWindow = { member: string | null; start: number | null; end: number | null; origin: CoverageWindow["origin"]; warning?: string; explanation?: string; decisions?: LayerDecision[] };
 function evaluator(schedule: Schedule, members: CoverageMember[]) {
   const format = schedule.timezone === "UTC" ? null : formatter(schedule.timezone);
-  const resolve = format ? localResolver(format) : (wall: number) => wall < MIN || wall >= MAX ? null : wall;
+  const resolve = format ? localResolver(format).resolve : (wall: number) => wall < MIN || wall >= MAX ? null : wall;
   const from = Date.parse(schedule.validFrom), until = schedule.validUntil === null ? null : Date.parse(schedule.validUntil);
   const anchors = {primary: localEpoch(schedule.primary.anchorLocal), backup: localEpoch(schedule.backup.anchorLocal)};
+  const layers = {
+    primary: schedule.layers?.filter(layer => layer.role === "primary") ?? [],
+    backup: schedule.layers?.filter(layer => layer.role === "backup") ?? [],
+  };
+  const possiblePrimary = new Set(layers.primary.length ? layers.primary.flatMap(layer => layer.rotation.members) : schedule.primary.members);
+  for (const override of schedule.overrides) if (override.role === "primary" && override.member) possiblePrimary.add(override.member);
   function rotationWindow(role: typeof ROLES[number], at: number): RawWindow {
     const rotation = schedule[role], anchor = anchors[role], period = rotation.periodDays * DAY;
     const estimate = Math.floor(((format ? wallEpoch(format, at) : at) - anchor) / period);
@@ -254,7 +292,7 @@ function evaluator(schedule: Schedule, members: CoverageMember[]) {
         const active = overrides.find(o => Date.parse(o.start) <= at && at < Date.parse(o.end));
         window = active
           ? { member: active.member, start: Date.parse(active.start), end: Date.parse(active.end), origin: "override", warning: active.member === null ? "override explicitly leaves coverage empty" : undefined }
-          : schedule.layers?.some(layer => layer.role === role) ? layeredWindow(schedule.layers.filter(layer => layer.role === role), schedule.companyDates ?? [], schedule.pto ?? [], members, at) : rotationWindow(role, at);
+          : layers[role].length ? layeredWindow(layers[role], schedule.companyDates ?? [], schedule.pto ?? [], members, at) : rotationWindow(role, at);
         window.start = Math.max(window.start ?? from, from);
         if (until !== null) window.end = Math.min(window.end ?? until, until);
         if (!active) for (const o of overrides) {
@@ -281,13 +319,18 @@ function evaluator(schedule: Schedule, members: CoverageMember[]) {
       }
       return { role, member: window.member, start: window.start === null ? null : new Date(window.start).toISOString(), end: window.end === null ? null : new Date(window.end).toISOString(), origin: window.origin, ...(window.explanation ? {explanation: window.explanation, decisions: window.decisions} : {}) };
     });
-    if (windows[0].member !== null && windows[0].member === windows[1].member) {
-      warnings.push(`backup: same member ${members.find(member => member.id === windows[0].member)?.name ?? "Unavailable member"} as primary; backup is unavailable`);
-      windows[1].member = null;
-      windows[1].origin = "gap";
-      if(windows[1].explanation)windows[1].explanation += "; backup unavailable because primary has the same member; slot retained as gap";
-      if (windows[0].start !== null) windows[1].start = windows[1].start === null ? windows[0].start : [windows[0].start, windows[1].start].sort()[1];
-      if (windows[0].end !== null) windows[1].end = windows[1].end === null ? windows[0].end : [windows[0].end, windows[1].end].sort()[0];
+    const [primary, backup] = windows;
+    // A backup who can also hold primary must be re-evaluated at primary
+    // boundaries, on both sides of a conflict as well as during the gap.
+    if (backup.member !== null && possiblePrimary.has(backup.member)) {
+      if (primary.start !== null && (backup.start === null || primary.start > backup.start)) backup.start = primary.start;
+      if (primary.end !== null && (backup.end === null || primary.end < backup.end)) backup.end = primary.end;
+    }
+    if (primary.member !== null && primary.member === backup.member) {
+      warnings.push(`backup: same member ${members.find(member => member.id === primary.member)?.name ?? "Unavailable member"} as primary; backup is unavailable`);
+      backup.member = null;
+      backup.origin = "gap";
+      if (backup.explanation) backup.explanation += "; backup unavailable because primary has the same member; slot retained as gap";
     }
     return { at, timezone: schedule.timezone, scheduleId: schedule.id, scheduleRevision: schedule.revision,
       primary: windows[0].member, backup: windows[1].member, warnings, windows };

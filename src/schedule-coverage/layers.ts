@@ -1,5 +1,5 @@
 import {fail} from '../family/response-operations/domain.ts';
-import {resolveLocal, type Rotation, type CoverageMember} from '../family/response-operations/schedules.ts';
+import {resolveLocal, wallCrossings, type Rotation, type CoverageMember} from '../family/response-operations/schedules.ts';
 
 export type Layer = {id:string;name:string;role:'primary'|'backup';timezone:string;rotationTimezone?:'UTC';kind:'daily'|'weekly'|'custom'|'business';rotation:Rotation;start:string;end:string|null;weekdays:number[];startHour:number;endHour:number;holidayCalendars:('us-federal'|'company')[];holidayAction:'gap'|'next';ptoAction:'gap'|'next'};
 export type CompanyDate = {id:string;name:string;date:string;timezone:string;revision:number};
@@ -89,8 +89,9 @@ export function layeredWindow(layers:Layer[],dates:CompanyDate[],pto:PTO[],membe
  for(const layer of layers){
   const from=Date.parse(layer.start),until=layer.end?Date.parse(layer.end):Infinity;boundary(from);boundary(until);
   const p=localParts(layer.timezone,at),date=`${p.year}-${p.month}-${p.day}`,wall=Date.parse(date+'T00:00:00Z'),minute=Number(p.hour)*60+Number(p.minute);
-  const resolve=(n:number,hour:number)=>resolveMinute(dayString(n)+'T'+String(hour).padStart(2,'0')+':00',layer.timezone,'earlier');
-  for(const n of [wall-DAY,wall,wall+DAY,wall+2*DAY])for(const h of [0,layer.startHour,layer.endHour]){const t=resolve(h===24?n+DAY:n,h===24?0:h);if(t!==null)boundary(t);}
+  for(const n of [wall-DAY,wall,wall+DAY,wall+2*DAY])for(const h of [0,layer.startHour,layer.endHour]){
+   for(const t of wallCrossings(n+h*3_600_000,layer.timezone))boundary(t);
+  }
   const anchor=Date.parse(layer.rotation.anchorLocal+':00Z'),period=layer.rotation.periodDays*DAY;
   const rotationClock=layer.rotationTimezone==='UTC'?at:wall+minute*60000;
   const estimate=Math.floor((rotationClock-anchor)/period);

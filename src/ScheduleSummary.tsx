@@ -6,20 +6,13 @@ import { useEffect,useState } from 'react'
 import {type Coverage, type Schedule} from './family/response-operations/schedules'
 import {servicePolicy} from './family/response-operations/escalation'
 import type { State } from './family/response-operations/domain'
+import {NextTurn} from './on-call/NextTurn'
+import type {scheduleNowNext} from './schedule-coverage/now-next'
 import {RotaStartTime} from './on-call/time'
 import {available} from './schedule-coordination/direct'
 
-// Keep the schedule's named clock and the offset at this hand-over visible.
-function handoffLabel(instant:string|null|undefined,timezone:string,changesHolder=true) {
- if(!instant)return `No coverage scheduled · ${timezone}`
- const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:timezone,weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'shortOffset'}).formatToParts(Date.parse(instant)).map(p=>[p.type,p.value]))
- return `${changesHolder?'Hand-over':'Next coverage window'}: ${parts.weekday} ${parts.day} ${parts.month}, ${parts.hour}:${parts.minute} ${timezone} (${parts.timeZoneName})`
-}
-
 type ReadProps = {schedule:Schedule;state:State;coverageUntil?:string|null;request:(path:string,data?:unknown)=>Promise<any>}
-type Role = 'primary'|'backup';
-type ByRole = Record<Role,Coverage|null>;
-type NowNext = {now:Coverage;next:ByRole;upcoming:ByRole;handover:ByRole;searchThrough:string;limited:Role[]}
+type NowNext = ReturnType<typeof scheduleNowNext>
 
 export function ScheduleNowNext({schedule,state,coverageUntil,request}:ReadProps) {
  const [value,setValue]=useState<NowNext|null>(null)
@@ -32,25 +25,23 @@ export function ScheduleNowNext({schedule,state,coverageUntil,request}:ReadProps
  },[schedule,coverageUntil,request])
  const startsLater=value!==null&&value.now.at<Date.parse(schedule.validFrom)
  const name=(id:string|null|undefined)=>state.members.find(m=>m.id===id)?.name??'Nobody on call'
- // Layers explain themselves in one plain sentence: who covers, or that no layer does.
- const why=(coverage:Coverage|null|undefined,role:'primary'|'backup')=>{const window=coverage?.windows.find(w=>w.role===role);const winner=window?.decisions?.find(d=>d.state==='winner');return winner?`${winner.name} covers this time.`:window?.decisions?.length?'No layer covers this time.':window?.explanation??coverage?.warnings.filter(w=>w.startsWith(role+':')).join('; ')};
+ function why(coverage: Coverage, role: 'primary' | 'backup') {
+  const window = coverage.windows.find(w => w.role === role);
+  const winner = window?.decisions?.find(d => d.state === 'winner');
+  // The final backup can be unavailable even when its layer won.
+  if (winner && role === 'backup' && !coverage.backup) return `${name(coverage.primary)} is already covering primary. Backup is unavailable.`;
+  if (winner) return `${winner.name} covers this time.`;
+  if (window?.decisions?.length) return 'No layer covers this time.';
+  return window?.explanation ?? coverage.warnings.filter(w => w.startsWith(role + ':')).join('; ');
+ }
  return <section className="scheduling-panel scheduling-now-next"><h2>On call now and next</h2><FailureLine failure={failures.failure}/>{value&&startsLater&&<p>This rota starts <RotaStartTime at={schedule.validFrom} zone={schedule.timezone} asOf={value.now.at}/>.</p>}{value&&<div className="scheduling-form-grid two">{(['primary','backup'] as const).map(role=>{
   const holder=value.now[role];
-  const nextTurn=value.next[role];
-  // Show the scheduled turn even when the same person covers consecutive slots.
-  const following=holder?(nextTurn?.[role]?nextTurn:value.handover[role]):value.upcoming[role];
-  const timing=following
-   ? handoffLabel(new Date(following.at).toISOString(),schedule.timezone,!!holder)
-   : holder?'No change of holder in the next 90 days'
-   : value.limited.includes(role)?`No coverage scheduled through ${new Intl.DateTimeFormat('en-GB',{timeZone:schedule.timezone,dateStyle:'medium'}).format(Date.parse(value.searchThrough))}`
-   : handoffLabel(null,schedule.timezone);
+  const turn=value.turns[role];
   return <div key={role} className="scheduling-now-role">
    <h3>{role}</h3>
    <p className={holder?"now":"oc-now-gap"}>Now: {name(holder)}</p>
    {!startsLater&&<p className="scheduling-rule">{why(value.now,role)}</p>}
-   <p className="next">Next: {following?name(following[role]):holder?'No hand-over scheduled yet':name(null)}</p>
-   <p className="scheduling-rule">{holder&&following?.[role]===holder?'Same person continues.':why(following,role)}</p>
-   <p className="handoff">{timing}</p>
+   <NextTurn turn={turn} holder={holder} name={name(turn.next?.member)} zone={schedule.timezone}/>
   </div>})}</div>}</section>
 }
 

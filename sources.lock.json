@@ -308,7 +308,7 @@
       "executable": false
     },
     "docs/schedules.md": {
-      "sha256": "9c2265f98154960efb4597a64bba8d1565b9bf21266bb6507c1c3d2fe3c09a91",
+      "sha256": "e5dcc64478d41505b25a9a5c4ab316988397613a841a1f7f25536c87ea572870",
       "executable": false
     },
     "docs/site.json": {
@@ -3072,7 +3072,7 @@
       "executable": false
     },
     "src/family/response-operations/schedules.ts": {
-      "sha256": "0471345774b5cfffec8a7ca7aff20c0fdb1769a30e40d34ae6204493e9ff2dae",
+      "sha256": "7af8980136059cf0c16dbf164866b90227a0aa7f01a00bd4c331c873d55e2172",
       "executable": false
     },
     "src/family/response-operations/synthetic-provider.ts": {
@@ -7019,6 +7019,10 @@
       "sha256": "397a1d8c32376c1865164cf48048829ef8a4460431f2803cfc1c2062e2ace0b2",
       "executable": false
     },
+    "src/on-call/NextTurn.tsx": {
+      "sha256": "1c4463f49e69703d429bf56760f3af53c40c0968271bc6e746c38bbb60668f56",
+      "executable": false
+    },
     "src/on-call/on-call.css": {
       "sha256": "eb0d534a57fa74080855d1e354e80d8d594c5f9748ba71141db4996d92d5ddde",
       "executable": false
@@ -7040,7 +7044,7 @@
       "executable": false
     },
     "src/on-call/read.ts": {
-      "sha256": "7dc15dd5ff6b4359a0a9325d0855cbc29ffc60f925d826f1fc639fa0ed608a05",
+      "sha256": "8558f98936e51a486d8ba3470f2ea77fa423a6b2f035d5dc97653ee97946314b",
       "executable": false
     },
     "src/on-call/rota-steps/draft.ts": {
@@ -7076,7 +7080,7 @@
       "executable": false
     },
     "src/on-call/RotaRow.tsx": {
-      "sha256": "4c12e541fa967c5e5a23db2134ffae322bfd9e14ad387e85234ba9f3580c6218",
+      "sha256": "9fe22bb2668e2acf9549c38a8ec3cc5e620f4bc65d3e8a34b697ff8884e0a378",
       "executable": false
     },
     "src/on-call/RotaSheet.tsx": {
@@ -7088,7 +7092,7 @@
       "executable": false
     },
     "src/on-call/time.tsx": {
-      "sha256": "bb9e22c7143ff34a6e8a692024b582b1c53fcec89bff4a0294406dcfd8ec5aa4",
+      "sha256": "d3f740e9ab7f63b8e48360b7b07ccdb46e4ff8ce9b86f0e00c0e21c94711bccb",
       "executable": false
     },
     "src/on-call/useRotaTooltips.ts": {
@@ -7708,11 +7712,11 @@
       "executable": false
     },
     "src/schedule-coverage/layers.ts": {
-      "sha256": "138c767b19cf6cf7e39c7d6c1277bde4d93c0c93198b2ee081ce7bbbde3d09f1",
+      "sha256": "651895ffe5d9b25f8590f0c73c838b86ae0e3cdbb006c27842c5ced755aca46a",
       "executable": false
     },
     "src/schedule-coverage/now-next.ts": {
-      "sha256": "60ce2fcbec4be90443a196ea506003b413811e9ff46c40363df561ed6a94c0a8",
+      "sha256": "22e81a0fe34ac03d1d8cb27e5ed6d11adfea8c4695d372273a1b144d246486a0",
       "executable": false
     },
     "src/schedule-coverage/pto-ics.ts": {
@@ -7732,7 +7736,7 @@
       "executable": false
     },
     "src/ScheduleSummary.tsx": {
-      "sha256": "b7a453a139434843f7d3276b40eefcfb8bc68940621f472a2864d54417dc9b7b",
+      "sha256": "4bda322c578dc2c22fd333e8ba989654dec8b19b92ff62ff1b025f82c20bc2ad",
       "executable": false
     },
     "src/scheduling.css": {
@@ -8600,7 +8604,7 @@
       "executable": false
     },
     "tests/stranger-trip-steps.mjs": {
-      "sha256": "ed0b07bcf6081ee55c76a0b9946d30b42012c3bdd38e5cce869909a62eba226b",
+      "sha256": "a5c488be67517cd08b2dc0b7450664ffcde4a7d6593eed348e376289d721d926",
       "executable": false
     },
     "tests/transfer.mjs": {
