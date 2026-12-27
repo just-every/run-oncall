@@ -28,6 +28,23 @@ Put the notice date in a calendar, a month ahead. If one of these is still missi
 
 An update pages nobody by itself, and neither does putting back an earlier version on the same store.
 
+**Back to 0.5.94:** there is no migration, and pages that wait are still sent. First check in Oncall which pages wait and who has each open alert. An incident can now rise to high by itself, and plain 0.5.94 does not know that entry on its timeline. It still pages and shows the incident, but it refuses to make or restore a checkpoint, to restore an archive, to erase a record or to bring over a PagerDuty account. So build 0.5.94 with this addition, in a separate checkout, before you need it:
+
+```sh
+git checkout 8fd7a3675171aee440281746c5539d75f61d7d64
+git checkout v0.5.95 -- src/response-policy/archive.ts
+```
+
+In `src/response-policy/model.ts`, put `export` in front of `const raisedHigh` and add this line below that function:
+
+```ts
+export const urgencyRaiseText = 'A new trigger raised the opening alert and this incident from low to high urgency.';
+```
+
+Run `pnpm install --frozen-lockfile`, then `node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock`, commit the change and deploy it to the same stores with the same settings. Do not restore the backup, repeat an import or send a page again. Risen incidents stay high until a person changes them, and that change is kept when you update again. A new critical raises its alert but no longer the incident, so filter **Alerts** by high urgency as well.
+
+Every earlier version below has the same limit once an incident has risen by itself. Go back to 0.5.94 with this addition and stay there if you can.
+
 **Back to 0.5.93** — Run that version against the same stores and bindings. There is no migration. Keep your monitor on the same address. Check urgent alerts by hand because that version can miss an unanswered alert when no escalation started. Key permissions and paging stay the same. A live rota can still page without a policy. Going back does not undo adoption.
 
 **Back to 0.5.92:** nothing has to be done first, and pages that wait are still sent. Four things change until the next update:

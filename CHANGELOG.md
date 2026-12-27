@@ -1,3 +1,29 @@
+# 0.5.95 · 2026-12-27
+
+See an incident turn urgent during maintenance, while pages stay quiet.
+
+- **Incidents follow their alert.** When a warning opens an incident and a later critical raises that alert, the incident now rises to high too. Before, it stayed low and a list of high-urgency incidents left it out. Priority, severity and the person it is assigned to stay the same.
+- **Maintenance hides nothing.** An incident that was already open turns high at the moment of the critical, with the time and source on its timeline. No page goes out for it while the maintenance lasts. As before, it is not paged again when the maintenance ends either, so look at the high-urgency incidents then. An alert that first arrives during maintenance pages when it ends.
+- **Your decision stays.** Once somebody has changed an incident's urgency, or has acknowledged it, a later alert does not change it.
+- **A page stopped by an answer is not counted as sent.** If somebody acknowledges while Oncall is still checking the next person's address, the record now says that this page never left. An earlier try whose result is unknown stays on record.
+- **Agents see who is being paged now.** After an alert turns high, `oncall.alerts.list` shows only the current step. Somebody without a rule for that urgency is listed under `notSent`, with the reason.
+
+There are no new permissions, settings or database changes. This was tested locally with made-up alerts and captured mail. Live delivery was not tested.
+
+An incident that stayed low under an earlier version is not changed. Look for those once after the update.
+
+To go back, use 0.5.94 with the small addition in `docs/going-back.md`. Without it, 0.5.94 still pages and shows your incidents, but once one of them has risen by itself it refuses to make or restore a checkpoint, to restore an archive or to erase a record.
+
+### Upgrade from 0.5.94
+
+Save the current version and a consistent backup before updating. Keep the same deployment, stores, bindings, grants and sender settings. No migration is needed. The update itself pages nobody.
+
+Then look once for incidents that stayed low. Read `oncall.alerts.list` with `state` set to `active` and `urgency` set to `high`, and compare it with the open low-urgency incidents in `oncall.triage.list`. Where the two differ, ask the person who has the incident. Somebody may have lowered it on purpose. Record a change as a normal urgency change with a reason. Do not edit history or send the alert again.
+
+### Return to 0.5.94
+
+Follow **Back to 0.5.94** in `docs/going-back.md` and build the version with the addition before you need it. First check which pages wait and who has each open alert. Then put that build on the same stores. Pending pages continue. Do not rewind data, restore the backup, repeat imports or resend pages. Risen incidents stay high, and a person can still lower them. New alerts no longer raise an incident until you update again.
+
 # 0.5.94 · 2026-12-24
 
 See who could get a page before you make an imported rota live.

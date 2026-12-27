@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "71081ef27ef71edd41051e3c840ab0ef974f06da52afccff1da2130224acdd7c",
+      "sha256": "25b86fa5bd0cb10e23f412744f0da6545d3fbd6cbc6ab44eb28cac55bd7eb828",
       "executable": false
     },
     "CLAUDE.md": {
@@ -256,7 +256,7 @@
       "executable": false
     },
     "docs/going-back.md": {
-      "sha256": "c4c385ae11d006e8e01c5008d86c212b8de94e22101884a862a17a161370fda3",
+      "sha256": "41e544eb20f30da08cc804225d307037d4c6aa2f45d14097c6652f271ac05ef7",
       "executable": false
     },
     "docs/incidents.md": {
@@ -320,7 +320,7 @@
       "executable": false
     },
     "docs/urgency.md": {
-      "sha256": "8a2df2d2673bc1251a88a8485938641858cba48cb4bd298729eba31a52aeea5f",
+      "sha256": "6b43af4504d047da394df6135db78b9acaba523ce5898f4e661dd749e4992a24",
       "executable": false
     },
     "edition.json": {
@@ -896,7 +896,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "f7423db03c3f48a927323e1e879e159b12d062dc4f518feb9204ef2b9ebd4cc0",
+      "sha256": "d6b65fb4a567a9ae701205008d887a7368cc800c25e2669c7f6bb06acc0438df",
       "executable": false
     },
     "patches/miniflare@5.20260907.0-alpha.patch": {
@@ -996,7 +996,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "e72403125c30eae798e66fc21e1ed13dc266c7832f8f47bc0b4261286dca4416",
+      "sha256": "a95fd57bd31630487c4f910d66d07012ae7ff8eae6300048fd4238ac71a60991",
       "executable": false
     },
     "RELEASE.md": {
@@ -1888,7 +1888,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "96444a28cd775f06ee4fe4191a73e575adcd82e90c3341d4c3fac0f930c4a1d7",
+      "sha256": "40676a2b7f711e83979283997ca89fd67ba31e4be86d2df5243134495005f74e",
       "executable": false
     },
     "src/agent-door/address-read.ts": {
@@ -7316,11 +7316,11 @@
       "executable": false
     },
     "src/response-policy/archive.ts": {
-      "sha256": "ddaca86796d0bfc3f96b4f18f74e7968cff6f62b48283aedc6e6d47b34b6300f",
+      "sha256": "e31cb786c1bb7fbd238792ec7b2287861ef05d06c5c7715122c3fb991945b88a",
       "executable": false
     },
     "src/response-policy/model.ts": {
-      "sha256": "9247199ac66cce56899846ca8b0a3a1a659811b08ee117e35246468ed6f5d01b",
+      "sha256": "c5ab8fd08518dc7bb9c43d953c9a78a3a13a9765710874cfdf94d3932b96cad0",
       "executable": false
     },
     "src/response-policy/receipts.ts": {
@@ -8536,7 +8536,7 @@
       "executable": false
     },
     "tests/paging-urgency-raise.mjs": {
-      "sha256": "3014856f5a1ff4f6fec8349239805062a4b1e27c3bc22a60933ecf7efa9b2f1b",
+      "sha256": "fb01bee7c16fb211630069e0705b3dc6149326add5e8043f40af90dfd656450a",
       "executable": false
     },
     "tests/paused-policy-target.mjs": {
