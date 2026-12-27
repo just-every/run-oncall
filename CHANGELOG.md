@@ -1,3 +1,32 @@
+# 0.5.98 · 2026-12-27
+
+Your agent now finds who is on duty for every service of a shared rota, and says when its load report can be too low.
+
+- **A shared rota is found by each of its services.** Take one rota that covers Checkout and Billing. An agent that asked `oncall.schedules.read` for Billing got an empty list, even with access to both services, and could conclude that nobody was on duty. Now it gets the rota for either service.
+- **A partial load report says that it is partial.** An agent with access to only some services counts a shared rota only when the rota's first service is one of them. In our test such an agent read 4 hours for a person who was scheduled for 9. Its answer now starts the load figures with `load.mayUndercount`: read the hours as minimums, and do not judge gaps, rates or a person from them. The monthly report resource says the same.
+- **The note does not show what is hidden.** Every agent without access to all services gets the same words, whether or not a rota is missing.
+- **Reviews says it too.** **Reviews → Response numbers** reads every rota. It now explains why an agent can report fewer hours and more answers outside coverage.
+
+What each agent may see has not changed, and neither have the figures. An agent without the rota's first service still does not see that rota. An empty list from such an agent is no proof that nobody is on duty, so look at **On call**.
+
+There are no new permissions, settings or database changes. Alerts, rotas and paging work as in 0.5.97. This was tested locally with made-up people and incidents.
+
+To go back, run 0.5.97 on the same stores. Before you go further back than 0.5.95, read **Back to 0.5.94** in `docs/going-back.md`: plain 0.5.94 cannot handle an incident that has risen by itself.
+
+### Upgrade from 0.5.97
+
+Save the current version and a consistent backup before updating. Keep the same deployment, stores, bindings, grants and sender settings. No migration is needed. The update itself pages nobody.
+
+If you update from 0.5.95 or earlier, an alert is unanswered and the clocks change within the next day, make sure a person has it before you update. Its next check was already set by the earlier version and can still be late.
+
+If you told anyone that a service has nobody on duty because `oncall.schedules.read` returned no rota for it, ask again with this version. When `load.mayUndercount` is in a report, pass it on with the figures and send the person to **Reviews → Response numbers** before anyone judges gaps, rates or a responder. Without the note, your access covers every service.
+
+If you update from 0.5.96 or earlier, load figures for rotas that cover several services also change. Export both periods again with this version before you compare them.
+
+### Return to 0.5.97
+
+Follow **Back to 0.5.97** in `docs/going-back.md`. Put 0.5.97 on the same stores. Pending pages, rotas and incidents stay as they are. Do not rewind data, restore the backup, repeat imports or resend pages.
+
 # 0.5.97 · 2026-12-27
 
 Compare how duty and incidents are shared, also when one rota covers several services and an answer comes after the period ends.

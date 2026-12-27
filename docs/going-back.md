@@ -28,6 +28,8 @@ Put the notice date in a calendar, a month ahead. If one of these is still missi
 
 An update pages nobody by itself, and neither does putting back an earlier version on the same store.
 
+**Back to 0.5.97:** nothing has to be done first. There is no migration, and rotas, incidents, pages that wait and every figure stay as they are. In 0.5.97 an agent that asks `oncall.schedules.read` for the second service of a shared rota gets no rota, so do not read an empty list as nobody on duty: look at **On call**. An agent with access to only some services can again report too few scheduled hours without saying so.
+
 **Back to 0.5.96:** nothing has to be done first. There is no migration, and rotas, incidents and pages that wait stay as they are. Only the figures in **Reviews → Response numbers** change until the next update. For a rota that covers several services, 0.5.96 gives the hours to the first service only and counts answers for the others as outside coverage. A report as of an earlier moment also counts answers that came later. Do not compare its load figures with an export from 0.5.97.
 
 **Back to 0.5.95:** nothing has to be done first. There is no migration, saved rotas stay as they are and pages that wait are still sent. Incidents that rose by themselves stay readable. A schedule change you were reviewing has to be reviewed again. Until the next update, 0.5.95 tells you less about who comes next:
