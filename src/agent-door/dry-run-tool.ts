@@ -2,7 +2,7 @@ import type { Bindings } from '../auth.server'
 import { dryRunPath } from '../dry-run/address'
 import { importedEvents, maximumDays, maximumEvents, readEvents, readPeriod, serviceMatcher, type OldEvent, type Period } from '../dry-run/events'
 import { replayHistory, type PlannedPage } from '../dry-run/replay'
-import { dryRunReport, type Sendable } from '../dry-run/report'
+import { dryRunReport } from '../dry-run/report'
 import { fail, type State } from '../family/response-operations/domain'
 import { reach, type Reach } from '../family/response-operations/on-call-notifications/reach'
 import { reviewedAccountSnapshot } from '../move-in/account-adoption'
@@ -20,13 +20,17 @@ const time = { type: 'string', format: 'date-time' } as const
 const better = { enum: ['old', 'new', 'same', null] }
 const nullable = { type: ['string', 'null'] as ('string' | 'null')[] }
 
-/** Whether each planned page could leave today, from the saved settings and consent. It contacts nobody. */
-async function deliverable(env: Bindings, state: State, pages: PlannedPage[]): Promise<Sendable> {
-  const key = (page: PlannedPage) => JSON.stringify([page.member, page.rule, page.urgency]), known = new Map<string, Reach>()
-  for (const page of pages) if (!known.has(key(page))) {
-    known.set(key(page), await reach(env.DB, env, state, page.member, page.urgency, { ask: false, rule: page.rule }))
+/** Both projections and their lookahead use the same local rule and consent check. It contacts nobody. */
+function deliveryCheck(env: Bindings, state: State) {
+  const known = new Map<string, Reach>()
+  return async ({member, rule, urgency}: PlannedPage) => {
+    const key = JSON.stringify([member, rule, urgency])
+    const cached = known.get(key)
+    if (cached) return cached
+    const result = await reach(env.DB, env, state, member, urgency, { ask: false, rule })
+    known.set(key, result)
+    return result
   }
-  return page => known.get(key(page))!
 }
 
 /** The saved answer and the read-only analytics view accept the same history. */
@@ -72,13 +76,13 @@ function historyReplay(env: Bindings) {
     if (workspace.revision !== current.state.revision) throw new ToolRefusal('revision_conflict')
     const channels = pagingInputs(env), sending = channels.email || channels.text, match = serviceMatcher(workspace)
     // With no sender configured the existing dry run assumes both channels for planning only.
-    const replay = (input: OldEvent[]) => replayHistory(workspace, archive, input, period, match, sending ? channels : { email: true, text: true }, now)
-    const rows = replay(events)
+    const check = sending ? deliveryCheck(env, workspace) : async () => ({ ok: true, reason: '' })
+    const replay = (input: OldEvent[]) => replayHistory(workspace, archive, input, period, match, sending ? channels : { email: true, text: true }, now, check)
+    const rows = await replay(events)
     // Start again from the same snapshot. An answer can also stop a later step or a shared outage.
     // Keep every close, including a manual close which the old service also counted as an answer.
     const alternative = 'compare' in options && options.compare
-      ? replay(events.map(({ acknowledged_at, acknowledged_by, asked_again_at, ...event }) => event)) : undefined
-    const sendable = sending ? await deliverable(env, workspace, rows.concat(alternative ?? []).flatMap(row => row.pages)) : () => ({ ok: true, reason: '' })
+      ? await replay(events.map(({ acknowledged_at, acknowledged_by, asked_again_at, ...event }) => event)) : undefined
     if ('compare' in options) {
       // An unsaved read has no guarded insert. Recheck the grant and both snapshots before returning it.
       const valid = await env.DB.prepare(`SELECT 1 FROM workspace_control WHERE id=1 AND revision=?
@@ -87,7 +91,7 @@ function historyReplay(env: Bindings) {
       if (!valid) throw new ToolRefusal('revision_conflict')
     }
     return dryRunReport(workspace, rows, { period, ranAt: new Date(now).toISOString(), url: 'url' in options ? options.url : undefined,
-      source: supplied ? 'supplied' : 'import', unreadable, channels, sendable, alternative })
+      source: supplied ? 'supplied' : 'import', unreadable, channels, alternative })
   }
   const classify = (ctx: ToolContext, completed?: readonly ClassAndFacts[]) => nativeCall(async () => {
     await access(ctx)

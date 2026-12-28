@@ -86,13 +86,16 @@ function timeline(events: OldEvent[]): Moment[] {
 
 /** Run the old service's events through the live admission, routing, grouping, rota and escalation code.
  * It has no database, sender or clock of its own, so it can reach nobody and change nothing. */
-export function replayHistory(workspace: State, archive: {schedules: Schedule[]; policies: EscalationPolicy[]}, events: OldEvent[], period: Period, serviceOf: (event: OldEvent) => string | null, channels: {email: boolean; text: boolean}, now: number): Replayed[] {
+export async function replayHistory(workspace: State, archive: {schedules: Schedule[]; policies: EscalationPolicy[]}, events: OldEvent[],
+  period: Period, serviceOf: (event: OldEvent) => string | null, channels: {email: boolean; text: boolean}, now: number,
+  check: (page: PlannedPage) => Promise<{ok: boolean; reason: string}>): Promise<Replayed[]> {
   const {state, answerer, schedules} = rehearsal(workspace, archive.schedules, Date.parse(period.from), Date.parse(period.to), now);
   const alertOf: (Alert | null)[] = events.map(() => null), admissions: Replayed['admission'][] = events.map(() => 'no-service');
   const refusals = new Map<number, string>(), opener = new Map<string, number>(), joins = new Map<number, Pick<Replayed, 'joined' | 'leftOpen'>>();
   const accepted: Sent[] = [], sharedWith = new Map<string, string>();
   const sent = new Map<string, PlannedPage[]>(), eventCase = new Map<string, number>();
   const stopped = new Map<string, Replayed['stoppedBeforePage']>();
+  const blocked = new Map<string, {member: string; step: number; text: string}[]>();
   // When the maintenance that holds an alert ends. The live due index keeps the same.
   const windows = new Map<string, number>();
   let clock = Date.parse(period.from);
@@ -106,19 +109,30 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
     until: Date.parse(record.step === 1 ? run.secondStepAt : run.endsAt)});
   // The engine also records rules for disabled channels. Only a configured channel enters the page queue.
   const scheduled = (state: State, at: number) => advanceOnCall(state, schedules, at, channels).filter(page => sends(page.record, channels));
+  // A configured channel can still refuse a particular recipient, for example with owner-only mail.
+  // A refused rule cannot count as a page, or as a page that an earlier answer prevented.
+  const eligible = async (alert: Alert, page: PlannedPage) => {
+    const result = await check(page);
+    if (!result.ok) {
+      const reasons = blocked.get(alert.id) ?? [];
+      reasons.push({member: page.member, step: page.step, text: result.reason});
+      blocked.set(alert.id, reasons);
+    }
+    return result.ok;
+  };
   // An empty step can end early, and a delayed rule can fall outside its step. Ask the engine for the
   // next page on a copy, including its round-robin cursor. Only the time can explain a stopped run.
-  const firstTick = (alert: Alert, after: number) => {
+  const firstTick = async (alert: Alert, after: number) => {
     const copy = {...state, audit: [], alerts: [structuredClone(alert)], incidents: structuredClone(state.incidents.filter(row => row.alerts.includes(alert.id))),
       scheduleRecords: state.scheduleRecords?.map(row => row.kind === 'direct-escalation' ? structuredClone(row) : row)};
     while (copy.alerts[0].onCall?.state === 'running') {
       after = sweep(nextStepOrRule(copy.alerts[0].onCall), after);
-      if (scheduled(copy, after).length) return after;
+      for (const page of scheduled(copy, after)) if (await eligible(alert, planned(page, after))) return after;
     }
     return null;
   };
   // The live engine advances pages once a minute.
-  const advance = (until: number) => {
+  const advance = async (until: number) => {
     for (;;) {
       const due = nextDue(), at = sweep(due, clock);
       if (due === Infinity || at > until) break;
@@ -129,8 +143,9 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
         startOnCall(state, archive.policies, schedules, at, channels);
       }
       for (const {outage, attempts} of queues(state, scheduled(state, at).map(page => ({page})), at)) for (const {page} of attempts) {
-        const {alert, run, record} = page, choice: Choice = outage ? choose(outage, page, accepted, at) : {send: 'page'};
-        const plan = planned(page, at);
+        const {alert, run, record} = page, plan = planned(page, at);
+        if (!await eligible(alert, plan)) continue;
+        const choice: Choice = outage ? choose(outage, page, accepted, at) : {send: 'page'};
         if (choice.send !== 'nothing') accepted.push({alert: alert.id, member: record.member, channel: plan.channel, step: record.step, rule: plan.rule, urgency: run.urgency, told: choice.send === 'tell', at});
         if (choice.send === 'page') sent.set(alert.id, [...(sent.get(alert.id) ?? []), plan]);
         else if (choice.with) sharedWith.set(alert.id, choice.with);
@@ -144,11 +159,11 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
 
   const services = events.map(serviceOf);
   for (const {at, index, kind} of timeline(events)) {
-    advance(at);
+    await advance(at);
     const event = events[index], service = services[index], alert = alertOf[index];
     if (service === null) continue;
     if (kind !== 'trigger' && alert?.onCall?.state === 'running' && !sent.has(alert.id)) {
-      const tick = firstTick(alert, at);
+      const tick = await firstTick(alert, at);
       if (tick !== null) {
         const closed = kind !== 'answer' || event.closed_by === 'person' && event.resolved_at === event.acknowledged_at;
         stopped.set(alert.id, {by: closed ? 'resolution' : 'acknowledgement', tick, index});
@@ -197,7 +212,7 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
       stopOnCall(state, at);
     }
   }
-  advance(Infinity);
+  await advance(Infinity);
 
   const incidents = new Set(state.incidents.flatMap(incident => incident.alerts));
   return events.map((event, index): Replayed => {
@@ -207,12 +222,13 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
     const run = alert.onCall, first = state.events.find(row => row.id === alert.events[0])!;
     const correlation = first.decision.correlation, group = correlation?.group ? eventCase.get(correlation.group) ?? null : null;
     const pages = sent.get(alert.id) ?? [], at = Date.parse(event.at);
+    const failed = (blocked.get(alert.id) ?? []).filter(rule => !pages.some(page => page.step === rule.step && page.member === rule.member));
     const shared = pages.length ? undefined : sharedWith.get(alert.id) ?? answeredWith(alert) ??
       state.incidents.find(incident => incident.timeline.some(entry => entry.id === joinedId(alert)))?.alerts[0];
     return {...base, sharedCase: shared === undefined ? null : opener.get(shared) ?? null, alertCase: opener.get(alert.id)!, urgency: alert.urgency ?? 'high', incident: incidents.has(alert.id), pages,
       held: alert.suppressed ? {reason: correlation?.held ? correlation.reason : first.decision.reason, flapping: !!correlation?.held, first: group} : null,
       stoppedBeforePage: stopped.get(alert.id) ?? null,
-      escalatedAt: escalation(run, at), reasons: run ? unreached(run) : [unstarted(state, alert, schedules, first.acceptedAt)]};
+      escalatedAt: escalation(run, at), reasons: run ? [...failed, ...unreached(run)] : [unstarted(state, alert, schedules, first.acceptedAt)]};
   });
 }
 

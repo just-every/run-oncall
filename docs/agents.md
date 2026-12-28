@@ -444,7 +444,7 @@ To test the boundary, change the first answer to `2026-02-01T08:01:00Z`. Both ru
 - `pages` counts projected messages. `escalated` counts events entering another step, even if that step has nobody to page. Joined repeats add no pages of their own. These totals cover the whole period. The original side-by-side measures can cover fewer events when old counts are missing.
 - Up to 12 examples show changed cases first. `first_page_at` and `first_escalated_page_at` are UTC times, or `null` when no such page is projected. An omitted old message count gives `old_pages: null`. Zero means the old system recorded no messages.
 
-With no sender, `projection` is `rules_only`. The plan assumes both channels and `configured_pages` stays zero. With a sender, the replay checks current rules and local eligibility without contacting a provider. Neither projection establishes delivery, a response time, recovery or readiness to switch. Keep the existing pager responsible for delivery.
+With no sender, `projection` is `rules_only`. The plan assumes both channels and `configured_pages` stays zero. With a sender, both runs check current rules and local eligibility without contacting a provider. For example, if mail can only go to the owner and the sole responder is someone else, both runs show `nobody` even when an answer came before the first minute. Neither projection establishes delivery, a response time, recovery or readiness to switch. Keep the existing pager responsible for delivery.
 
 ## Let your own agent in with a key
 

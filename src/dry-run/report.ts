@@ -12,8 +12,6 @@ export type DryRunAnswer = {
 export type Outcome = 'paged' | 'joined' | 'held' | 'late' | 'nobody' | 'no-service';
 export type DryRunCase = Example & {n: number; service: string; urgency: 'high' | 'low'; outcome: Outcome};
 export type DryRunReport = DryRunAnswer & {source: 'supplied' | 'import'; all: DryRunCase[]; comparison?: ReturnType<typeof compare>};
-/** Whether this installation could send one planned page today, and why not. */
-export type Sendable = (page: PlannedPage) => {ok: boolean; reason: string};
 
 const minute = 60_000;
 export function duration(ms: number) {
@@ -102,7 +100,7 @@ function neverTold(event: OldEvent): Better {
 type Judged = {row: Replayed; outcome: Outcome; pages: PlannedPage[]; first: PlannedPage | null; text: string; note?: string; better: Better; samePerson: boolean;
   stoppedBy?: 'acknowledgement' | 'resolution'};
 
-function judgeReplay(workspace: State, rows: Replayed[], sendable: Sendable) {
+function judgeReplay(workspace: State, rows: Replayed[]) {
   const nameOf = (id: string | null) => workspace.members.find(row => row.id === id)?.name ?? 'Nobody';
   const same = (left: string | undefined, right: string) => !!left && left.trim().toLowerCase() === right.trim().toLowerCase();
   const reasonText = ({member, text}: {member: string | null; text: string}) => (member ? `${nameOf(member)}: ${text}` : text).replace(/[.\s]+$/, '');
@@ -111,16 +109,16 @@ function judgeReplay(workspace: State, rows: Replayed[], sendable: Sendable) {
   const judged: Judged[] = [];
   const judge = (row: Replayed, index: number): Judged => {
     const {event} = row, at = Date.parse(event.at), answered = !!event.acknowledged_at;
-    const pages = row.pages.filter(page => sendable(page).ok), first = pages[0] ?? null;
+    const pages = row.pages, first = pages[0] ?? null;
     const told = {row, pages, first, samePerson: false};
     if (row.admission === 'no-service') return {...told, outcome: 'no-service', better: 'old', text: 'Oncall has no service for this event, so it would not have arrived.', note: `Add a service for “${event.service_name ?? event.service}” before switching.`};
     if (row.held) {
-      const earlier = row.held.first !== null && row.held.first !== index ? rows[row.held.first] : null, known = !!earlier?.pages.some(page => sendable(page).ok);
+      const earlier = row.held.first !== null && row.held.first !== index ? rows[row.held.first] : null, known = !!earlier?.pages.length;
       return {...told, outcome: 'held', better: row.held.flapping ? known ? answered ? null : 'new' : neverTold(event) : answered ? neverTold(event) : unanswered(event, []).better,
         text: row.held.flapping ? `Left silent as a flapping repeat${earlier ? ` of ${caseLink(row.held.first!)}` : ''}.` : 'Left silent by a rule on this service.',
         note: row.held.flapping ? answered ? known ? 'Somebody did answer this repeat in the old service.' : 'Nobody had been paged about it, and somebody did answer it in the old service.' : undefined : `The rule says: ${row.held.reason}`};
     }
-    if (row.sharedCase !== null && rows[row.sharedCase].pages.some(page => sendable(page).ok))
+    if (row.sharedCase !== null && rows[row.sharedCase].pages.length)
       return {...told, outcome: 'joined', better: 'new', text: `Shares the page for ${caseLink(row.sharedCase)} because both belong to the same outage.`};
     if (row.admission === 'joined') {
       const joined = `Joined ${caseLink(row.alertCase!)}, `;
@@ -136,15 +134,14 @@ function judgeReplay(workspace: State, rows: Replayed[], sendable: Sendable) {
         ...(row.leftOpen ? {note: 'Had the monitor sent its clear after that, this would have paged as a new problem. The history does not show such a clear.'} : {})};
     }
     if (!first) {
-      const refused = row.pages.map(page => ({member: page.member, text: sendable(page).reason}));
-      if (!refused.length && row.stoppedBeforePage) {
+      if (row.stoppedBeforePage) {
         const {by: stoppedBy, tick, index: stoppingCase} = row.stoppedBeforePage;
         const where = stoppingCase === index ? '' : ` on ${caseLink(stoppingCase)}`;
         const verdict = answered ? {better: neverTold(event)} : unanswered(event, []);
         return {...told, ...verdict, outcome: 'late', stoppedBy,
           text: `No Oncall page. The old ${stoppedBy}${where} stopped this replay before the first scheduled page at ${new Date(tick).toISOString()}.`};
       }
-      const why = [...new Set([...refused, ...row.reasons].map(reasonText))];
+      const why = [...new Set(row.reasons.map(reasonText))];
       return {...told, outcome: 'nobody', better: neverTold(event), text: `Nobody would have been paged. ${why.length ? why.join('. ') : 'No rule was due'}.`};
     }
     const who = answered ? whoAnswered(event, pages.filter(page => page.at <= Date.parse(event.acknowledged_at!)).map(page => ({name: nameOf(page.member), at: page.at})),
@@ -154,8 +151,7 @@ function judgeReplay(workspace: State, rows: Replayed[], sendable: Sendable) {
       const people = [...new Set(step.map(page => page.member))].map(member => `${nameOf(member)} by ${listed([...new Set(step.filter(page => page.member === member).map(page => page.channel))])}`);
       return `${lead} ${listed(people)} after ${duration(step[0].at - at)}`;
     };
-    const failed = row.pages.filter(page => !sendable(page).ok && !pages.some(sent => sent.step === page.step && sent.member === page.member)).map(page => reasonText({member: page.member, text: sendable(page).reason}));
-    const skipped = row.reasons.map(reasonText), problems = [...new Set([...failed, ...skipped])];
+    const problems = [...new Set(row.reasons.map(reasonText))];
     const late = answered ? afterSilence(event, pages, nameOf) : unanswered(event, pages);
     // An answer long after both had stopped was prompted by neither. Any other depends on who had been asked.
     const decided = late && (late.better !== 'same' || !answered || !event.asked?.length || Date.parse(event.acknowledged_at!) - Date.parse(event.asked.at(-1)!.at) > answersWithin) ? late : who!;
@@ -179,14 +175,14 @@ function judgeReplay(workspace: State, rows: Replayed[], sendable: Sendable) {
 }
 
 /** With no sender configured the replay describes the plan alone. Only the saved tool supplies a URL. */
-export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt, url, source, unreadable, channels, sendable, alternative}:
-  {period: Period; ranAt: string; url?: string; source: DryRunReport['source']; unreadable: number; channels: {email: boolean; text: boolean}; sendable: Sendable; alternative?: Replayed[]}): DryRunReport {
-  const judged = judgeReplay(workspace, rows, sendable), sending = channels.email || channels.text;
+export function dryRunReport(workspace: State, rows: Replayed[], {period, ranAt, url, source, unreadable, channels, alternative}:
+  {period: Period; ranAt: string; url?: string; source: DryRunReport['source']; unreadable: number; channels: {email: boolean; text: boolean}; alternative?: Replayed[]}): DryRunReport {
+  const judged = judgeReplay(workspace, rows), sending = channels.email || channels.text;
   const all = judged.map(({row: {event, service}, outcome, text, note, better}, index): DryRunCase => ({n: index + 1, at: event.at, title: event.title,
     service: workspace.services.find(row => row.id === service)?.name ?? event.service_name ?? event.service, urgency: event.urgency, outcome, old: oldText(event), new: text, better, ...(note ? {note} : {}), ...(url ? {url: `${url}#case-${index + 1}`} : {})}));
   return {basis: 'replay', period, ran_at: ranAt, cases: rows.length, headline: headline(judged, sending), measures: rows.length ? measures(judged) : [],
     examples: examples(judged, all), not_compared: limits(rows, sending, unreadable), ...(url ? {url} : {}), source, all,
-    ...(alternative ? {comparison: compare(judged, judgeReplay(workspace, alternative, sendable), channels)} : {})};
+    ...(alternative ? {comparison: compare(judged, judgeReplay(workspace, alternative), channels)} : {})};
 }
 
 const count = (rows: Judged[], ...outcomes: Outcome[]) => rows.filter(row => outcomes.includes(row.outcome)).length;

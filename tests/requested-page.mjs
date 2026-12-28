@@ -446,7 +446,6 @@ async function compareHistory({w,done,ago,fromImport,tom,priya,start}) {
  assert.equal(history.measures.find(row=>row.label.includes('projected page by then')).new,'2 of 8','An acknowledgement cannot borrow a future page, including at the backup step');
  const missed=history.measures.find(row=>row.label.includes('in time'));
  assert.equal(missed.new,'5');assert.equal(missed.old,null,'An answer alone does not prove an old page');
- assert.match(history.headline,/sent no page for 3 already acknowledged/);
  const {comparison,...unchanged}=await preview({events,compare});
  assert.deepEqual(unchanged,history);assert.deepEqual(events,original);
  assert.equal(comparison.projection,'configured');assert.deepEqual(comparison.channels,{email:true,text:false});
@@ -454,6 +453,7 @@ async function compareHistory({w,done,ago,fromImport,tom,priya,start}) {
  const delta=(replay,alternative)=>({replay,alternative,delta:alternative-replay});
  assert.deepEqual(comparison.outcomes,{paged:delta(4,6),joined:delta(0,0),held:delta(0,0),late:delta(3,1),nobody:delta(1,1),'no-service':delta(1,1)});
  assert.deepEqual(comparison.acknowledged_before_page,delta(3,0));assert.deepEqual(comparison.resolved_before_page,delta(0,1));
+ assert.deepEqual(comparison.examples.filter(row=>row.replay.stopped_by==='acknowledgement').map(row=>row.title).sort(),['Checkout stalled','Just before','Monitor clear']);
  assert.deepEqual(comparison.pages,delta(5,10));assert.deepEqual(comparison.configured_pages,comparison.pages);
  assert.deepEqual(comparison.escalated,delta(1,4));
  const cases=Object.fromEntries(comparison.examples.map(row=>[row.title,row]));
