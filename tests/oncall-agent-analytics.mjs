@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {outageHistory, outages} from '../src/orchestration/outage.ts';
+import {responseCsvRows} from './response-report-fixture.mjs';
 import {agentRuntime,agentReadSnapshot,assertAgentReadUnchanged} from './agent-door-runtime.mjs';
 import {analyticsFixture} from './oncall-agent-fixtures.mjs';
 import {autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
@@ -149,12 +151,18 @@ export async function analyticsReads(){
   }
   assertAgentReadUnchanged(revokedBefore,await agentReadSnapshot(runtime));assert.deepEqual(await runtime.outboundRequests(),[]);
   console.log('PASS scoped response analytics and readiness: both policies, native reports and fixed nonempty figures, service isolation before totals, permission and revocation refusal, unchanged native state, zero outbound requests');
-  await shiftRecoveries(runtime,fixture);
+  async function operatorRead(name,args) {
+   const {result} = await runtime.tool('oncall.'+name,args);
+   assert.equal(result?.isError,false,name);
+   return result.structuredContent.data;
+  }
+  await shiftRecoveries(runtime,fixture,operatorRead);
+  await repeatedClear(runtime,fixture,json,operatorRead);
  }finally{await runtime.close()}
 }
 
 /** Two completed four-hour shifts. The original three-trigger alert is still active. */
-async function shiftRecoveries(runtime, {local:service,from,observe}) {
+async function shiftRecoveries(runtime, {local:service,from,observe}, read) {
  const at = minutes => new Date(Date.parse(from) + minutes * 60_000).toISOString();
  async function signal(minute, key, generation, intent, observed = minute) {
   await runtime.time(Date.parse(at(minute)));
@@ -174,11 +182,6 @@ async function shiftRecoveries(runtime, {local:service,from,observe}) {
 
  // The incoming operator has only the retained reads.
  const before = await agentReadSnapshot(runtime);
- async function read(name,args) {
-  const {result} = await runtime.tool('oncall.'+name,args);
-  assert.equal(result?.isError,false,name);
-  return result.structuredContent.data;
- }
  const recovered = [];
  let cursor;
  do {
@@ -222,6 +225,68 @@ async function shiftRecoveries(runtime, {local:service,from,observe}) {
  assert.deepEqual(await runtime.outboundRequests(),[]);
  assert.equal(earlier.alerts[1].recoveredAt,old.first.acceptedAt,'A later all-clear cannot move a recovery into another shift');
  console.log('PASS three recovered alerts on three MCP pages, one still active. Recoveries by shift',during(0,240),during(240,480));
+}
+
+// One declared incident, two overlapping alerts and another opening after both cleared.
+async function repeatedClear(runtime,{local:service,observe},json,read) {
+ const start = new Date(runtime.context.now());
+ if (start.getUTCHours() >= 12) start.setUTCDate(start.getUTCDate()+1);
+ const at = time => start.toISOString().slice(0,11)+time+':00.000Z';
+ const signal = async (time,key,intent,observed=time) => {
+  await runtime.time(Date.parse(at(time)));
+  return observe({eventId:key+'-'+time+'-'+observed,key,generation:key,intent,observedAt:at(observed),title:key});
+ };
+ await runtime.time(Date.parse(at('11:49')));
+ await json('/api/command',{type:'service',id:service,field:'pageTogether',from:null,to:15});
+ await signal('11:50','index','trigger');
+ await signal('11:51','worker','trigger');
+ const alerts = (await json('/api/state')).alerts.filter(a=>a.service===service && ['index','worker'].includes(a.key));
+ const incident = await json('/api/command',{type:'declare',service,title:'Search stalled',summary:'Investigating',severity:'warning',alerts:alerts.map(a=>a.id)});
+ const tied = await signal('11:54','worker','recover','11:53');
+ await signal('11:54','worker','recover','11:52');
+ const period = {service,from:at('11:50'),to:at('12:00')};
+ const response = async () => (await json('/api/reports/response?'+new URLSearchParams(period))).incidents[0].sourceRecovery;
+ assert.equal((await response()).status,'censored','One monitor is still active');
+ const clear = await signal('11:56','index','recover','11:55');
+ assert.equal((await response()).sourceEntryId,clear.id,'Both monitors have now cleared');
+ await signal('11:57','cache','trigger');
+ const repeat = await signal('12:00','index','recover');
+ assert.equal((await runtime.adopt()).status,200);
+ const before = await agentReadSnapshot(runtime), state = before.application;
+ const recovered = (await read('alerts.list',{service,state:'recovered'})).alerts;
+ const worker = recovered.find(row=>row.key==='worker'), index = recovered.find(row=>row.key==='index');
+ const {value} = await runtime.completeResource('oncall://alerts/'+worker.id);
+ const candidates = worker.observations.filter(o=>o.intent==='recover' && o.acceptedAt===at('11:54'));
+ assert.equal(candidates.length,2);
+ // Either UUID can sort first. The retained event order and native stop receipt agree.
+ for (const list of [candidates,candidates.toReversed()]) {
+  const first = value.events.find(id=>list.some(o=>o.id===id));
+  assert.equal(first,tied.id);
+  assert.equal(first,value.obligation.receipt);
+  assert.equal(list.find(o=>o.id===first).observedAt,at('11:53'));
+ }
+ assert.deepEqual(index.observations.filter(o=>o.intent==='recover').map(o=>o.id),[clear.id,repeat.id]);
+ const pages = await read('analytics.read',{view:'pages',...period});
+ assert.deepEqual(pages.alerts.map(a=>[a.key,a.recoveredAt]),[['index',at('11:56')],['worker',at('11:54')],['cache',null]]);
+ const report = await read('analytics.read',{view:'response',...period}), [row] = report.incidents;
+ assert.equal(row.id,incident.id);
+ assert.deepEqual([row.state,row.mtta.status,row.recovery.status,row.mttr.status],['declared','censored','censored','censored']);
+ assert.equal(state.incidents.find(i=>i.id===incident.id).sourceRecovery.at,clear.acceptedAt);
+ const metric = row.sourceRecovery;
+ assert.deepEqual([metric.sourceAt,metric.sourceEntryId,metric.seconds],[repeat.acceptedAt,repeat.id,540]);
+ const query = new URLSearchParams({...period,at:report.generatedAt,revision:report.revision,schedulingRevision:report.load.schedulingRevision});
+ const csv = await runtime.http('/api/reports/response.csv?'+query);
+ assert.equal(csv.status,200);
+ const [header,exported] = responseCsvRows(await csv.text());
+ for (const field of ['sourceAt','sourceEntryId','seconds','reason'])
+  assert.equal(exported[header.indexOf('sourceRecovery.'+field)],String(metric[field]));
+ assert.match(metric.reason,/last.*including repeat/i);
+ const history = outageHistory(state).map(group=>group.map(down=>[down.alert.key,down.ended]));
+ assert.deepEqual(history,[[['index',Date.parse(at('11:56'))],['worker',Date.parse(at('11:54'))]],[['cache',null]]]);
+ assert.deepEqual(outages(state).map(group=>group.map(down=>down.alert.key)),[['index','worker','cache']],'Live paging groups stay unchanged');
+ assertAgentReadUnchanged(before,await agentReadSnapshot(runtime));
+ assert.deepEqual(await runtime.outboundRequests(),[]);
+ console.log('PASS first clear 11:56, separate opening 11:57, last report 12:00 in response and CSV, tied source observations');
 }
 
 if (import.meta.main) await analyticsReads();

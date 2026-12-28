@@ -52,9 +52,10 @@ function resolutions(state: State) {
   }
   return found;
 }
-function endOf(alert: Alert, events: Event[], resolved: Map<string, string[]>): number | null {
+function endOf(alert: Alert, events: Event[], resolved: Map<string, string[]>, view: 'paging' | 'history'): number | null {
+  const recovery = view === 'history' ? events.find(event => event.intent === 'recover') : events.findLast(event => event.intent === 'recover');
   const ends = [
-    ...(alert.state === 'recovered' ? events.filter(event => event.intent === 'recover').slice(-1).map(event => event.acceptedAt) : []),
+    ...(alert.state === 'recovered' && recovery ? [recovery.acceptedAt] : []),
     ...(alert.coordination?.state === 'closed' ? alert.coordination.history.filter(entry => entry.kind === 'bulk-resolve').slice(-1).map(entry => entry.at) : []),
     ...resolved.get(alert.id) ?? [],
   ].map(at => Date.parse(at));
@@ -68,6 +69,15 @@ const openedAt = (alert: Alert, first: Event) => Date.parse(heldByWindow(first) 
 /** Every outage of the services that page together, oldest first. An alert that is held, lowered, unreadable, or a page
  * somebody asked for is never part of one, so it keeps paging as it would alone. */
 export function outages(state: State): Outage[] {
+  return groupOutages(state, 'paging');
+}
+
+/** A repeated all-clear cannot bridge a gap in history. Keep live paging and shared answers on their existing grouping. */
+export function outageHistory(state: State): Outage[] {
+  return groupOutages(state, 'history');
+}
+
+function groupOutages(state: State, view: 'paging' | 'history'): Outage[] {
   const settings = new Map(state.services.flatMap(service => service.pageTogether ? [[service.id, service.pageTogether] as const] : []));
   if (!settings.size) return [];
   const events = new Map(state.events.map(event => [event.id, event])), resolved = resolutions(state);
@@ -78,7 +88,7 @@ export function outages(state: State): Outage[] {
     if (!setting || alert.suppressed || isPageAlert(alert) || unreadable.has(alert.id) || quiet.has(problem(alert))) return [];
     const seen = alert.events.map(id => events.get(id)!), first = openingEvent({events: seen}, alert);
     if (first?.intent !== 'trigger' || Date.parse(first.acceptedAt) < Date.parse(setting.since)) return [];
-    const down: Down = {alert, title: first.title, opened: openedAt(alert, first), ended: endOf(alert, seen, resolved), levelAt: levels(alert, seen.filter(event => event.intent === 'trigger'))};
+    const down: Down = {alert, title: first.title, opened: openedAt(alert, first), ended: endOf(alert, seen, resolved, view), levelAt: levels(alert, seen.filter(event => event.intent === 'trigger'))};
     return [{down, setting, kind: JSON.stringify([alert.service, belongsTo(first)])}];
   }).sort((a, b) => a.down.opened - b.down.opened);
   const found: Outage[] = [], latest = new Map<string, Outage>();
@@ -246,6 +256,6 @@ export function releaseUntold(state: State, alert: Alert, member: string, at: st
 export function wouldPageTogether(state: State, service: Service, alert: Alert): Outage | undefined {
   if (service.pageTogether) return undefined;
   const suggested = {...service, pageTogether: {minutes: suggestedMinutes, since: new Date(0).toISOString()}};
-  const outage = outageOf(outages({...state, services: [suggested]}), alert);
+  const outage = outageOf(outageHistory({...state, services: [suggested]}), alert);
   return outage && outage.length > 1 ? outage : undefined;
 }

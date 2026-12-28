@@ -43,7 +43,7 @@ function sourceRecovery(state: State, incident: Incident, start: number, problem
   const last = recoveries.reduce((a, b) => clock(b!.acceptedAt) > clock(a!.acceptedAt) ? b : a)!, end = clock(last.acceptedAt);
   if (!Number.isFinite(end) || end > now) return result('unknown', null, 'Source recovery time is invalid or in the future', last);
   if (end < start) return result('unknown', null, 'Linked alerts recovered before declaration; source recovery cannot time this incident', last);
-  return result('measured', (end - start) / 1000, 'Declaration to acceptance of the last linked alert recovery its source reported; an automated observation, not a human attestation', last);
+  return result('measured', (end - start) / 1000, 'Declaration to the last accepted all-clear across linked monitors, including repeats. This automated report can come after the alert cleared.', last);
 }
 function durations(state: State, incident: Incident, now: number) {
   const lifecycle = marks(incident), start = clock(incident.createdAt);
@@ -132,7 +132,7 @@ export function responseReport(state: State, input: {from?: string; to?: string;
       mtta: 'Declaration to first explicit acknowledgement; resolution never implies acknowledgement. acknowledgedBy says whether a person or an agent recorded it, and the responder an agent named. byAgent counts the measured ones an agent recorded: they are not a person\'s response time',
       mttr: 'Declaration to final resolution; unresolved incidents are right-censored at generatedAt',
       recovery: 'Declaration to last evidenced human recovery attestation after any later mitigation; not independently verified recovery',
-      sourceRecovery: 'Declaration to acceptance of the last recovery event reported by the sources of every linked alert; censored while a linked alert is active, unknown without linked alerts',
+      sourceRecovery: 'Declaration to the last accepted recovery report across linked monitoring alerts, including repeats. Censored while any is active and unknown without monitoring alerts. Use the first accepted clear per generation for shift counts.',
       statistics: 'Seconds; mean and nearest-rank p50/p90/p95 use measured values only. Total, measured, censored and unknown denominators remain visible. Histogram buckets are [fromSeconds,toSeconds), null upper bound means infinity',
       censored: 'Seconds is an observed lower bound, not a completed duration; source identifies the declaration entry',
       unknown: 'Seconds is null; no zero imputation. Invalid, future or pre-declaration endpoint timestamps are unknown',

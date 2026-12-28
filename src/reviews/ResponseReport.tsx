@@ -68,6 +68,7 @@ export function ResponseReport({state}: {state: State}) {
         {metrics.map(([key, label]) => {
           const aggregate = report.aggregates[key];
           return <article className="response-metric" key={key}><h3>{label}</h3>
+            {key === 'sourceRecovery' && <p>Time to the last accepted all-clear across linked monitors, including repeats.</p>}
             <dl className="review-stat-grid">{(['mean', 'p50', 'p90', 'p95'] as const).map(stat => <div key={stat}><dt>{stat === 'mean' ? 'Average' : stat}</dt><dd>{duration(aggregate[stat])}</dd></div>)}</dl>
             <p className="review-meta">Total {aggregate.total} · measured {aggregate.measured} · censored {aggregate.censored} · unknown {aggregate.unknown}{'byAgent' in aggregate && aggregate.byAgent > 0 && ` · acknowledged by an agent ${aggregate.byAgent}`}</p>
             <details><summary>Distribution</summary>

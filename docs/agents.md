@@ -368,15 +368,19 @@ Beside `alerts`, `pageEvidence` has one entry for each listed alert that an esca
 
 ### Which alerts recovered during a shift?
 
-Use the shift start inclusive and end exclusive, converted to UTC. Report when Oncall accepted the monitor’s first all-clear for each generation. If the monitor reports a different time, give its `observedAt` separately.
+Use the shift start inclusive and end exclusive, converted to UTC. Report when Oncall accepted the monitor’s first all-clear for each generation. Give the monitor’s `observedAt` for that clear separately when known.
 
 1. Call `oncall.alerts.list` with `service` and `state: "recovered"`. Pass each `data.nextCursor` as `cursor` with the same filters until it is absent. IDs sort independently of time. Restart from the first page if the cursor is refused or the records change during the read.
-2. For each monitor alert in `data.alerts`, find the **first** observation with `intent: "recover"` before filtering by time. Include the alert once if that observation’s `acceptedAt` falls in the shift, even if the trigger arrived earlier. Give the alert `id`, service, source, key, generation and time. Titles can repeat. A later all-clear for that ID leaves the original recovery in place.
+2. For each monitor alert in `data.alerts`, find the earliest `acceptedAt` among observations with `intent: "recover"` **before** filtering by time. Include the alert once if that time falls in the shift, even if the trigger arrived earlier. Give the alert `id`, service, source, key, generation and time. Titles can repeat. A later all-clear for that ID leaves the original recovery in place.
 3. Exclude `page:incident` requests, which close with the incident. Flag a missing recovery observation as unknown and an all-clear without a trigger as unconfirmed trouble. List any still-active alerts separately with `state: "active"`. If the interval is empty, say there were no recorded recoveries in the services checked.
 
-**Recovery alone cannot tell you whether anyone saw the alert.** Report acknowledgment separately. A null `acknowledged` means no answer is recorded in scope. For attribution check `answered.by` in the [pages view](#read-analytics). An agent can name a responder.
+**If two clears tie**, the acceptance time still counts once. The list sorts ties by ID, so its first row can be the repeat. Read `oncall://alerts/{id}` for that alert. Walk its `events` IDs in admission order and match the first clear to the tied observations by `id`. Use that observation’s `observedAt`, even if a repeat reports an earlier time. For a native alert stopped by source recovery, `obligation.receipt` identifies the closing event. Other sources can use separate receipt IDs. If the resource or match is missing, incomplete or inconsistent, give the accepted time and mark the first source time unknown. Never infer order from IDs or the source clock.
 
-To reconcile history, match `alerts.list` IDs to `alert` in `oncall.analytics.read` with `view: "pages"`. That view selects openings and pages. Its `recoveredAt` can be outside the period, and an older alert that only recovered in the shift can be absent. The `response` view counts incident declarations and trigger noise. Its `sourceRecovery` times the last linked recovery report for an incident. A repeat can put an older recovery in `oncall.triage.list` with a recent update time. The change feed in `oncall.events.list` can omit monitor observations.
+**Recovery alone cannot tell you whether anyone saw the alert.** Report acknowledgment separately. A null `acknowledged` means no answer is recorded in scope. For attribution check `answered.by` in the [pages view](#read-analytics). Only `person` establishes a person’s answer. An agent can name a responder. Check the incident’s own state for resolution. It can stay open after every monitor clears.
+
+To reconcile history, match `alerts.list` IDs to `alert` in `oncall.analytics.read` with `view: "pages"`. That view selects openings and pages. Its `recoveredAt` can be outside the period, and an older alert that only recovered in the shift can be absent. The `response` view counts incident declarations and trigger noise. In both the report and CSV, [`sourceRecovery`](reviews.md#read-a-response-report) measures time to the **last** accepted all-clear across linked monitors, including repeats. For a clear accepted at 11:56 UTC and repeated at 12:00, count one recovery before noon. The pages view keeps 11:56 and the incident report shows 12:00.
+
+A repeat can put an older recovery in `oncall.triage.list` with a recent update time. The change feed in `oncall.events.list` can omit monitor observations.
 
 ## Quieten one noisy alert
 

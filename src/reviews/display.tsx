@@ -43,8 +43,8 @@ export function DurationSource({value,zone=browserZone()}: {value: ResponseDurat
     <strong>{value.status === 'unknown' ? 'Unknown duration' : value.status === 'censored' ? `At least ${duration(value.seconds, true)} · censored` : `${duration(value.seconds)} · measured`}</strong>
     <p>{value.reason.replace(/\bgeneratedAt\b/g, 'the report time').replace(/\bseconds is a lower bound\b/g, 'the duration is a lower bound')}</p>
     {value.acknowledgedBy && <p>{acknowledgedText(value.acknowledgedBy)}</p>}
-    <p className="review-meta">Source time: {value.sourceAt ? shortTime(value.sourceAt,zone) : 'Unavailable'}<br />
+    <p className="review-meta">{value.sourceKind === 'source-event' ? 'Report accepted' : 'Source time'}: {value.sourceAt ? shortTime(value.sourceAt,zone) : 'Unavailable'}<br />
       Record: {value.sourceKind === 'structured' ? 'Recorded timeline entry' : value.sourceKind === 'legacy-derived' ? 'Earlier timeline entry' : value.sourceKind === 'source-event' ? 'Source event' : 'Unavailable'}</p>
-    {value.evidence && <EvidenceLink url={value.evidence}>Recorded attestation</EvidenceLink>}
+    {value.evidence && <EvidenceLink url={value.evidence}>{value.sourceKind === 'source-event' ? 'Source evidence' : 'Recorded attestation'}</EvidenceLink>}
   </div>;
 }

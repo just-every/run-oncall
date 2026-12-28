@@ -2,6 +2,7 @@ import {AcknowledgmentStatus} from '../incident-deadlines/Status';
 import {useState} from 'react';
 import type {Alert, State} from '../family/response-operations/domain';
 import type {IntakeRun} from '../intake/CompatibleTest';
+import {isPageAlert} from '../manual-pages/page-alert';
 import {AlertUrgency} from '../urgency/AlertUrgency';
 import {CorrelationExplanation} from '../orchestration/Explanation';
 import {RecentChanges} from '../changes/RecentChanges';
@@ -15,7 +16,8 @@ import {DownTogether, declaredWith} from './DownTogether';
 import type {OnCall} from '../on-call/read';
 export function AlertPage({alert, state, canEdit, busy, run, name, onDeclare, onOpenIncident,onSaved,draftScope,onCall}: {alert: Alert; state: State; canEdit: boolean; busy: boolean; run: IntakeRun; name: (id: string | null) => string; onDeclare: (data: unknown) => Promise<void>; onOpenIncident: (id: string) => void;onSaved:(alert:Alert)=>void;draftScope:string;onCall:OnCall|null}) {
   const {events, triggers, severity, title, service, incidents, unmatchedReason, inUnmatchedQueue} = alertDisplay(alert, state);
-  const recovery = alert.state === 'recovered' ? events.findLast(event => event.intent === 'recover') : undefined;
+  const clears = alert.state === 'recovered' && !isPageAlert(alert) ? events.filter(event => event.intent === 'recover') : [];
+  const first = clears[0], last = clears.at(-1);
   // Once a person's rule has come due, "nothing was handed over" would contradict the pages listed above it.
   const rulesDue = !!alert.onCall?.records.some(record => record.contact && record.state === 'recorded');
   const [chosenService, setChosenService] = useState('');
@@ -25,7 +27,11 @@ export function AlertPage({alert, state, canEdit, busy, run, name, onDeclare, on
   const held=state.alerts.filter(a=>a.state==='active'&&a.source===alert.source&&a.service===alert.service&&a.environment===alert.environment&&a.key===alert.key&&[...a.events].reverse().map(id=>state.events.find(e=>e.id===id)).find(e=>e?.intent==='trigger')?.decision.correlation?.held);
   return <article className="panel padded alert-page" aria-label="Alert details">
     <a className="alert-back" href="/alerts">‹ Alerts</a>
-    <h2>{title}</h2><p className="alert-meta"><span className={'priority sev-' + severity}>{severity}</span> · {service?.name ?? 'Integration unrouted queue'} · {alert.environment} · {alert.state}{recovery && <> <time dateTime={recovery.observedAt}>{shortTime(recovery.observedAt)}</time></>}</p>
+    <h2>{title}</h2><p className="alert-meta"><span className={'priority sev-' + severity}>{severity}</span> · {service?.name ?? 'Integration unrouted queue'} · {alert.environment} · {alert.state}</p>
+    {first && <p>First all-clear accepted <time dateTime={first.acceptedAt}>{shortTime(first.acceptedAt)}</time>
+      {first.observedAt !== first.acceptedAt && <> · observed by source <time dateTime={first.observedAt}>{shortTime(first.observedAt)}</time></>}
+      {last && last !== first && <> · last all-clear observed by source <time dateTime={last.observedAt}>{shortTime(last.observedAt)}</time></>}
+    </p>}
     {incidents.map(incident => <div key={incident.id}><AcknowledgmentStatus incident={incident} state={state}/><p><a href={'/incidents/' + encodeURIComponent(incident.id)} onClick={event => {event.preventDefault(); onOpenIncident(incident.id);}}>In incident {incident.title}</a></p></div>)}
     <AlertAnswer alert={alert} incidents={incidents} name={name} canEdit={canEdit} busy={busy} run={run} />
     <DownTogether alert={alert} state={state} name={name} />

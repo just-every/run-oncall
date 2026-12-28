@@ -1,6 +1,6 @@
 import type {Alert, Incident, State} from '../family/response-operations/domain';
 import {worse, type Level} from '../orchestration/level';
-import {outageOf, outages, wouldPageTogether, type Down} from '../orchestration/outage';
+import {outageHistory, outageOf, outages, wouldPageTogether, type Down} from '../orchestration/outage';
 import {shortTime} from '../reviews/time';
 
 const order = {critical: 2, warning: 1, info: 0};
@@ -8,7 +8,7 @@ const link = (alert: Alert) => '/alerts/' + encodeURIComponent(alert.id);
 
 /** The outage this alert is part of, and what one answer does for it. */
 export function DownTogether({alert, state, name}: {alert: Alert; state: State; name: (id: string | null) => string}) {
-  const outage = outageOf(outages(state), alert), service = state.services.find(row => row.id === alert.service), now = Date.now();
+  const outage = outageOf(outageHistory(state), alert), service = state.services.find(row => row.id === alert.service), now = Date.now();
   if (!outage || outage.length < 2) {
     const apart = service && wouldPageTogether(state, service, alert);
     return apart ? <p className="alert-together-hint">{apart.length} alerts of {service.name} opened close together. Each one pages by itself. <a href={'/settings/services/' + encodeURIComponent(service.id)}>Page once for an outage</a></p> : null;
