@@ -43,7 +43,7 @@ A company on the `rer-agent-classes/2` effect catalogue enrolls each tool by nam
 | --- | --- |
 | Read | `services.list`, `services.read`, `responders.list`, `incidents.list`, `incidents.read`, `incidents.grouping`, `reviews.read`, `actions.list`, `actions.read`, `templates.read`, `alerts.list`, `triage.list`, `changes.read`, `integrations.read`, `analytics.read`, `drills.inspect` |
 | Quiet time and your own sources | `alerts.quieten`, `alerts.end_quiet`, `integrations.create_source`, `integrations.rotate_source`, `integrations.revoke_source` |
-| Replay of another pager's history | `history.dry_run` |
+| Replay of another pager's history | `history.dry_run` saves the report. [`analytics.read` with `view: "dry_run"`](#compare-without-old-acknowledgements) compares without saving. |
 | Incident records, follow-ups, templates, drills and paused imports | `incidents.declare`, `incidents.update`, `incidents.acknowledge`, `incidents.resolve`, `incidents.merge`, `incidents.split`, `notes.add`, `reviews.update`, `actions.create`, `actions.submit`, `templates.publish`, the other `drills` tools and `imports.pagerduty` |
 
 Every other tool answers `effect_surface_unsupported`, among them `incidents.page` and the schedule, policy, service, access and erasure writes. A person does that work in Oncall.
@@ -401,6 +401,8 @@ Set `view` to `readiness`, with no other filters, to read release and deployment
 
 These reads compute standard and add sensitive only for retained personal or incident evidence under the existing incident-read rule. Company policy may require review or approval. They retain read-decision custody, create no native coordination or paging effect and send no outbound request. Usage and cost figures are not shipped; team load is not modelled.
 
+Administrators can also [replay another pager's history without saving](#compare-without-old-acknowledgements) with `view: "dry_run"`. This view always requires the sensitive read check under the original catalogue.
+
 ## Replay another pager’s history
 
 Use `oncall.history.dry_run` with `analytics:read` to show an owner what Oncall would have done with the old pager’s past incidents. It needs an administrator as sponsor and a grant for every service. Give `from` and `to`, at most 366 days and not in the future.
@@ -410,6 +412,39 @@ Leave `events` out to use the PagerDuty import your sponsor applied and Oncall s
 The answer holds `basis`, `period`, `ran_at`, `cases`, `headline`, up to 8 `measures`, up to 12 `examples` with the worst first, `not_compared` and `url`. `better` is `old`, `new`, `same` or `null` when nobody can tell from the history. It is `old` when Oncall would have missed the event, paged too late, stopped asking before somebody answered a later message of the old service, or not asked the person who answered. Counts of messages never decide it. It is `new` when Oncall would have asked the person who answered clearly sooner, or would have joined a repeat to a problem it was already paging about. It is `same` when Oncall had asked that person too, when both had stopped long before the answer, or when nobody ever answered. The `headline` counts every verdict; when it counts more than the examples show, ask again for a shorter period or send the owner to `url`. `basis` is always `replay` today. An administrator reads every case at `url`, also listed under **Settings → Move in**.
 
 The live rules decide each case on a private copy of the workspace. The call sends nothing, opens no alert or incident and changes no report. It saves only its own answer and the usual record of an agent call. Tell the owner what `not_compared` says: a replay cannot show delivery, or whether people would have answered faster.
+
+### Compare without old acknowledgements
+
+Ask `oncall.analytics.read` for `view: "dry_run"` to use the same history without saving a report. The same administrator, all-service and import permissions apply. Under the effect catalogue, the company must enroll `analytics.read` itself. The read is standard and sensitive under the original catalogue. Company review and audit still apply. Use `from` inclusive and `to` exclusive, with `events` as above, or omit `events` for the retained import. No idempotency key is needed. The replay is in `data` and has no saved URL.
+
+By default the old acknowledgement stops the replay. An answer before the first scheduled page gets zero Oncall pages, even if the next page would have named the person who answered. The scheduler runs on whole minutes, before events at the same instant. An immediate rule for a trigger at 08:00:20 first runs at 08:01:00. An answer at 08:00:59.999 stops it. An answer at 08:01:00 lets that page count.
+
+Add `compare: "without_acknowledgements"` to run a second projection with all old acknowledgements removed. The original replay stays alongside it. A monitor clear or manual close still stops the run, even if the person closed it without first acknowledging it. An old pager timeout still leaves it open. A later answer that stopped escalation in the original replay can therefore make a difference too.
+
+For example, suppose `checkout` has an on-duty primary and backup, each with an immediate high-urgency email rule, a five-minute wait before the backup and no further steps. With both addresses eligible, send these arguments to `oncall.analytics.read`.
+
+```json
+{
+  "view": "dry_run",
+  "compare": "without_acknowledgements",
+  "from": "2026-02-01T08:00:00Z",
+  "to": "2026-02-01T09:00:00Z",
+  "events": [
+    {"at": "2026-02-01T08:00:20Z", "service": "checkout", "title": "Queue stalled", "urgency": "high", "acknowledged_at": "2026-02-01T08:00:30Z", "pages": 1},
+    {"at": "2026-02-01T08:10:20Z", "service": "checkout", "title": "Short spike", "urgency": "high", "acknowledged_at": "2026-02-01T08:10:30Z", "resolved_at": "2026-02-01T08:10:45Z", "closed_by": "monitor", "pages": 0}
+  ]
+}
+```
+
+The original replay pages nobody. Without the answers, Oncall would schedule a primary page for the queue at 08:01 UTC and a backup page at 08:06. The spike clears before either run pages. In `data.comparison`, `pages.delta` is +2 and `escalated.delta` is +1. Each delta is the alternative minus the replay across the same events.
+
+To test the boundary, change the first answer to `2026-02-01T08:01:00Z`. Both runs now include the first page. An answer at 08:03 has the same effect. In either case only the alternative escalates. Try the same incident on a service with no route. It should show `nobody` in both runs, with no extra page.
+
+- `outcomes` counts every case. `acknowledged_before_page` and `resolved_before_page` split the `late` cases. A missing service (`no-service`) or no eligible route (`nobody`) stays visible.
+- `pages` counts projected messages. `escalated` counts events entering another step, even if that step has nobody to page. Joined repeats add no pages of their own. These totals cover the whole period. The original side-by-side measures can cover fewer events when old counts are missing.
+- Up to 12 examples show changed cases first. `first_page_at` and `first_escalated_page_at` are UTC times, or `null` when no such page is projected. An omitted old message count gives `old_pages: null`. Zero means the old system recorded no messages.
+
+With no sender, `projection` is `rules_only`. The plan assumes both channels and `configured_pages` stays zero. With a sender, the replay checks current rules and local eligibility without contacting a provider. Neither projection establishes delivery, a response time, recovery or readiness to switch. Keep the existing pager responsible for delivery.
 
 ## Let your own agent in with a key
 

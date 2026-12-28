@@ -39,6 +39,12 @@ export async function analyticsReads(){
   const read=(args={},token=full.token)=>complete('oncall.analytics.read',args,token);
   const filters={from:fixture.from,to:fixture.to,at:fixture.at};
   const nativeReport=service=>json('/api/reports/response?'+new URLSearchParams({...filters,...(service?{service}:{})}));
+  await json('/api/members/'+fixture.foreignMember.id+'/notification-rules',{revision:0,
+   contacts:[{id:'work',type:'email',label:'Work',address:'primary@example.invalid',countryCode:null}],
+   rules:[{id:'delayed',contact:'work',delayMinutes:2,urgency:'high'}]});
+  const at=ms=>new Date(Date.parse(fixture.from)+ms).toISOString();
+  const history={view:'dry_run',from:fixture.from,to:fixture.at,compare:'without_acknowledgements',
+   events:[{at:at(20_000),title:'Slow checkout',service:fixture.foreign,urgency:'high',acknowledged_at:at(179_999),acknowledged_by:fixture.foreignMember.name}]};
   for(const [label,policy] of [['autonomous',autonomousPolicy()],['held',heldPolicy()]]){
    assert.equal((await runtime.adopt(policy)).status,200);
    // The legacy REST door records credential last-use in native state. Keep
@@ -97,6 +103,20 @@ export async function analyticsReads(){
    assert.equal(local.initialDecision.disposition,label==='held'?'approval':'autonomous');
    assert.equal(local.answer.result._meta['com.runeditrun/untrusted'],true);
 
+   const preview=await read(history),comparison=preview.data.comparison;
+   assert.deepEqual(preview.initialDecision.classes.map(row=>row.class),['standard','sensitive']);
+   assert.equal(preview.initialDecision.disposition,label==='held'?'approval':'autonomous');
+   assert.equal(comparison.projection,'rules_only');assert.deepEqual(comparison.channels,{email:false,text:false});
+   assert.deepEqual(comparison.pages,{replay:0,alternative:1,delta:1});
+   assert.deepEqual(comparison.configured_pages,{replay:0,alternative:0,delta:0});
+   const [example]=comparison.examples;
+   assert.equal(example.replay.first_page_at,null);assert.equal(example.alternative.first_page_at,at(180_000),'The saved two-minute delay is due after the second tick');
+   assert.ok(example.alternative.plan.includes(fixture.foreignMember.name));
+   const narrow=await tool('oncall.analytics.read',history,{},scoped.token);
+   assert.equal(code(narrow),'native_authority_required');assert.equal(narrow.result.structuredContent,undefined);
+   for(const args of [{...history,compare:'replace'},{...history,view:'pages'},{...history,service:fixture.local}])
+    assert.equal(code(await tool('oncall.analytics.read',args,{},full.token)),'invalid_arguments');
+
    const readiness=await read({view:'readiness'}),nativeReadiness=await json('/api/readiness');
    assert.deepEqual(readiness.data,nativeReadiness,'Full-scope readiness equals release, deployment, matrix, signals, US checklist and pager statement item by item');
    assert.equal(readiness.data.complete,true);assert.equal(readiness.data.pagerCoverage.paging,'off');
@@ -110,7 +130,7 @@ export async function analyticsReads(){
    }
    for(const args of [{view:'response',at:new Date(runtime.context.now()+1000).toISOString()},{view:'response',from:fixture.to,to:fixture.from},{view:'response',at:'invalid'},{view:'readiness',service:fixture.local},{service:fixture.local}])
     assert.ok(['invalid_arguments','native_request_invalid'].includes(code(await tool('oncall.analytics.read',args,{},scoped.token))));
-   for(const args of [{},{view:'response',...filters},{view:'readiness'}]){
+   for(const args of [{},{view:'response',...filters},{view:'readiness'},history]){
     const denied=await tool('oncall.analytics.read',args,{},noRead.token);
     assert.equal(denied.status,403);assert.equal(code(denied),'insufficient_scope');assert.equal(denied.result?.structuredContent,undefined);
    }
@@ -123,7 +143,7 @@ export async function analyticsReads(){
   await json('/api/automation/clients/'+full.record.id+'/revoke',{revision:full.record.revision});
   await json('/api/automation/clients/'+scoped.record.id+'/revoke',{revision:scoped.record.revision});
   const revokedBefore=await agentReadSnapshot(runtime);
-  for(const token of [full.token,scoped.token])for(const args of [{},{view:'response',...filters},{view:'readiness'}]){
+  for(const token of [full.token,scoped.token])for(const args of [{},{view:'response',...filters},{view:'readiness'},history]){
    const denied=await tool('oncall.analytics.read',args,{},token);
    assert.equal(denied.status,401);assert.equal(denied.result,undefined);
   }
@@ -131,3 +151,5 @@ export async function analyticsReads(){
   console.log('PASS scoped response analytics and readiness: both policies, native reports and fixed nonempty figures, service isolation before totals, permission and revocation refusal, unchanged native state, zero outbound requests');
  }finally{await runtime.close()}
 }
+
+if (import.meta.main) await analyticsReads();

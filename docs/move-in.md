@@ -202,6 +202,8 @@ Notification rules remain notes only, never switched on. PagerDuty account files
 
 Before you switch, ask your agent to replay the old pager’s past incidents with [`oncall.history.dry_run`](agents.md#replay-another-pagers-history). It uses the PagerDuty import you applied, or events your agent supplies. Oncall runs today’s services, rules, rota and escalation over them and shows each event beside what the old service did, including where the old service did better. Nobody is paged and nothing is imported or activated.
 
+If somebody already answered before the first scheduled page, the replay credits Oncall with no page. Ask your agent to [compare without old acknowledgements](agents.md#compare-without-old-acknowledgements) to see which extra pages and escalations the current setup projects. This read saves no report. A problem that clears before the first page can still stay quiet.
+
 **Settings → Move in → Dry runs** lists the newest 20 for administrators. Each one names people and quotes event titles, so any erasure in Oncall removes them all, and archives leave them out. Run the period again when you need it.
 
 ## Before you trust it

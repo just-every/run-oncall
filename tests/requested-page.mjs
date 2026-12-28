@@ -1,7 +1,7 @@
 // A page somebody asked for, from the agent door or the app, to captured mail.
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
-import {agentRuntime} from './agent-door-runtime.mjs';
+import {agentRuntime,agentReadSnapshot,assertAgentReadUnchanged} from './agent-door-runtime.mjs';
 import {ownerDoor} from './worker.mjs';
 import {autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
 
@@ -23,17 +23,24 @@ try{
  const call=async(name,args,bearer)=>w.tool('oncall.'+name,{...args,idempotency_key:args.idempotency_key??randomUUID()},{},bearer);
  const done=answer=>{assert.equal(answer.result?.isError,false,JSON.stringify(answer.body));return answer.result.structuredContent.data??answer.result.structuredContent};
  const incident=async id=>(await api('/api/state')).incidents.find(row=>row.id===id);
- const person=async(name,role,address)=>{
+ const person=async(name,role,address,low=false)=>{
   const member=await api('/api/members',{name,role,password:randomBytes(16).toString('hex')},201);
-  await api('/api/members/'+member.id+'/notification-rules',{revision:0,contacts:[{id:'work',type:'email',label:'Work email',address,countryCode:null}],rules:[{id:'now',contact:'work',delayMinutes:0,urgency:'high'}]});
+  const contacts=[{id:'work',type:'email',label:'Work email',address,countryCode:null}],rules=[{id:'now',contact:'work',delayMinutes:0,urgency:'high'}];
+  if(low){
+   contacts.push({id:'relay',type:'sms',label:'No text sender',address:'',countryCode:null});
+   rules.push({id:'text',contact:'relay',delayMinutes:1,urgency:'low'},{id:'later',contact:'work',delayMinutes:3,urgency:'low'});
+  }
+  await api('/api/members/'+member.id+'/notification-rules',{revision:0,contacts,rules});
   return member;
  };
- const tom=await person('Tom Okafor','responder','tom@kilnbook.invalid'),priya=await person('Priya Raman','admin','priya@kilnbook.invalid');
+ const tom=await person('Tom Okafor','responder','tom@kilnbook.invalid',true),priya=await person('Priya Raman','admin','priya@kilnbook.invalid');
  const toTom='tom@kilnbook.invalid',toPriya='priya@kilnbook.invalid';
  const service=id=>api('/api/command',{type:'service',id,name:id,environment:'production',owner:priya.id,runbook:['Check the last release'],pager:''});
  await service('bookings');await service('uncovered');
  const rota=member=>({anchorLocal:'2026-01-01T00:00',periodDays:7,members:[member.id],ambiguity:'earlier'});
- await api('/api/paging/schedules',{id:'bookings',service:'bookings',name:'Bookings rota',revision:0,timezone:'UTC',validFrom:'2026-01-01T00:00:00.000Z',validUntil:null,primary:rota(tom),backup:rota(priya),overrides:[]});
+ const ago=minutes=>new Date(start-minutes*minute).toISOString();
+ await api('/api/paging/schedules',{id:'bookings',service:'bookings',name:'Bookings rota',revision:0,timezone:'UTC',validFrom:'2026-01-01T00:00:00.000Z',validUntil:null,primary:rota(tom),backup:rota(priya),
+  overrides:[{id:'away',role:'primary',member:null,start:ago(490),end:ago(485)}]});
  await api('/api/paging/policies',{service:'bookings',scheduleId:'bookings',revision:0,secondStep:'backup',primaryWaitSeconds:300,backupWaitSeconds:180,retrySeconds:10,maxAttempts:1});
  assert.equal((await w.adopt(autonomousPolicy())).status,200);
  const declare=async(title,where='bookings')=>done(await call('incidents.declare',{service:where,title,summary:'No check has failed.',severity:'critical',alerts:[],revision:(await api('/api/state')).revision})).id;
@@ -41,7 +48,6 @@ try{
 
  // A dry run reaches nobody: it saves its answer for administrators and leaves every record the live pages count.
  const live=async()=>Object.fromEntries(await Promise.all(['workspace_control','oc_alerts','oc_events','oc_incidents','oc_page_deliveries','oc_page_budget','oc_notification_receipts','oc_api_outbox','oc_audit'].map(async table=>[table,(await w.db.prepare(`SELECT * FROM ${table}`).all()).results])));
- const ago=minutes=>new Date(start-minutes*minute).toISOString();
  // The held PagerDuty import, as its API saves it: each log entry names its incident and nothing binds the two.
  const ref=(id,type,summary)=>({id,type:type+'_reference',summary}),tomThere=ref('PTOM','user','Tom Okafor'),bookings=ref('PBOOK','service','bookings');
  const page=(kind,rows)=>[{[kind]:rows,offset:0,limit:100,total:rows.length,more:false}],ended=(id,title,from,to)=>({id,type:'incident',summary:title,title,created_at:ago(from),status:'resolved',last_status_change_at:ago(to),incident_key:id,urgency:'high',service:bookings});
@@ -77,6 +83,7 @@ try{
  assert.match(told['Back again'].new,/^Pages Tom Okafor by email/,'Closed by hand, so the same key is a new problem');
  assert.match(told['Bookings failing'].new,/^Pages Tom Okafor by email after 1 min, then Priya Raman by email after \d min\.$/);
  assert.match(told['Bookings failing'].note,/does not say when the old service sent its messages/);
+ await compareHistory({w,done,ago,fromImport,tom,priya,start});
  await tick(1);await tick(10);
  assert.deepEqual(sent(),[],'A dry run sends nothing, then or later');assert.deepEqual(await live(),untouched,'A dry run leaves every live record as it was');
  const saved='/api/move-in/dry-runs/'+replay.url.split('/').at(-1);
@@ -405,3 +412,93 @@ try{
  assert.deepEqual(sent(),[],'A restored page never sends');
  console.log('PASS requested pages: agent, client and person; a dry run that reaches nobody; primary then backup, one message each, then a named third person where one was chosen, acknowledgement, replay, policy hold and block, Pause, Stop, revoked grant, nobody on call, erasure and restore');
 }finally{await w.close()}
+
+// The analytics read compares two replays without saving a new report, even when the history is imported.
+async function compareHistory({w,done,ago,fromImport,tom,priya,start}) {
+ const beforeRead=await agentReadSnapshot(w),tools=(await w.mcp('tools/list')).result.tools;
+ const read=tools.find(row=>row.name==='oncall.analytics.read'),savedTool=tools.find(row=>row.name==='oncall.history.dry_run');
+ assert.equal(read.annotations.readOnlyHint,true);
+ assert.deepEqual(read.inputSchema.properties.events,savedTool.inputSchema.properties.events);
+ const preview=async args=>done(await w.tool(read.name,{view:'dry_run',from:ago(600),to:ago(0),...args}));
+ const compare='without_acknowledgements';
+ const imported=await preview({compare});
+ assert.equal(imported.cases,fromImport.cases);assert.deepEqual(imported.measures,fromImport.measures);
+ assert.equal(imported.comparison.examples.find(row=>row.title==='Log cut off').acknowledged_at,null);
+ const noImport=await w.tool(read.name,{view:'dry_run',from:ago(600),to:ago(0),compare},{scope:'analytics:read'});
+ assert.equal(noImport.result?._meta?.['com.runeditrun/error']?.code??noImport.body.error?.data?.code,'insufficient_scope');
+ assert.equal((await preview({compare,events:[]})).cases,0,'Explicitly empty history never falls back to the import');
+ const at=(minutes,ms=0)=>new Date(start+(minutes-580)*minute+ms).toISOString();
+ const old=(title,time,answer,extra={})=>({title,at:at(time,20_000),service:'bookings',urgency:'high',
+  ...(answer===null?{incomplete:true}:{acknowledged_at:at(time,answer),acknowledged_by:tom.name}),...extra});
+ const events=[
+  old('Checkout stalled',0,30_000,{pages:1,escalations:0,asked:[{at:at(0,21_000),to:tom.name}]}),
+  old('No rota',10,30_000,{service:'uncovered'}),
+  old('Unknown service',20,30_000,{service:'kiosk'}),
+  old('On the tick',30,minute,{pages:0,asked:[],resolved_at:at(32)}),
+  old('Slow answer',40,2*minute),
+  old('Monitor clear',50,30_000,{resolved_at:at(50,45_000),closed_by:'monitor'}),
+  old('Just before',60,minute-1,{resolved_at:at(63),closed_by:'person'}),
+  old('Incomplete log',70,null),
+  old('Before backup',80,6*minute-1,{acknowledged_by:priya.name,asked:[{at:at(80,20_000),to:tom.name},{at:at(85),to:priya.name}]}),
+ ];
+ const original=structuredClone(events),history=await preview({events});
+ assert.ok(!('url' in history)&&!('comparison' in history));
+ assert.equal(history.measures.find(row=>row.label.includes('projected page by then')).new,'2 of 8','An acknowledgement cannot borrow a future page, including at the backup step');
+ const missed=history.measures.find(row=>row.label.includes('in time'));
+ assert.equal(missed.new,'5');assert.equal(missed.old,null,'An answer alone does not prove an old page');
+ assert.match(history.headline,/sent no page for 3 already acknowledged/);
+ const {comparison,...unchanged}=await preview({events,compare});
+ assert.deepEqual(unchanged,history);assert.deepEqual(events,original);
+ assert.equal(comparison.projection,'configured');assert.deepEqual(comparison.channels,{email:true,text:false});
+ assert.match(comparison.limit,/cannot establish delivery/);
+ const delta=(replay,alternative)=>({replay,alternative,delta:alternative-replay});
+ assert.deepEqual(comparison.outcomes,{paged:delta(4,6),joined:delta(0,0),held:delta(0,0),late:delta(3,1),nobody:delta(1,1),'no-service':delta(1,1)});
+ assert.deepEqual(comparison.acknowledged_before_page,delta(3,0));assert.deepEqual(comparison.resolved_before_page,delta(0,1));
+ assert.deepEqual(comparison.pages,delta(5,10));assert.deepEqual(comparison.configured_pages,comparison.pages);
+ assert.deepEqual(comparison.escalated,delta(1,4));
+ const cases=Object.fromEntries(comparison.examples.map(row=>[row.title,row]));
+ const fast=cases['Checkout stalled'];
+ assert.equal(fast.replay.first_page_at,null);assert.equal(fast.replay.stopped_by,'acknowledgement');
+ assert.equal(fast.alternative.first_page_at,at(1));assert.deepEqual(fast.delta,{pages:2,escalated:1});
+ assert.equal(fast.alternative.first_escalated_page_at,at(6));
+ assert.match(fast.alternative.plan,/Tom Okafor by email after 40 s, then Priya Raman by email/);
+ assert.equal(cases['On the tick'].replay.first_page_at,at(31));assert.equal(cases['On the tick'].old_pages,0);
+ assert.equal(cases['Slow answer'].old_pages,null);assert.deepEqual(cases['Slow answer'].delta,{pages:1,escalated:1});
+ assert.equal(cases['Monitor clear'].alternative.stopped_by,'resolution');assert.equal(cases['Monitor clear'].alternative.pages,0);
+ assert.equal(cases['Just before'].replay.pages,0);assert.equal(cases['Just before'].alternative.pages,1,'Manual close still prevents escalation');
+ assert.match(history.examples.find(row=>row.title==='Just before').old,/39\.999 s/);
+ for(const title of ['No rota','Unknown service','Incomplete log'])assert.deepEqual(cases[title].replay,cases[title].alternative);
+ const endings=(await preview({compare,events:[
+  old('Clear on tick',150,minute-1,{at:at(150),resolved_at:at(151),closed_by:'monitor'}),
+  {title:'Closed by hand',at:at(160),service:'bookings',urgency:'high',resolved_at:at(161,-1),closed_by:'person'},
+ ]})).comparison;
+ assert.deepEqual(endings.pages,delta(0,1),'A trigger on the minute waits a minute, then the page precedes a simultaneous clear');
+ assert.equal(endings.examples[0].alternative.first_page_at,at(151));
+ assert.deepEqual(endings.resolved_before_page,delta(1,1),'A manual close survives removal of its implicit answer');
+ const gap=old('Primary away',90,30_000,{closed_by:'timeout',resolved_at:at(90,40_000)});
+ const [away]=(await preview({compare,events:[gap]})).comparison.examples;
+ assert.equal(away.closed_by,'timeout');
+ assert.equal(away.replay.stopped_by,'acknowledgement');assert.ok(away.replay.plan.includes(at(91)));
+ assert.equal(away.alternative.first_escalated_page_at,at(91),'Only the backup is on duty and the old timeout does not clear the alert');
+ assert.match(away.alternative.plan,/^Pages Priya Raman by email/);
+ const noRule=(await preview({compare,events:[{...gap,title:'No low-urgency backup rule',urgency:'low',pages:0}]})).comparison;
+ assert.deepEqual(noRule.pages,delta(0,0));assert.deepEqual(noRule.escalated,delta(0,1),'Entering a step does not prove that it can page');
+ assert.equal(noRule.examples[0].alternative.first_escalated_page_at,null);
+ const mixed=old('Delayed email',95,150_000,{urgency:'low',pages:0,resolved_at:at(99,1)});
+ const [delayed]=(await preview({compare,events:[mixed]})).comparison.examples;
+ assert.equal(delayed.replay.stopped_by,'acknowledgement','A text rule without a sender cannot count as the first page');
+ assert.equal(delayed.alternative.first_page_at,at(99));assert.equal(delayed.alternative.configured_pages,1);
+ assert.equal(delayed.old_pages,0);assert.equal(delayed.replay.pages,0);
+ const outage=[old('Failed batch',100,30_000,{key:'batch'}),old('Still failing',100,null,{at:at(100,40_000),key:'batch'})];
+ const repeated=(await preview({compare,events:outage})).comparison;
+ assert.deepEqual(repeated.outcomes.joined,delta(1,1));assert.deepEqual(repeated.pages,delta(0,2),'One escalation for two triggers');
+ const joined=(await preview({compare,events:[old('Open batch',100,null,{key:'batch'}),old('Answer on repeat',100,45_000,{at:at(100,25_000),key:'batch'})]})).comparison;
+ assert.deepEqual(joined.outcomes.joined,delta(1,1));assert.deepEqual(joined.acknowledged_before_page,delta(1,0));
+ assert.match(joined.examples[0].replay.plan,/acknowledgement on case 2/);
+ const many=(await preview({compare,events:[...Array.from({length:13},(_,i)=>old('No service',110+i,null,{service:'kiosk'})),old('Checkout stalled',130,30_000)]})).comparison;
+ assert.equal(many.examples.length,12);assert.deepEqual(many.outcomes['no-service'],delta(13,13),'Outcomes include cases outside the examples');
+ assert.equal(many.examples[0].title,'Checkout stalled');
+ assert.deepEqual(await preview({events}),history,'A fresh historical replay is unchanged');
+ assertAgentReadUnchanged(beforeRead,await agentReadSnapshot(w));assert.deepEqual(await w.outboundRequests(),[]);
+ console.log('PASS read-only history comparison, 5 to 10 projected pages, one to four escalations, unchanged replay, no saved answer or outbound request');
+}

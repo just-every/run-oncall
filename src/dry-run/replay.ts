@@ -2,7 +2,8 @@ import {receiveCompatible} from '../intake/lifecycle';
 import type {IntakeSource} from '../intake/model';
 import type {CompatibleInput} from '../intake/provider-types';
 import {command, empty, Fault, type Alert, type Member, type State} from '../family/response-operations/domain';
-import {advanceOnCall, startOnCall, stopOnCall, unmatchedRotaPrimary, type OnCallRun} from '../family/response-operations/on-call-notifications/model';
+import {advanceOnCall, sends, startOnCall, stopOnCall, unmatchedRotaPrimary, type OnCallRun} from '../family/response-operations/on-call-notifications/model';
+import {isUnsent} from '../family/response-operations/on-call-notifications/unsent';
 import {choose, queues, type Choice, type Sent} from '../family/response-operations/on-call-notifications/together';
 import {answeredWith, joinedId} from '../orchestration/outage';
 import type {Schedule} from '../family/response-operations/schedules';
@@ -32,15 +33,18 @@ export type Replayed = {
   urgency: 'high' | 'low' | null; incident: boolean;
   held: {reason: string; flapping: boolean; first: number | null} | null;
   pages: PlannedPage[];
-  /** What the next minute would have brought, had nobody answered. Oncall pages once a minute, so that is no delay worth judging. */
-  next: PlannedPage[];
-  /** When the first page was due, had nobody answered or fixed it sooner. */
-  dueAt: number | null; escalatedAt: number | null;
+  /** The first scheduled page that an old answer or close pre-empted. Never a page in this replay. */
+  stoppedBeforePage: {by: 'acknowledgement' | 'resolution'; tick: number; index: number} | null;
+  escalatedAt: number | null;
   /** What the live engine recorded where a step could reach nobody. */
   reasons: {member: string | null; text: string}[];
 };
 
 const minute = 60_000, iso = (at: number) => new Date(at).toISOString();
+// A sweep runs before events at its timestamp. A trigger on a minute boundary waits for the next one.
+const sweep = (due: number, after: number) => Math.ceil(Math.max(due, after + 1) / minute) * minute;
+const nextStepOrRule = (run: OnCallRun) => Math.min(Date.parse(run.endsAt), run.step === 1 ? Date.parse(run.secondStepAt) : Infinity,
+  ...run.records.filter(record => record.state === 'pending').map(record => Date.parse(record.dueAt)));
 const answererId = 'dry-run:answerer';
 const source: Omit<IntakeSource, 'service'> = {id: 'dry-run', name: 'Dry run', provider: 'pagerduty', active: true, revision: 1, createdBy: answererId, updatedAt: iso(0)};
 
@@ -87,32 +91,36 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
   const alertOf: (Alert | null)[] = events.map(() => null), admissions: Replayed['admission'][] = events.map(() => 'no-service');
   const refusals = new Map<number, string>(), opener = new Map<string, number>(), joins = new Map<number, Pick<Replayed, 'joined' | 'leftOpen'>>();
   const accepted: Sent[] = [], sharedWith = new Map<string, string>();
-  const sent = new Map<string, PlannedPage[]>(), eventCase = new Map<string, number>(), answered = new Set<string>(), next = new Map<number, PlannedPage[]>();
+  const sent = new Map<string, PlannedPage[]>(), eventCase = new Map<string, number>();
+  const stopped = new Map<string, Replayed['stoppedBeforePage']>();
   // When the maintenance that holds an alert ends. The live due index keeps the same.
   const windows = new Map<string, number>();
   let clock = Date.parse(period.from);
 
   const nextDue = () => {
     let due = Math.min(Infinity, ...windows.values());
-    for (const {onCall: run} of state.alerts) if (run?.state === 'running') {
-      due = Math.min(due, Date.parse(run.endsAt), ...(run.step === 1 ? [Date.parse(run.secondStepAt)] : []),
-        ...run.records.filter(record => record.state === 'pending').map(record => Date.parse(record.dueAt)));
-    }
+    for (const {onCall: run} of state.alerts) if (run?.state === 'running') due = Math.min(due, nextStepOrRule(run));
     return due;
   };
   const planned = ({run, record}: ReturnType<typeof advanceOnCall>[number], at: number): PlannedPage => ({member: record.member!, step: record.step, channel: record.contact!.type === 'sms' ? 'text' : 'email', rule: record.rule!.id, urgency: run.urgency, at,
     until: Date.parse(record.step === 1 ? run.secondStepAt : run.endsAt)});
-  const nextMinute = (alert: Alert, from: number) => {
-    const at = Math.floor(from / minute) * minute + minute;
-    // Entering a step can move its round-robin turn, so this looks ahead on copies of all it can change.
+  // The engine also records rules for disabled channels. Only a configured channel enters the page queue.
+  const scheduled = (state: State, at: number) => advanceOnCall(state, schedules, at, channels).filter(page => sends(page.record, channels));
+  // An empty step can end early, and a delayed rule can fall outside its step. Ask the engine for the
+  // next page on a copy, including its round-robin cursor. Only the time can explain a stopped run.
+  const firstTick = (alert: Alert, after: number) => {
     const copy = {...state, audit: [], alerts: [structuredClone(alert)], incidents: structuredClone(state.incidents.filter(row => row.alerts.includes(alert.id))),
       scheduleRecords: state.scheduleRecords?.map(row => row.kind === 'direct-escalation' ? structuredClone(row) : row)};
-    return advanceOnCall(copy, schedules, at, channels).map(due => planned(due, at));
+    while (copy.alerts[0].onCall?.state === 'running') {
+      after = sweep(nextStepOrRule(copy.alerts[0].onCall), after);
+      if (scheduled(copy, after).length) return after;
+    }
+    return null;
   };
   // The live engine advances pages once a minute.
   const advance = (until: number) => {
     for (;;) {
-      const due = nextDue(), at = Math.ceil(Math.max(due, clock + 1) / minute) * minute;
+      const due = nextDue(), at = sweep(due, clock);
       if (due === Infinity || at > until) break;
       const over = new Set([...windows].filter(([, end]) => end <= at).map(([alert]) => alert));
       if (over.size) {
@@ -120,7 +128,7 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
         lapseWindows(state, over, at);
         startOnCall(state, archive.policies, schedules, at, channels);
       }
-      for (const {outage, attempts} of queues(state, advanceOnCall(state, schedules, at, channels).map(page => ({page})), at)) for (const {page} of attempts) {
+      for (const {outage, attempts} of queues(state, scheduled(state, at).map(page => ({page})), at)) for (const {page} of attempts) {
         const {alert, run, record} = page, choice: Choice = outage ? choose(outage, page, accepted, at) : {send: 'page'};
         const plan = planned(page, at);
         if (choice.send !== 'nothing') accepted.push({alert: alert.id, member: record.member, channel: plan.channel, step: record.step, rule: plan.rule, urgency: run.urgency, told: choice.send === 'tell', at});
@@ -139,6 +147,13 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
     advance(at);
     const event = events[index], service = services[index], alert = alertOf[index];
     if (service === null) continue;
+    if (kind !== 'trigger' && alert?.onCall?.state === 'running' && !sent.has(alert.id)) {
+      const tick = firstTick(alert, at);
+      if (tick !== null) {
+        const closed = kind !== 'answer' || event.closed_by === 'person' && event.resolved_at === event.acknowledged_at;
+        stopped.set(alert.id, {by: closed ? 'resolution' : 'acknowledgement', tick, index});
+      }
+    }
     if (kind === 'trigger') {
       const held = {events: state.events.length, alerts: state.alerts.length, audit: state.audit.length, receipts: state.intakeReceipts?.length ?? 0};
       try {
@@ -164,7 +179,6 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
         admissions[index] = 'refused'; alertOf[index] = null; refusals.set(index, error.message);
       }
     } else if (alert && kind === 'answer') {
-      if (!answered.has(alert.id)) {answered.add(alert.id); next.set(index, nextMinute(alert, at));}
       const incident = state.incidents.find(row => row.alerts.includes(alert.id));
       if (incident?.state === 'declared') command(state, answerer, {type: 'transition', incident: incident.id, revision: incident.revision, state: 'acknowledged', summary: 'Answered in the old service'}, iso(at));
       else if (!incident && alert.state === 'active' && (alert.coordination?.state ?? 'open') === 'open')
@@ -187,18 +201,17 @@ export function replayHistory(workspace: State, archive: {schedules: Schedule[];
 
   const incidents = new Set(state.incidents.flatMap(incident => incident.alerts));
   return events.map((event, index): Replayed => {
-    const alert = alertOf[index], none = {alertCase: null, urgency: null, incident: false, held: null, pages: [], dueAt: null, escalatedAt: null, reasons: []};
-    const base = {event, service: services[index], admission: admissions[index], ...(joins.get(index) ?? {joined: null, leftOpen: false}), sharedCase: null as number | null, next: next.get(index) ?? []};
+    const alert = alertOf[index], none = {alertCase: null, urgency: null, incident: false, held: null, pages: [], stoppedBeforePage: null, escalatedAt: null, reasons: []};
+    const base = {event, service: services[index], admission: admissions[index], ...(joins.get(index) ?? {joined: null, leftOpen: false}), sharedCase: null as number | null};
     if (!alert) return {...base, ...none, reasons: refusals.has(index) ? [{member: null, text: `Oncall would have refused this event: ${refusals.get(index)}`}] : []};
     const run = alert.onCall, first = state.events.find(row => row.id === alert.events[0])!;
     const correlation = first.decision.correlation, group = correlation?.group ? eventCase.get(correlation.group) ?? null : null;
     const pages = sent.get(alert.id) ?? [], at = Date.parse(event.at);
-    const notified = run?.records.filter(record => record.contact && (record.contact.type === 'email' || record.contact.type === 'sms')) ?? [];
     const shared = pages.length ? undefined : sharedWith.get(alert.id) ?? answeredWith(alert) ??
       state.incidents.find(incident => incident.timeline.some(entry => entry.id === joinedId(alert)))?.alerts[0];
     return {...base, sharedCase: shared === undefined ? null : opener.get(shared) ?? null, alertCase: opener.get(alert.id)!, urgency: alert.urgency ?? 'high', incident: incidents.has(alert.id), pages,
       held: alert.suppressed ? {reason: correlation?.held ? correlation.reason : first.decision.reason, flapping: !!correlation?.held, first: group} : null,
-      dueAt: notified.length ? Math.min(...notified.map(record => Date.parse(record.dueAt))) : null,
+      stoppedBeforePage: stopped.get(alert.id) ?? null,
       escalatedAt: escalation(run, at), reasons: run ? unreached(run) : [unstarted(state, alert, schedules, first.acceptedAt)]};
   });
 }
@@ -212,7 +225,7 @@ function unreached(run: OnCallRun) {
   const seen = new Set<string>();
   return run.records.flatMap(record => {
     const phone = record.contact && record.contact.type !== 'email' && record.contact.type !== 'sms';
-    const text = phone ? `has only a ${record.contact!.type} rule, and Oncall has no sender for it` : record.rule === null ? record.outcome : null;
+    const text = phone ? `has only a ${record.contact!.type} rule, and Oncall has no sender for it` : record.rule === null || isUnsent(record) ? record.outcome : null;
     if (text === null || seen.has(record.member + text)) return [];
     seen.add(record.member + text);
     return [{member: record.member, text}];
