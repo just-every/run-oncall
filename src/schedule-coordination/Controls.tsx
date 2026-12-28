@@ -1,3 +1,4 @@
+import {ChangedSwap} from './ChangedSwap';
 import {shortTime} from '../on-call/time';
 import {autosaveRequest,useAutosave} from '../app/autosave/useAutosave';
 import {SavedState,SaveFeedback} from '../app/autosave/SavedState';
@@ -27,6 +28,7 @@ export function ScheduleCoordination({schedule,state,actor,onChanged,rotaPage=fa
   const canRespond=pending&&actor.id===row.data.substitute;
   const canCancel=row.active&&row.data.status==='pending'&&actor.id===row.member;
   return <article key={row.id}>
+   {row.active&&row.status==='accepted'&&<ChangedSwap schedule={schedule} members={state.members} swap={row}/>}
    <h3>{name(row.member)} → {name(row.data.substitute)}</h3>
    <p>{row.data.role} · {rotaPage?shortTime(row.data.start,schedule.timezone):row.data.start} → {rotaPage?shortTime(row.data.end,schedule.timezone):row.data.end} · {row.active?row.status:'restored inactive'} · {row.data.approved?'approval recorded':'admin approval required'}</p>
    {(canApprove||canRespond||canCancel)&&<div className="routing-actions">
