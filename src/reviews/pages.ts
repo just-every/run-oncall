@@ -42,8 +42,8 @@ export function pageReport(state: State, { cohort, generatedAt, revision }: Resp
     const start = Date.parse(first.acceptedAt), sent = pages.get(alert.id) ?? [];
     if (!sent.length && (start < from || start >= to)) return [];
     const answered = answer(state, alert, start);
-    // A requested page closes with its incident. No source reported that recovery.
-    const recoveredAt = alert.state === 'recovered' && !isPageAlert(alert) ? seen.findLast(event => event.intent === 'recover')?.acceptedAt ?? null : null;
+    // Only the first all-clear closes a generation. A requested page closes with its incident.
+    const recoveredAt = alert.state === 'recovered' && !isPageAlert(alert) ? seen.find(event => event.intent === 'recover')?.acceptedAt ?? null : null;
     const incidents = state.incidents.filter(row => row.alerts.includes(alert.id));
     const closed = alert.coordination?.state === 'closed' || incidents.some(row => row.state === 'resolved');
     return [{
@@ -88,7 +88,7 @@ export function pageReport(state: State, { cohort, generatedAt, revision }: Resp
       'Alerts that opened in [from,to), or were paged in it, oldest first. A row whose source is page:incident is a page somebody asked for about that incident; it starts when they asked and is never a repeat. Every total covers all of them, including omitted ones. Times are UTC; use the rota’s time zone to tell night from day.',
       'A page is one email or text handed to the sender in the range. Accepted means the sender took it, not that it arrived or woke anyone. Totals per person and per repeated alert count accepted pages.',
       'Answered runs from the first trigger to the first acknowledgment of the alert or its incident. by says who recorded that: a person, an agent, or unknown when the record does not say. For an agent, agent is its name, member and name are the responder it named (null when the record holds none), and the time is when the agent recorded it, not when that responder did anything. Per person, answered counts only what they acknowledged themselves; answeredByAgent counts what an agent acknowledged for them.',
-      'Recovered-unanswered means the source reported recovery before anyone acknowledged. Many of those on one repeated alert suggest noise; Oncall does not decide that.',
+      'recoveredAt is when Oncall accepted the first source recovery for this alert. It can fall outside the range. For recoveries during a shift, follow every page of oncall.alerts.list. Recovered-unanswered means the source reported recovery and there is no recorded answer. Recovery alone cannot tell you whether anyone saw the alert. Many unanswered recoveries of the same problem can suggest noise.',
       'Quieted lists each alert whose pages were held or lowered in the range: who asked, for whom, until when and why. counted is what still arrived meanwhile. A row in alerts whose quiet is set opened during that time, so no page can be expected.',
     ],
   };

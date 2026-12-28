@@ -414,7 +414,8 @@ export async function analyticsFixture(runtime) {
  await runtime.time(Date.parse(from)+30*60000);
  const pending=await json('/api/command',{type:'declare',service:local,title:'Synthetic analytics unacknowledged cohort',summary:'Synthetic native pending response',severity:'info',alerts:[]});
  await runtime.time(Date.parse(from)+3600000);
- return {local,foreign,owner,backup,foreignMember,foreignBackup,incidents,alerts,pending,unrouted,from,
+ const observe = signal => send('/api/ingress/'+source, {source,service:local,environment:'production',severity:'warning',evidence:'',...signal});
+ return {local,foreign,owner,backup,foreignMember,foreignBackup,incidents,alerts,pending,unrouted,from,observe,
   at:new Date(runtime.context.now()).toISOString(),to:new Date(runtime.context.now()+1000).toISOString(),secrets:[key,routedKey,'synthetic-oncall-analytics-private-prefix']};
 }
 

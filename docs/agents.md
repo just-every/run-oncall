@@ -366,6 +366,18 @@ Each alert includes its native identity, original severity and priority, current
 
 Beside `alerts`, `pageEvidence` has one entry for each listed alert that an escalation covered, matched by `alert`. An alert without an entry had no escalation. Each entry gives the current step, when the backup step starts and when the run ended. The handoff and delivery counts have the same meaning as [on an incident](#check-pages-for-one-incident). `pages` names the member and step for the newest 10. Pages leave on the next scheduled minute, so a running escalation with zero `recordedPages` can still change. `nobodyReached` on the alert, here and in `oncall.triage.list`, says in words that its escalation ended and no sender took a page while the alert still waits for somebody, and whether Oncall still tries. It is `null` otherwise. `acknowledged` on the alert, here and in `oncall.triage.list`, gives the member who answered first, on the alert or on its incident, and when. It is `null` while the services you can read record no answer. The alert resource describes the recorded obligation only and always says `no sender`. Use `pageEvidence` to check for pages.
 
+### Which alerts recovered during a shift?
+
+Use the shift start inclusive and end exclusive, converted to UTC. Report when Oncall accepted the monitor’s first all-clear for each generation. If the monitor reports a different time, give its `observedAt` separately.
+
+1. Call `oncall.alerts.list` with `service` and `state: "recovered"`. Pass each `data.nextCursor` as `cursor` with the same filters until it is absent. IDs sort independently of time. Restart from the first page if the cursor is refused or the records change during the read.
+2. For each monitor alert in `data.alerts`, find the **first** observation with `intent: "recover"` before filtering by time. Include the alert once if that observation’s `acceptedAt` falls in the shift, even if the trigger arrived earlier. Give the alert `id`, service, source, key, generation and time. Titles can repeat. A later all-clear for that ID leaves the original recovery in place.
+3. Exclude `page:incident` requests, which close with the incident. Flag a missing recovery observation as unknown and an all-clear without a trigger as unconfirmed trouble. List any still-active alerts separately with `state: "active"`. If the interval is empty, say there were no recorded recoveries in the services checked.
+
+**Recovery alone cannot tell you whether anyone saw the alert.** Report acknowledgment separately. A null `acknowledged` means no answer is recorded in scope. For attribution check `answered.by` in the [pages view](#read-analytics). An agent can name a responder.
+
+To reconcile history, match `alerts.list` IDs to `alert` in `oncall.analytics.read` with `view: "pages"`. That view selects openings and pages. Its `recoveredAt` can be outside the period, and an older alert that only recovered in the shift can be absent. The `response` view counts incident declarations and trigger noise. Its `sourceRecovery` times the last linked recovery report for an incident. A repeat can put an older recovery in `oncall.triage.list` with a recent update time. The change feed in `oncall.events.list` can omit monitor observations.
+
 ## Quieten one noisy alert
 
 Use this when one alert keeps paging people who can do nothing about it. Look at `repeats` in the pages view, or at the alert list, to find it.

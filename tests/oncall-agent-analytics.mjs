@@ -149,7 +149,79 @@ export async function analyticsReads(){
   }
   assertAgentReadUnchanged(revokedBefore,await agentReadSnapshot(runtime));assert.deepEqual(await runtime.outboundRequests(),[]);
   console.log('PASS scoped response analytics and readiness: both policies, native reports and fixed nonempty figures, service isolation before totals, permission and revocation refusal, unchanged native state, zero outbound requests');
+  await shiftRecoveries(runtime,fixture);
  }finally{await runtime.close()}
+}
+
+/** Two completed four-hour shifts. The original three-trigger alert is still active. */
+async function shiftRecoveries(runtime, {local:service,from,observe}) {
+ const at = minutes => new Date(Date.parse(from) + minutes * 60_000).toISOString();
+ async function signal(minute, key, generation, intent, observed = minute) {
+  await runtime.time(Date.parse(at(minute)));
+  await observe({eventId:'shift-'+minute, key, generation, intent, observedAt:at(observed),
+   title:key==='lag'?'Index lag':'Queue blocked'});
+ }
+ await signal(65,'lag','lag-1','trigger');
+ await signal(75,'lag','lag-1','recover');
+ await signal(238,'queue','queue-1','trigger');
+ await signal(240,'queue','queue-1','recover',239);
+ await signal(242,'lag','lag-1','recover'); // Another all-clear for an already recovered generation.
+ await signal(245,'lag','lag-2','trigger');
+ await signal(246,'lag','lag-2','trigger');
+ await signal(252,'lag','lag-2','recover');
+ await runtime.time(Date.parse(at(480)));
+ assert.equal((await runtime.adopt()).status,200);
+
+ // The incoming operator has only the retained reads.
+ const before = await agentReadSnapshot(runtime);
+ async function read(name,args) {
+  const {result} = await runtime.tool('oncall.'+name,args);
+  assert.equal(result?.isError,false,name);
+  return result.structuredContent.data;
+ }
+ const recovered = [];
+ let cursor;
+ do {
+  const page = await read('alerts.list',{service,state:'recovered',limit:1,...(cursor?{cursor}:{})});
+  assert.equal(page.alerts.length,1);
+  recovered.push(...page.alerts);
+  assert.ok(recovered.length<=3,'The cursor advances to the last generation');
+  cursor = page.nextCursor;
+ } while(cursor);
+ assert.equal(new Set(recovered.map(row=>row.id)).size,3);
+ const rows = recovered.map(alert=>({...alert,first:alert.observations.find(o=>o.intent==='recover')}))
+  .sort((a,b)=>Date.parse(a.first.acceptedAt)-Date.parse(b.first.acceptedAt));
+ const during = (start,end) => rows.filter(({first})=>at(start)<=first.acceptedAt && first.acceptedAt<at(end))
+  .map(row=>[row.generation,row.first.acceptedAt]);
+ assert.deepEqual(during(0,240),[['lag-1',at(75)]]);
+ assert.deepEqual(during(240,480),[['queue-1',at(240)],['lag-2',at(252)]]);
+ assert.deepEqual(during(300,360),[]);
+ const [old,carry,next] = rows;
+ assert.deepEqual([old.key,old.first.title],[next.key,next.first.title]);
+ assert.equal(old.observations.at(-1).acceptedAt,at(242));
+ assert.deepEqual(rows.map(row=>row.observations.length),[3,2,3]);
+ assert.equal(carry.first.observedAt,at(239));
+ assert.ok(rows.every(row=>row.acknowledged===null));
+ const active = await read('alerts.list',{service,state:'active'});
+ assert.deepEqual(active.alerts.map(row=>row.observations[0].acceptedAt),[from]);
+ // A fresh update can be a repeat. The page and response views count different cohorts.
+ const updated = await read('triage.list',{service,kind:'alerts',status:'resolved',updatedAfter:at(240),updatedBefore:at(480)});
+ assert.deepEqual(updated.items.map(row=>row.id).sort(),rows.map(row=>row.id).sort());
+ const report = (view,start,end) => read('analytics.read',{view,service,from:at(start),to:at(end)});
+ const earlier = await report('pages',0,240), later = await report('pages',240,480);
+ assert.deepEqual((await report('pages',300,360)).alerts,[]);
+ const response = await report('response',240,480);
+ assert.deepEqual([response.cohort.count,response.noise.alerts,response.noise.triggers],[0,1,2]);
+ assert.deepEqual(later.alerts.map(row=>[row.alert,row.recoveredAt,row.outcome]),[[next.id,at(252),'recovered-unanswered']]);
+ assert.deepEqual(earlier.alerts.map(row=>row.alert),[active.alerts[0].id,old.id,carry.id]);
+ assert.equal(earlier.alerts[0].recoveredAt,null);
+ assert.equal(earlier.alerts[2].recoveredAt,at(240),'An older opening can recover in the next shift');
+ const {value} = await runtime.completeResource('oncall://alerts/'+old.id);
+ assert.equal(value.obligation.receipt,old.first.id,'The first all-clear stopped this generation');
+ assertAgentReadUnchanged(before,await agentReadSnapshot(runtime));
+ assert.deepEqual(await runtime.outboundRequests(),[]);
+ assert.equal(earlier.alerts[1].recoveredAt,old.first.acceptedAt,'A later all-clear cannot move a recovery into another shift');
+ console.log('PASS three recovered alerts on three MCP pages, one still active. Recoveries by shift',during(0,240),during(240,480));
 }
 
 if (import.meta.main) await analyticsReads();
