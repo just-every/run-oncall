@@ -9,7 +9,7 @@ const link = (alert: Alert) => '/alerts/' + encodeURIComponent(alert.id);
 /** The outage this alert is part of, and what one answer does for it. */
 export function DownTogether({alert, state, name}: {alert: Alert; state: State; name: (id: string | null) => string}) {
   const outage = outageOf(outageHistory(state), alert), service = state.services.find(row => row.id === alert.service), now = Date.now();
-  if (!outage || outage.length < 2) {
+  if (!outage) {
     const apart = service && wouldPageTogether(state, service, alert);
     return apart ? <p className="alert-together-hint">{apart.length} alerts of {service.name} opened close together. Each one pages by itself. <a href={'/settings/services/' + encodeURIComponent(service.id)}>Page once for an outage</a></p> : null;
   }
@@ -24,18 +24,31 @@ export function DownTogether({alert, state, name}: {alert: Alert; state: State; 
     const by = answeredBy(down);
     return down.ended !== null ? `Over since ${shortTime(new Date(down.ended).toISOString())}` : by === null ? 'Not answered yet' : by ? `Answered · ${name(by)}` : 'Answered';
   };
-  const own = outage.find(down => down.alert.id === alert.id)!, waiting = outage.filter(down => down.ended === null && answeredBy(down) === null);
-  const others = waiting.filter(down => down !== own), incident = incidentOf(alert);
-  const apart = others.filter(down => worse(down.levelAt(now), own.levelAt(now)) || incidentOf(down.alert) && incidentOf(down.alert) !== incident);
+  const own = outage.find(down => down.alert.id === alert.id)!, incident = incidentOf(alert);
+  const waiting = (down: Down) => down.ended === null && answeredBy(down) === null;
+  const otherWaiting = (down: Down) => down.alert.id !== alert.id && waiting(down);
+  // A repeat can shift the paging window. An answer can include alerts outside this history, or leave some out.
+  const live = waiting(own) ? outageOf(outages(state), alert) : undefined;
+  const peers = live?.filter(otherWaiting) ?? [];
+  const showHistory = outage.length > 1, showAdvice = live && (peers.length > 0 || outage.some(otherWaiting));
+  if (!showHistory && !showAdvice) return null;
+  const covered = peers.filter(down => {
+    const other = incidentOf(down.alert);
+    return (!other || other === incident) && !worse(down.levelAt(now), own.levelAt(now));
+  });
+  const coveredIds = new Set(covered.map(down => down.alert.id));
+  const coversAll = coveredIds.size === outage.length - 1 && outage.every(down => down === own || coveredIds.has(down.alert.id));
   return <section className="alert-together" aria-labelledby="alert-together-heading">
-    <h3 id="alert-together-heading">Down together ({outage.filter(down => down.ended === null).length} of {outage.length} still open)</h3>
-    <ul>{outage.map(down => <li key={down.alert.id}>
+    <h3 id="alert-together-heading">Down together{showHistory && <> ({outage.filter(down => down.ended === null).length} of {outage.length} still open)</>}</h3>
+    {showHistory && <ul aria-label="Outage history">{outage.map(down => <li key={down.alert.id}>
       {down === own ? <strong>{down.title}</strong> : <a href={link(down.alert)}>{down.title}</a>}
       <span>{down.levelAt(now).severity} · {status(down)}</span>
-    </li>)}</ul>
-    {waiting.includes(own) && others.length > 0 && <p>{others.length === apart.length ? 'Each of these needs its own answer.'
-      : apart.length ? `One answer here covers the outage, except ${apart.map(down => `“${down.title}”`).join(', ')}: that needs its own answer.`
-      : 'One answer here covers all of them.'}</p>}
+    </li>)}</ul>}
+    {showAdvice && <p>
+      {!covered.length ? 'Answering here covers only this alert.'
+        : coversAll ? 'One answer here covers all of them.'
+        : <>Answering here also covers {covered.map((down, index) => <span key={down.alert.id}>{index > 0 && ', '}<a href={link(down.alert)}>“{down.title}”</a></span>)}.</>}
+    </p>}
   </section>;
 }
 

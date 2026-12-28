@@ -106,6 +106,7 @@ export async function alertNotificationRunBrowser(page,context,{worker,setTime})
   await send('outage-one');await send('outage-two');const first=await find('outage-one'),other=await find('outage-two');
   await open(first);const down=page.getByRole('region',{name:'Down together'});
   await expect(down.getByRole('listitem')).toHaveCount(2);await expect(down).toContainText('Synthetic support alert outage-one');await expect(down.getByRole('link',{name:'Synthetic support alert outage-two'})).toBeVisible();await expect(down.getByText('Not answered yet')).toHaveCount(2);await proof('outage');
+  await expect(down).toContainText('One answer here covers all of them.');
   const outage=(await request('/api/triage?'+new URLSearchParams({kind:'alerts',status:'open',q:'Synthetic support alert outage-one',limit:'100'}))).items.find(row=>row.id===first.id);
   assert.ok((await request('/api/triage/bulk',{operationId:'synthetic-oncall-outage-ack',action:'acknowledge',items:[{kind:outage.kind,id:outage.id,revision:outage.revision}],confirmedCount:1,reason:'Responder takes ownership'})).results[0].ok);
   assert.equal((await read(other)).status,'answered');await open(other);await expect(down.getByText('Not answered yet')).toHaveCount(0);await expect(down.getByText(actor.name)).toHaveCount(2);await proof('outage-answered');
@@ -114,8 +115,45 @@ export async function alertNotificationRunBrowser(page,context,{worker,setTime})
   const plainKey=randomBytes(32).toString('hex');await request('/api/intake/sources',{id:plain,name:'Synthetic unscheduled monitoring',provider:'pagerduty',service:plain,key:plainKey,revision:0},201);
   await request('/v2/enqueue',{routing_key:plainKey,event_action:'trigger',dedup_key:'without-run',payload:{summary:'Synthetic unscheduled alert',source:'synthetic-monitor',severity:'critical'}},202);
   const without=await find('without-run');assert.equal(without.onCall,undefined);section=await open(without);await expect(section.getByRole('listitem')).toHaveCount(0);await expect(section.getByRole('link',{name:'Add one'})).toHaveCount(0);
+  // A repeat bridges the gap for answers only. The two five-minute windows then start at different times.
+  const source='synthetic-oncall-repeat',secret=randomBytes(32).toString('hex');
+  const day=new Date(start-12*3600000).toISOString().slice(0,10),at=time=>day+'T'+time+'.000Z';
+  await setTime(Date.parse(at('11:53:00')));
+  await request('/api/command',{type:'service',id:source,name:'Search service',environment:'test',owner:actor.id,runbook:[],pager:'',pageTogether:5});
+  await request('/api/sources',{id:source,key:secret,scopes:[source]});
+  const signal=async(time,title,intent='trigger')=>{
+   await setTime(Date.parse(at(time)));
+   const response=await context.request.post('/api/ingress/'+source,{headers:{authorization:'Bearer '+secret},data:{
+    source,service:source,environment:'test',eventId:title+time,key:title,generation:title,title,intent,severity:'warning',observedAt:at(time),evidence:''}});
+   assert.equal(response.status(),201);
+  };
+  await signal('11:54:00','Index');await signal('11:55:00','Worker');
+  await signal('11:55:30','Worker','recover');await signal('11:56:00','Index','recover');
+  await signal('11:57:00','Cache');await signal('12:00:00','Index','recover');await signal('12:00:00','Search');
+  const show=async title=>open((await request('/api/workspace')).state.alerts.find(a=>a.service===source && a.key===title));
+  await show('Index');
+  await expect(down.getByRole('listitem')).toHaveText([/Index.*Over since .*11:56/,/Worker.*Over since .*11:55/]);
+  await show('Cache');
+  await expect(down.getByRole('listitem')).toHaveText([/Cache.*Not answered/,/Search.*Not answered/]);
+  const acknowledge=async()=>{
+   await page.getByRole('button',{name:'Acknowledge',exact:true}).click();
+   await expect(page.getByRole('status').filter({hasText:'Acknowledged by '+actor.name})).toBeVisible();
+  };
+  await expect(down.locator('p')).toHaveText('Answering here covers only this alert.');
+  await acknowledge();
+  await show('Search');
+  await expect(page.getByRole('button',{name:'Acknowledge',exact:true})).toBeVisible();
+  // Orders opens outside Cache's history window but shares Search's answer.
+  await signal('12:03:00','Orders');await show('Search');
+  await expect(down.getByRole('listitem')).toHaveText([/Cache.*Answered/,/Search.*Not answered/]);
+  await expect(down.locator('p')).toHaveText('Answering here also covers “Orders”.');
+  await down.getByRole('link',{name:'“Orders”'}).click();
+  await expect(down.locator('p')).toHaveText('Answering here also covers “Search”.');
+  await acknowledge();
+  await show('Search');
+  await expect(page.getByRole('status').filter({hasText:'Acknowledged by '+actor.name})).toBeVisible();
   assert.equal((await request('/api/paging/state')).paging,'OFF');assert.equal((await worker.outboundRequests()).length-outboundBefore,0);
-  const receipt={journey:'alertNotificationRunBrowser',assertionWidth:1440,proofWidths:[1440,390],cases:['two-rules-and-backup','ordered-snapshot','settings-change-preserves-run','no-matching-rule','acknowledged','actual-backup-step','source-recovered','backup-signs-in-and-answers','outage-one-answer','no-recorded-run','anonymous-refused'],outboundRequests:0,paging:'OFF',seriousCriticalAccessibilityFindings:0};
+  const receipt={journey:'alertNotificationRunBrowser',assertionWidth:1440,proofWidths:[1440,390],cases:['two-rules-and-backup','ordered-snapshot','settings-change-preserves-run','no-matching-rule','acknowledged','actual-backup-step','source-recovered','backup-signs-in-and-answers','outage-one-answer','repeat-clear-answer-scope','no-recorded-run','anonymous-refused'],outboundRequests:0,paging:'OFF',seriousCriticalAccessibilityFindings:0};
   await writeFile(`${directory}/alert-run-receipt.json`,JSON.stringify(receipt,null,2)+'\n');
   console.log('PASS alertNotificationRunBrowser: recorded assignment and current backup, ordered rules, no wait for a page nobody could get, frozen contacts, no rule, acknowledged/closed run, actual second step, one answer for an outage, no recorded run, protected read; paging OFF and zero outbound; assertions 1440, proof 1440/390');
  } finally {await setTime(null);}
