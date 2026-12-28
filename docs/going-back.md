@@ -28,6 +28,8 @@ Put the notice date in a calendar, a month ahead. If one of these is still missi
 
 An update pages nobody by itself, and neither does putting back an earlier version on the same store.
 
+**Back to 0.5.98** requires no migration. Run it on the same stores. Saved dry runs from both versions stay readable. The unsaved comparison in `oncall.analytics.read` is unavailable, and a new replay can credit a page scheduled after the person answered. Keep the original history and use 0.5.99 or later to check those counts. Pending pages, rotas and incidents stay as they are. Do not rewind the stores or repeat an import.
+
 **Back to 0.5.97:** nothing has to be done first. There is no migration, and rotas, incidents, pages that wait and every figure stay as they are. In 0.5.97 an agent that asks `oncall.schedules.read` for the second service of a shared rota gets no rota, so do not read an empty list as nobody on duty: look at **On call**. An agent with access to only some services can again report too few scheduled hours without saying so.
 
 **Back to 0.5.96:** nothing has to be done first. There is no migration, and rotas, incidents and pages that wait stay as they are. Only the figures in **Reviews → Response numbers** change until the next update. For a rota that covers several services, 0.5.96 gives the hours to the first service only and counts answers for the others as outside coverage. A report as of an earlier moment also counts answers that came later. Do not compare its load figures with an export from 0.5.97.

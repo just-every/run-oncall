@@ -1,3 +1,27 @@
+# 0.5.99 · 2026-12-28
+
+Oncall now counts a responder in a historical replay only if it projects a page to that person by the time they answered. Earlier versions could give credit for a page due later.
+
+For a trigger at 08:00:20 with an immediate rule, the first page is due at 08:01:00. An answer at 08:00:59.999 stops it. An answer at 08:01:00 lets it count. A rule that cannot reach its recipient under the current settings earns no credit.
+
+Ask `oncall.analytics.read` for `view: "dry_run"` with `compare: "without_acknowledgements"` to see the same events with and without the old answers. The comparison shows the change in projected pages and escalations. If the monitor cleared the problem before the first page, both runs stay quiet. See the worked example in **Compare without old acknowledgements** in `docs/agents.md`.
+
+This read saves no report. The usual access checks and read audit apply. With no sender configured, the projection uses the rules alone and counts zero configured pages. A projection cannot establish delivery, recovery or how fast anyone would answer. Keep the existing pager responsible for delivery.
+
+There is no migration or change to live paging, rotas or grants. To go back, run 0.5.98 on the same stores. Before going back past 0.5.95, read **Back to 0.5.94** in `docs/going-back.md` for incidents that have risen by themselves.
+
+### Upgrade from 0.5.98
+
+Keep the current version and a consistent backup. Use the same deployment, stores, bindings, grants and sender settings. The update itself pages nobody.
+
+Reports already saved by `oncall.history.dry_run` keep their original figures. Run the same period again with the same history and rules before relying on a responder count. Use an administrator sponsor with `analytics:read` and access to every service. For a retained import, the sponsor must also have made that import and the agent needs `imports:read`. Supply the events directly for other histories.
+
+If updating from 0.5.95 or earlier with an unanswered alert and a clock change in the next day, make sure someone has the alert first. Its next check was set by the earlier version and can still be late. From 0.5.96 or earlier, export both periods again before comparing load on shared rotas.
+
+### Return to 0.5.98
+
+Follow **Back to 0.5.98** in `docs/going-back.md`. Use 0.5.98 with the same stores. Both versions can open the saved reports. The unsaved comparison disappears and a fresh replay can again count a future page. Do not rewind data, repeat imports or resend pages.
+
 # 0.5.98 · 2026-12-27
 
 Your agent now finds who is on duty for every service of a shared rota, and says when its load report can be too low.
