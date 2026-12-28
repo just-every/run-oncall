@@ -1,18 +1,31 @@
 import {useRef} from 'react';
 import {request} from '../useWorkspace';
-import type {Alert, Incident} from '../family/response-operations/domain';
+import type {Alert, Entry, Incident} from '../family/response-operations/domain';
 import {firstAnswer} from '../family/response-operations/on-call-notifications/answer';
 import type {IntakeRun} from '../intake/CompatibleTest';
 import {shortTime} from '../reviews/time';
 
-/** The answer a page asks for, on the page its link opens. */
-export function AlertAnswer({alert, incidents, name, canEdit, busy, run}: {alert: Alert; incidents: Incident[]; name: (id: string | null) => string; canEdit: boolean; busy: boolean; run: IntakeRun}) {
-  // A retry after a lost response must repeat the same operation.
-  const operation = useRef({key: '', id: ''});
+export type AlertAnswerState = {kind: 'answered'; answer: Entry} | {kind: 'incident'; incident: Incident} | {kind: 'alert'} | null;
+
+/** The button and Down together must describe the same action. */
+export function alertAnswer(alert: Alert, incidents: Incident[], canEdit: boolean): AlertAnswerState {
   const answer = firstAnswer(alert, incidents);
-  if (answer) return <p className="alert-answer" role="status">Acknowledged by {name(answer.actor)} · <time dateTime={answer.at}>{shortTime(answer.at)}</time>. The next person is not paged.</p>;
+  if (answer) return {kind: 'answered', answer};
   const waiting = incidents.find(incident => incident.state === 'declared' && !incident.mergedInto);
   if (!canEdit || alert.state !== 'active' || (incidents.length ? !waiting : alert.coordination?.state === 'closed')) return null;
+  return waiting ? {kind: 'incident', incident: waiting} : {kind: 'alert'};
+}
+
+/** The answer a page asks for, on the page its link opens. */
+export function AlertAnswer({alert, action, name, busy, run}: {alert: Alert; action: AlertAnswerState; name: (id: string | null) => string; busy: boolean; run: IntakeRun}) {
+  // A retry after a lost response must repeat the same operation.
+  const operation = useRef({key: '', id: ''});
+  if (!action) return null;
+  if (action.kind === 'answered') {
+    const {answer} = action;
+    return <p className="alert-answer" role="status">Acknowledged by {name(answer.actor)} · <time dateTime={answer.at}>{shortTime(answer.at)}</time>. The next person is not paged.</p>;
+  }
+  const waiting = action.kind === 'incident' ? action.incident : undefined;
   const acknowledge = () => {
     if (waiting) return run('/api/command', {type: 'transition', incident: waiting.id, revision: waiting.revision, state: 'acknowledged', summary: 'Acknowledge'}, 'Acknowledged');
     const revision = alert.revision ?? 1, key = alert.id + ':' + revision;

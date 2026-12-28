@@ -3,6 +3,7 @@ import {randomBytes} from 'node:crypto';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {expect} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import {declareIncidentFromAlert} from './product-browser-journey.mjs';
 
 // Part of the existing product browser registration; all data enters public HTTP doors.
 export async function alertNotificationRunBrowser(page,context,{worker,setTime}) {
@@ -116,21 +117,26 @@ export async function alertNotificationRunBrowser(page,context,{worker,setTime})
   await request('/v2/enqueue',{routing_key:plainKey,event_action:'trigger',dedup_key:'without-run',payload:{summary:'Synthetic unscheduled alert',source:'synthetic-monitor',severity:'critical'}},202);
   const without=await find('without-run');assert.equal(without.onCall,undefined);section=await open(without);await expect(section.getByRole('listitem')).toHaveCount(0);await expect(section.getByRole('link',{name:'Add one'})).toHaveCount(0);
   // A repeat bridges the gap for answers only. The two five-minute windows then start at different times.
-  const source='synthetic-oncall-repeat',secret=randomBytes(32).toString('hex');
   const day=new Date(start-12*3600000).toISOString().slice(0,10),at=time=>day+'T'+time+'.000Z';
-  await setTime(Date.parse(at('11:53:00')));
-  await request('/api/command',{type:'service',id:source,name:'Search service',environment:'test',owner:actor.id,runbook:[],pager:'',pageTogether:5});
-  await request('/api/sources',{id:source,key:secret,scopes:[source]});
-  const signal=async(time,title,intent='trigger')=>{
-   await setTime(Date.parse(at(time)));
-   const response=await context.request.post('/api/ingress/'+source,{headers:{authorization:'Bearer '+secret},data:{
-    source,service:source,environment:'test',eventId:title+time,key:title,generation:title,title,intent,severity:'warning',observedAt:at(time),evidence:''}});
-   assert.equal(response.status(),201);
+  const startOutage=async(source,name)=>{
+   const secret=randomBytes(32).toString('hex');
+   await setTime(Date.parse(at('11:53:00')));
+   await request('/api/command',{type:'service',id:source,name,environment:'test',owner:actor.id,runbook:[],pager:'',pageTogether:5});
+   await request('/api/sources',{id:source,key:secret,scopes:[source]});
+   const signal=async(time,title,intent='trigger')=>{
+    await setTime(Date.parse(at(time)));
+    const response=await context.request.post('/api/ingress/'+source,{headers:{authorization:'Bearer '+secret},data:{
+     source,service:source,environment:'test',eventId:title+time,key:title,generation:title,title,intent,severity:'warning',observedAt:at(time),evidence:''}});
+    assert.equal(response.status(),201);
+   };
+   await signal('11:54:00','Index');await signal('11:55:00','Worker');
+   await signal('11:55:30','Worker','recover');await signal('11:56:00','Index','recover');
+   await signal('11:57:00','Cache');
+   const show=async title=>open((await request('/api/workspace')).state.alerts.find(a=>a.service===source && a.key===title));
+   return {signal,show};
   };
-  await signal('11:54:00','Index');await signal('11:55:00','Worker');
-  await signal('11:55:30','Worker','recover');await signal('11:56:00','Index','recover');
-  await signal('11:57:00','Cache');await signal('12:00:00','Index','recover');await signal('12:00:00','Search');
-  const show=async title=>open((await request('/api/workspace')).state.alerts.find(a=>a.service===source && a.key===title));
+  const {signal,show}=await startOutage('synthetic-oncall-repeat','Search service');
+  await signal('12:00:00','Index','recover');await signal('12:00:00','Search');
   await show('Index');
   await expect(down.getByRole('listitem')).toHaveText([/Index.*Over since .*11:56/,/Worker.*Over since .*11:55/]);
   await show('Cache');
@@ -152,9 +158,31 @@ export async function alertNotificationRunBrowser(page,context,{worker,setTime})
   await acknowledge();
   await show('Search');
   await expect(page.getByRole('status').filter({hasText:'Acknowledged by '+actor.name})).toBeVisible();
+  // Declaring before the repeat keeps both alerts in the incident even when their paging groups split.
+  const linked=await startOutage('synthetic-oncall-linked','Search cluster');
+  await linked.signal('12:00:00','Search');await linked.show('Cache');
+  await setTime(Date.parse(at('12:00:15')));
+  await declareIncidentFromAlert(page,'Cache');
+  const declared=await request('/api/state'),incident=declared.incidents.find(row=>row.service==='synthetic-oncall-linked');
+  assert.equal(incident.state,'declared');
+  assert.deepEqual(incident.alerts.map(id=>declared.alerts.find(a=>a.id===id).key),['Cache','Search']);
+  await linked.signal('12:00:30','Index','recover');
+  await linked.show('Cache');
+  await expect(down.getByRole('listitem')).toHaveText([/Cache.*Not answered/,/Search.*Not answered/]);
+  const advice=await down.locator('p').allTextContents();
+  const incidentLinks=await down.getByRole('link',{name:'“Cache”'}).evaluateAll(links=>links.map(link=>link.getAttribute('href')));
+  await proof('linked-answer');
+  await acknowledge();
+  assert.equal((await request('/api/state')).incidents.find(row=>row.id===incident.id).state,'acknowledged');
+  await linked.show('Search');
+  await expect(page.getByRole('status').filter({hasText:'Acknowledged by '+actor.name})).toBeVisible();
+  await expect(down.getByText('Answered · '+actor.name)).toHaveCount(2);
+  await expect(down.locator('p')).toHaveCount(0);
+  assert.deepEqual(advice,['Answering here acknowledges the incident “Cache” (2 linked alerts).']);
+  assert.deepEqual(incidentLinks,['/incidents/'+encodeURIComponent(incident.id)]);
   assert.equal((await request('/api/paging/state')).paging,'OFF');assert.equal((await worker.outboundRequests()).length-outboundBefore,0);
-  const receipt={journey:'alertNotificationRunBrowser',assertionWidth:1440,proofWidths:[1440,390],cases:['two-rules-and-backup','ordered-snapshot','settings-change-preserves-run','no-matching-rule','acknowledged','actual-backup-step','source-recovered','backup-signs-in-and-answers','outage-one-answer','repeat-clear-answer-scope','no-recorded-run','anonymous-refused'],outboundRequests:0,paging:'OFF',seriousCriticalAccessibilityFindings:0};
+  const receipt={journey:'alertNotificationRunBrowser',assertionWidth:1440,proofWidths:[1440,390],cases:['two-rules-and-backup','ordered-snapshot','settings-change-preserves-run','no-matching-rule','acknowledged','actual-backup-step','source-recovered','backup-signs-in-and-answers','outage-one-answer','repeat-clear-answer-scope','linked-incident-answer','no-recorded-run','anonymous-refused'],outboundRequests:0,paging:'OFF',seriousCriticalAccessibilityFindings:0};
   await writeFile(`${directory}/alert-run-receipt.json`,JSON.stringify(receipt,null,2)+'\n');
-  console.log('PASS alertNotificationRunBrowser: recorded assignment and current backup, ordered rules, no wait for a page nobody could get, frozen contacts, no rule, acknowledged/closed run, actual second step, one answer for an outage, no recorded run, protected read; paging OFF and zero outbound; assertions 1440, proof 1440/390');
+  console.log('PASS alertNotificationRunBrowser: recorded assignment and current backup, ordered rules, no wait for a page nobody could get, frozen contacts, no rule, acknowledged/closed run, actual second step, one answer for an outage, linked incident after a repeat clear, no recorded run, protected read; paging OFF and zero outbound; assertions 1440, proof 1440/390');
  } finally {await setTime(null);}
 }

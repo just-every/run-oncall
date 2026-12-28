@@ -10,12 +10,13 @@ import {EvidenceLink} from '../reviews/display';
 import {shortTime} from '../reviews/time';
 import {QuietNotice} from '../quiet/QuietNotice';
 import {alertDisplay} from './alert-display';
-import {AlertAnswer} from './AlertAnswer';
+import {AlertAnswer, alertAnswer} from './AlertAnswer';
 import {AlertNotificationRun} from './AlertNotificationRun';
 import {DownTogether, declaredWith} from './DownTogether';
 import type {OnCall} from '../on-call/read';
 export function AlertPage({alert, state, canEdit, busy, run, name, onDeclare, onOpenIncident,onSaved,draftScope,onCall}: {alert: Alert; state: State; canEdit: boolean; busy: boolean; run: IntakeRun; name: (id: string | null) => string; onDeclare: (data: unknown) => Promise<void>; onOpenIncident: (id: string) => void;onSaved:(alert:Alert)=>void;draftScope:string;onCall:OnCall|null}) {
   const {events, triggers, severity, title, service, incidents, unmatchedReason, inUnmatchedQueue} = alertDisplay(alert, state);
+  const action = alertAnswer(alert, incidents, canEdit);
   const clears = alert.state === 'recovered' && !isPageAlert(alert) ? events.filter(event => event.intent === 'recover') : [];
   const first = clears[0], last = clears.at(-1);
   // Once a person's rule has come due, "nothing was handed over" would contradict the pages listed above it.
@@ -33,8 +34,8 @@ export function AlertPage({alert, state, canEdit, busy, run, name, onDeclare, on
       {last && last !== first && <> · last all-clear observed by source <time dateTime={last.observedAt}>{shortTime(last.observedAt)}</time></>}
     </p>}
     {incidents.map(incident => <div key={incident.id}><AcknowledgmentStatus incident={incident} state={state}/><p><a href={'/incidents/' + encodeURIComponent(incident.id)} onClick={event => {event.preventDefault(); onOpenIncident(incident.id);}}>In incident {incident.title}</a></p></div>)}
-    <AlertAnswer alert={alert} incidents={incidents} name={name} canEdit={canEdit} busy={busy} run={run} />
-    <DownTogether alert={alert} state={state} name={name} />
+    <AlertAnswer alert={alert} action={action} name={name} busy={busy} run={run} />
+    <DownTogether alert={alert} state={state} action={action} name={name} />
     <AlertNotificationRun alert={alert} state={state} onCall={onCall} unmatched={inUnmatchedQueue && triggers[0]?.decision.policy === null} />
     <QuietNotice alert={alert} state={state} canEdit={canEdit} onSaved={onSaved} />
     <AlertUrgency storageKey={'alert-urgency:'+draftScope+':'+alert.id} onSaved={onSaved} alert={alert} state={state} canEdit={canEdit && alert.service !== null} busy={busy} run={run} />
