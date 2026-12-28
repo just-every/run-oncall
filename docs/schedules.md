@@ -47,6 +47,8 @@ To cover a few hours or days without changing the rotation, open **On call → y
 
 On the rota page, a current holder chooses **Request a swap**, selects **Shift to swap** when more than one is available, chooses a **Substitute** and presses **Request**. The selected future shift is shown in the rota’s zone and is limited to 31 days. Only the substitute accepts or declines. An administrator must approve first by default; the rota’s **Reminders and swaps → Swap approval** can select substitute acceptance without a second administrator decision. Acceptance checks the latest schedule, creates one override and refuses a new gap or overlap, including a change to the other role. Of competing accepts, one succeeds. The requester can cancel. Undecided requests show as **overdue** after their start and never resolve themselves.
 
+A later rota edit can shorten an accepted swap. Reload the rota and look under **Shift coordination**. If the duty differs, the card shows **Current primary cover** or **Current backup cover** above the **Original swap**. Read the offsets as well as the times. In London, a gap from 01:30 GMT+1 to 01:30 GMT+0 lasts a full hour. Ask a rota administrator to cover the gap and check again. The card uses the loaded rota and team. It cannot confirm delivery or acknowledgement.
+
 Schedule and override changes retain one **recorded obligation** for each affected configured responder and service owner. Without a verified channel it says **not deliverable**. Nothing is sent. The rota’s **Reminders and swaps → Reminder lead minutes / Reminder channel** saves your personal preference and shows a due time labelled **not sent (no timer)**. Team-manager rules and native mobile actions remain unbuilt.
 
 ## Who is on now and next

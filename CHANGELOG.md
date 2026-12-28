@@ -1,3 +1,21 @@
+# 0.5.100 · 2026-12-28
+
+An accepted swap can outlast the cover it arranged. Open **On call**, choose the rota and look under **Shift coordination**. If duty has changed, the card now shows who covers each part of the original shift and how long any gap lasts. The original acceptance stays below. If the substitute still covers the whole shift, the card looks as it did before.
+
+For example, on 31 October 2027 in London, Ben stops at 01:30 GMT+1 and Cora returns at 01:30 GMT+0. That leaves an hour without a primary, even with someone on backup. Check both offsets. Ask a rota administrator to arrange cover for that hour and check the rota again.
+
+The card uses the rota and team loaded on the page. Reload after edits. An assignment cannot tell you whether a page arrived or anyone acknowledged it. Access, routing and paging are unchanged.
+
+### Upgrade from 0.5.99
+
+Keep the current version and a consistent backup. Use the same stores, bindings, grants and sender settings. There is no migration. Existing swaps need no new approval or acceptance. Check changed shifts against **On call** and keep the existing pager responsible for delivery.
+
+If updating from 0.5.95 or earlier with an unanswered alert and a clock change in the next day, make sure someone has the alert first. Its next check can still be late. From 0.5.96 or earlier, export both periods again before comparing load on shared rotas.
+
+### Return to 0.5.99
+
+Run 0.5.99 on the same stores. Rota edits and acceptances remain in place. The older card shows only the original agreement, so check the rota timeline or calendar for gaps. Do not rewind data, repeat imports or resend pages. Before going back past 0.5.95, read **Back to 0.5.94** in `docs/going-back.md` for incidents that have risen by themselves.
+
 # 0.5.99 · 2026-12-28
 
 Oncall now counts a responder in a historical replay only if it projects a page to that person by the time they answered. Earlier versions could give credit for a page due later.
