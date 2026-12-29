@@ -919,10 +919,64 @@ export async function productSchedule(page,context,width,session,{ownerLink,open
  await key.activate(page.getByText('Calendar feed',{exact:true}));const feed=page.getByRole('link',{name:'Open private ICS feed',exact:true});const calendar=await context.request.get(await feed.getAttribute('href'));assert.equal(calendar.status(),200);
  const times=(await calendar.text()).split('\r\n').filter(line=>/^DT(STAMP|START|END):/.test(line));assert.ok(times.length>0);assert.ok(times.every(line=>/^DT(STAMP|START|END):[0-9]{8}T[0-9]{6}Z$/.test(line)),'calendar uses whole-second UTC times');
  await page.screenshot({path:`${directory}/rota-page-${width}.png`,fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await overnightCover(page,api,setTime,created.service,session.member,second,relief);
  await setTime(null);
  if(!selectedOnly){await coverageRulesBrowser(page,context,width,session,{ownerLink,setTime});await scheduleCoordinationBrowser(page,context,width,session,{ownerLink,setTime,worker});}
  console.log(`PROBE OC-009 schedules, overrides and preview ${width}: native keyboard create, narrow disclosure, cover preparation, review, Escape and confirmation -> protected saved assignments and preview agree; focus, dialog containment, labels, overflow and axe passed`);
 }
+
+// The second 01:30 ends cover an hour after the first. The ordinary turn still starts at 21:00 local.
+async function overnightCover(page,api,setTime,service,primary,backup,relief){
+ const rotation={anchorLocal:'2026-10-30T21:00',periodDays:1,ambiguity:'earlier'};
+ const rota=await api('/api/paging/schedules',{id:'rota-'+randomUUID().slice(0,8),name:'Overnight support',service,revision:0,
+  timezone:'America/New_York',validFrom:'2026-10-31T01:00:00Z',validUntil:null,overrides:[],
+  primary:{...rotation,members:[backup.id,primary.id]},backup:{...rotation,members:[primary.id,backup.id]}});
+ const key=keyboardUser(page),saved=async()=>(await api('/api/paging/state')).schedules.find(row=>row.id===rota.id);
+ await page.goto('/on-call/'+rota.id);
+ await key.activate(page.getByRole('button',{name:'Cover a shift',exact:true}));
+ const dialog=page.getByRole('dialog',{name:'Cover a shift'}),field=name=>dialog.getByLabel(name,{exact:true});
+ await key.option(field('Who'),relief.id);
+ await key.calendar(field('From'),'2026-11-01T01:30');
+ await key.calendar(field('To'),'2026-11-01T01:30');
+ const fromChoice=dialog.getByRole('combobox',{name:/Start time/}),toChoice=dialog.getByRole('combobox',{name:/End time/});
+ const review=dialog.getByRole('button',{name:'Review change'});
+ await key.activate(review);
+ await expect(fromChoice).toBeFocused();
+ for(const choice of [fromChoice,toChoice]){
+  assert.equal(await choice.inputValue(),'','the rotation does not silently pick either 01:30');
+  await key.option(choice,await choice.getByRole('option',{name:/GMT-5/}).getAttribute('value'));
+ }
+ await key.activate(review);
+ await expect(dialog.getByRole('alert')).toBeVisible(); // Two identical instants have no duration.
+ await key.calendar(field('From'),'2026-10-31T23:30');
+ await expect(fromChoice).toHaveCount(0);
+ await expect(dialog.getByRole('alert')).toHaveCount(0);
+ const reply=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/schedules/'+rota.id+'/review');
+ await key.activate(review);
+ const proposed=await (await reply).json();
+ assert.deepEqual(await saved(),rota,'review does not save cover');
+ const start='2026-11-01T03:30:00.000Z',first='2026-11-01T05:30:00.000Z',second='2026-11-01T06:30:00.000Z',next='2026-11-02T02:00:00.000Z';
+ assert.deepEqual(proposed.coverage.slice(0,3).map(row=>[new Date(row.at).toISOString(),row.primary,row.backup]),[
+  [start,relief.id,backup.id],[second,primary.id,backup.id],[next,backup.id,primary.id],
+ ]);
+ await key.activate(dialog.getByRole('checkbox'),'Space');
+ await key.activate(dialog.getByRole('button',{name:'Apply reviewed change'}));
+ await dialog.waitFor({state:'detached'});
+ await page.reload();
+ assert.deepEqual(await saved(),proposed.schedule);
+ assert.deepEqual(await api('/api/paging/preview',{scheduleId:rota.id,from:proposed.from,to:proposed.to}),proposed.coverage);
+ for(const [instant,holder,successor,until] of [[start,relief,primary,second],[first,relief,primary,second],[second,primary,backup,next]]){
+  await setTime(Date.parse(instant));await page.reload();
+  const roles=page.locator('.scheduling-now-role');
+  await expect(roles.nth(0).locator('.now')).toContainText(holder.name);
+  await expect(roles.nth(1).locator('.now')).toContainText(backup.name);
+  await expect(roles.nth(0).locator('.next')).toContainText(successor.name);
+  await expect(roles.nth(0).locator('time')).toHaveAttribute('datetime',until);
+  await expect(roles.nth(0).locator('time')).toContainText('GMT-5');
+  await expect(roles.nth(1).locator('time')).toHaveAttribute('datetime',next);
+ }
+}
+
 // The existing schedule journey carries the one phone smoke, including both timeline doors.
 export async function rotaTimelineScreens(page,width,id,compactName){
  const origin=new URL(page.url()).origin,directory=process.env.ONCALL_BROWSER_EVIDENCE??'evidence/browser';

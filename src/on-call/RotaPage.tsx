@@ -30,6 +30,36 @@ import './on-call.css';
 import '../scheduling.css';
 
 type ModuleState = PagingArchive & {revision: number};
+type CoverDraft = {member: string; role: 'primary' | 'backup'; start: string; end: string; startAt?: number; endAt?: number};
+
+// Cover is a one-off interval. Its two ends can be different occurrences of
+// the same wall minute, independent of the recurring hand-over rule.
+function coverMinute(local: string, zone: string, selected?: number) {
+  const first = resolveLocal(local, zone, 'earlier'), second = resolveLocal(local, zone, 'later');
+  if (first === null || second === null) return {at: null};
+  if (first === second) return {at: first};
+  return {at: selected === first || selected === second ? selected : null, choices: [first, second]};
+}
+
+function CoverTime({label, local, zone, selected, change}: {
+  label: 'From' | 'To'; local: string; zone: string; selected?: number; change: (local: string, at?: number) => void;
+}) {
+  let minute;
+  try {if (local) minute = coverMinute(local, zone, selected);}
+  catch { /* Incomplete or out-of-range dates are reported on submit. */ }
+  return <>
+    <RotaField label={label}><input type="datetime-local" required value={local} onChange={event => change(event.target.value)}/></RotaField>
+    {minute?.choices && <RotaField label={<>{label === 'From' ? 'Start time' : 'End time'} ({local.slice(11)} occurs twice)</>}>
+      <select required value={minute.at ?? ''} onChange={event => change(local, event.target.value ? Number(event.target.value) : undefined)}>
+        <option value="">Choose a time</option>
+        {minute.choices.map((at, index) => <option key={at} value={at}>
+          {index === 0 ? 'First' : 'Second'} · {new Date(at).toLocaleTimeString('en-GB', {timeZone: zone, hour: '2-digit', minute: '2-digit', timeZoneName: 'shortOffset'})}
+        </option>)}
+      </select>
+    </RotaField>}
+  </>;
+}
+
 /** The services of a shared rota, grouped by the policy that covers them. A service without one stands alone. */
 const policyGroups=(schedule:Schedule,policies:PagingArchive['policies'])=>[...new Map(scheduleServices(schedule).map(service=>{
   const policy=policies.find(row=>policyServices(row).includes(service)),services=policy?policyServices(policy):[service];
@@ -44,7 +74,7 @@ export function RotaPage({id, state, actor, value, pagingRevision, refresh, edit
   const [data, setData] = useState<ModuleState | null>(null), [windows, setWindows] = useState<Coverage[]>([]), [from,setFrom] = useState(() => Date.now());
   const [sheet, setSheet] = useState<'cover' | 'swap' | null>(null), [selected, setSelected] = useState<OnCallBand | null>(null);
   const [review, setReview] = useState<ScheduleReview | null>(null), [proposal, setProposal] = useState<Schedule | null>(null), [busy, setBusy] = useState(false);
-  const [cover, setCover] = useState({member: actor.id, role: 'primary' as 'primary' | 'backup', start: '', end: ''}), [substitute, setSubstitute] = useState('');
+  const [cover, setCover] = useState<CoverDraft>({member: actor.id, role: 'primary', start: '', end: ''}), [substitute, setSubstitute] = useState('');
   const failures = useActionFailure(), preserve = useViewAnchor(), generation = useRef(0), paging = usePagingChannels();
   const schedule = data?.schedules.find(schedule => schedule.id === id), rota = value?.rotas.find(rota => rota.id === id);
   const load = useCallback(async () => {
@@ -81,7 +111,14 @@ export function RotaPage({id, state, actor, value, pagingRevision, refresh, edit
     setReview(null);setProposal(null);failures.clear();setSheet('cover');
   };
   const openSwap = (band?: OnCallBand | null) => {const kept=(readLocalDraft<{selected:OnCallBand|null;substitute:string}>('swap',id,schedule?.revision??0) ?? policyDrafts<{selected:OnCallBand|null;substitute:string}>('swap',id)[0])?.value;setSelected((band && !hasCover(band) ? band : null) ?? ownShifts.find(row=>shiftKey(row)===shiftKey(kept?.selected??null)) ?? ownShifts[0] ?? null);setSubstitute(kept?.substitute??'');setReview(null);failures.clear();setSheet('swap');};
-  const updateCover = (value:Partial<typeof cover>) => {setCover(current=>{const next={...current,...value};writeLocalDraft({kind:'cover',id,baseVersion:schedule?.revision??0,value:next});return next;});};
+  const updateCover = (value: Partial<CoverDraft>) => {
+    if (('start' in value || 'end' in value) && !failures.current.current?.read) failures.clear();
+    setCover(current => {
+      const next = {...current, ...value};
+      writeLocalDraft({kind: 'cover', id, baseVersion: schedule?.revision ?? 0, value: next});
+      return next;
+    });
+  };
   const reviewChange = async (next: Schedule, reviewFrom = from) => {
     setBusy(true);failures.clear();
     try {setProposal(next);setReview(await request(`/api/schedules/${encodeURIComponent(id)}/review`, {schedule: next, from:reviewFrom, to:reviewFrom + 14 * 86_400_000}));}
@@ -103,7 +140,8 @@ export function RotaPage({id, state, actor, value, pagingRevision, refresh, edit
   const coverShift = async () => {
     if (!schedule) return;
     try {
-      const start = resolveLocal(cover.start, schedule.timezone, schedule.primary.ambiguity), end = resolveLocal(cover.end, schedule.timezone, schedule.primary.ambiguity);
+      const start = coverMinute(cover.start, schedule.timezone, cover.startAt).at;
+      const end = coverMinute(cover.end, schedule.timezone, cover.endAt).at;
       if (start === null || end === null || end <= start) throw Error('Choose a real time range with an end after its start.');
       await reviewChange({...schedule, overrides:[...schedule.overrides, {id:'cover-' + crypto.randomUUID(), role:cover.role, member:cover.member || null, start:new Date(start).toISOString(), end:new Date(end).toISOString()}]}, Math.max(Date.now(), start));
     } catch (error) {failures.show(error, {target:null});}
@@ -141,7 +179,9 @@ export function RotaPage({id, state, actor, value, pagingRevision, refresh, edit
       {review ? <ReviewedChange key={review.digest} review={review} busy={busy} onApply={() => void apply()}/> : sheet === 'cover' ? <ValidationForm onSubmit={event => {event.preventDefault();void coverShift();}}>
         <RotaField label={<>Who</>}><select value={cover.member} onChange={event => updateCover({member:event.target.value})}><option value="">Nobody on call</option>{state.members.filter(person => person.active && ['admin','responder'].includes(person.role)).map(person => <option value={person.id} key={person.id}>{person.name}</option>)}</select></RotaField>
         <RotaField label={<>Role</>}><select value={cover.role} onChange={event => updateCover({role:event.target.value as 'primary'|'backup'})}><option value="primary">Primary</option><option value="backup">Backup</option></select></RotaField>
-        <RotaField label={<>From</>}><input type="datetime-local" required value={cover.start} onChange={event => updateCover({start:event.target.value})}/></RotaField><RotaField label={<>To</>}><input type="datetime-local" required value={cover.end} onChange={event => updateCover({end:event.target.value})}/></RotaField><button type="submit" disabled={busy}>Review change</button>
+        <CoverTime label="From" local={cover.start} zone={schedule.timezone} selected={cover.startAt} change={(start, startAt) => updateCover({start, startAt})}/>
+        <CoverTime label="To" local={cover.end} zone={schedule.timezone} selected={cover.endAt} change={(end, endAt) => updateCover({end, endAt})}/>
+        <button type="submit" disabled={busy}>Review change</button>
       </ValidationForm> : <ValidationForm onSubmit={event => {event.preventDefault();void requestSwap();}}>{coveredShifts && <p>Shifts with existing cover cannot be swapped. {canEdit ? 'Close this dialog and use Remove cover in the Cover list, then review and apply the change before requesting a swap.' : 'Ask a rota administrator to remove the existing cover, review and apply the change before requesting a swap.'}</p>}{ownShifts.length ? <>{ownShifts.length > 1 ? <RotaField label={<>Shift to swap</>}><select value={shiftKey(swapShift)} onChange={event => updateSwap({selected:ownShifts.find(band => shiftKey(band) === event.target.value) ?? null})}>{ownShifts.map(band => <option key={shiftKey(band)} value={shiftKey(band)}>{shortTime(band.from, schedule.timezone)} · {band.role}</option>)}</select></RotaField> : <p>Shift · {shortTime(ownShifts[0].from,schedule.timezone)} · {ownShifts[0].role}</p>}<RotaField label={<>Substitute</>}><select required value={substitute} onChange={event => updateSwap({substitute:event.target.value})}><option value="">Choose a person</option>{state.members.filter(person => person.active && person.id !== actor.id && ['admin','responder'].includes(person.role)).map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></RotaField><button type="submit" aria-describedby={!substitute?swapHintId:undefined} disabled={busy || !substitute}>Request</button>{!substitute&&<p id={swapHintId}>Choose a substitute to enable requesting this swap.</p>}</> : <p>You have no eligible upcoming shift in these two weeks. Use Next two weeks to find a later shift.</p>}</ValidationForm>}
     </RotaSheet>}
   </section></div>;
