@@ -1,3 +1,21 @@
+# 0.5.101 · 2026-12-29
+
+Before you choose **Acknowledge**, check **Down together**. If Cache and Search belong to one declared incident, answering either acknowledges that incident even if the monitors now page separately. Follow the incident link to check its linked alerts. Separate incidents still need separate answers.
+
+For a shift handover, count each monitor alert once, when Oncall accepted its first all-clear. A clear accepted at 11:56 and repeated at noon still belongs to the earlier shift. The response report and CSV measure time from declaration to the last accepted all-clear across linked monitors, including repeats.
+
+**Review change** now shows the UTC offset at each end of a rota interval. On Lord Howe Island on 4 April 2027, 01:40 GMT+11 comes half an hour before 01:40 GMT+10:30. Check the offset before applying a handback. Paging, acknowledgement and scheduling rules stay the same.
+
+### Upgrade from 0.5.100
+
+Keep the current version and a consistent backup. Retain the same stores, bindings, grants and sender settings. There is no migration. Refresh open pages and rerun shift reports before comparing periods. A clear cannot establish a human response or delivery. Keep the existing pager responsible for delivery.
+
+If updating from 0.5.95 or earlier with an unanswered alert and a clock change in the next day, make sure someone has the alert first. Its next check can still be late. From 0.5.96 or earlier, export both periods again before comparing load on shared rotas.
+
+### Return to 0.5.100
+
+Run 0.5.100 on the same stores and bindings. Keep saved answers, monitor events and rota edits. Check incident links and each open alert after answering. The older grouping can misstate who still needs an answer. Use the first accepted clear per alert generation for shifts and verify repeated rota times in UTC. Do not rewind data, repeat imports, replay acknowledgements or resend pages. Before going back past 0.5.95, read **Back to 0.5.94** in `docs/going-back.md` for incidents that have risen by themselves.
+
 # 0.5.100 · 2026-12-28
 
 An accepted swap can outlast the cover it arranged. Open **On call**, choose the rota and look under **Shift coordination**. If duty has changed, the card now shows who covers each part of the original shift and how long any gap lasts. The original acceptance stays below. If the substitute still covers the whole shift, the card looks as it did before.
