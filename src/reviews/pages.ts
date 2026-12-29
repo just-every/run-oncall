@@ -1,6 +1,7 @@
 import type { Alert, State } from '../family/response-operations/domain.ts';
 import type { ResponseReport } from './report.ts';
-import { acknowledgements, acknowledger, memberName, type Acknowledger } from './acknowledger.ts';
+import { alertAnswers } from '../family/response-operations/on-call-notifications/answer.ts';
+import { acknowledgements, acknowledger, alertAcknowledger, memberName, type Acknowledger } from './acknowledger.ts';
 import { problemQuiets, quietEnd, quietView } from '../quiet/model.ts';
 import { isPageAlert } from '../manual-pages/page-alert.ts';
 
@@ -15,10 +16,10 @@ function answer(state: State, alert: Alert, start: number): Answer | null {
   const entries = [
     ...state.incidents.filter(row => row.alerts.includes(alert.id) || row.id === alert.onCall?.incident)
       .flatMap(incident => acknowledgements(incident).map(entry => ({ entry, incident }))),
-    ...(alert.coordination?.history ?? []).filter(entry => entry.kind === 'bulk-acknowledge').map(entry => ({ entry, incident: undefined })),
+    ...alertAnswers(alert).map(entry => ({ entry, incident: undefined })),
   ].sort((a, b) => Date.parse(a.entry.at) - Date.parse(b.entry.at));
   const reply = ({ entry, incident }: typeof entries[number], at: string): Answer =>
-    ({ at, seconds: (Date.parse(at) - start) / 1000, ...acknowledger(state, entry, incident) });
+    ({ at, seconds: (Date.parse(at) - start) / 1000, ...(incident ? acknowledger(state, entry, incident) : alertAcknowledger(state, entry)) });
   const later = entries.find(({ entry }) => Date.parse(entry.at) >= start), run = alert.onCall;
   const stopped = run?.endedAt && answeredRun.includes(run.outcome) ? run.endedAt : null;
   const held = stopped ? entries.findLast(({ entry }) => Date.parse(entry.at) <= Date.parse(stopped)) : undefined;
@@ -86,8 +87,8 @@ export function pageReport(state: State, { cohort, generatedAt, revision }: Resp
     people, quieted, repeats: repeats.slice(0, 20), alerts: alerts.slice(0, 200), omittedAlerts: Math.max(0, alerts.length - 200),
     basis: [
       'Alerts that opened in [from,to), or were paged in it, oldest first. A row whose source is page:incident is a page somebody asked for about that incident; it starts when they asked and is never a repeat. Every total covers all of them, including omitted ones. Times are UTC; use the rota’s time zone to tell night from day.',
-      'A page is one email or text handed to the sender in the range. Accepted means the sender took it, not that it arrived or woke anyone. Totals per person and per repeated alert count accepted pages.',
-      'Answered runs from the first trigger to the first acknowledgment of the alert or its incident. by says who recorded that: a person, an agent, or unknown when the record does not say. For an agent, agent is its name, member and name are the responder it named (null when the record holds none), and the time is when the agent recorded it, not when that responder did anything. Per person, answered counts only what they acknowledged themselves; answeredByAgent counts what an agent acknowledged for them.',
+      'A page is one email or text of the range. Its at is when the run that got it accepted began, also after a retry. A page that was not accepted keeps the time it was first due to leave. Accepted means the sender took it, not that it arrived or woke anyone. Totals per person and per repeated alert count accepted pages.',
+      'Answered runs from the first trigger to the first acknowledgment of the alert or its incident. by says who recorded that: a person, an agent, or unknown when the record does not say. For an agent, agent is its name, member and name are the responder it named (null when the record holds none), and the time is when the agent recorded it, not when that responder did anything. An alert answered together with its outage counts from when that answer reached it, for whoever gave it. If Oncall ended that answer and paged again, it counts for nobody. Per person, answered counts only what they acknowledged themselves; answeredByAgent counts what an agent acknowledged for them.',
       'recoveredAt is when Oncall accepted the first source recovery for this alert. It can fall outside the range. For recoveries during a shift, follow every page of oncall.alerts.list. Recovered-unanswered means the source reported recovery and there is no recorded answer. Recovery alone cannot tell you whether anyone saw the alert. Many unanswered recoveries of the same problem can suggest noise.',
       'Quieted lists each alert whose pages were held or lowered in the range: who asked, for whom, until when and why. counted is what still arrived meanwhile. A row in alerts whose quiet is set opened during that time, so no page can be expected.',
     ],

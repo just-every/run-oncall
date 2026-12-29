@@ -1,9 +1,11 @@
 import type {Bindings} from '../auth.server';
 import type {Alert, Entry, State} from '../family/response-operations/domain';
 import {servicePolicy, type EscalationPolicy} from '../family/response-operations/escalation';
+import {alertAnswers} from '../family/response-operations/on-call-notifications/answer';
 import {unmatchedRotaPrimary, type OnCallRun} from '../family/response-operations/on-call-notifications/model';
 import {reach, type Reach} from '../family/response-operations/on-call-notifications/reach';
 import {coverage, type Schedule} from '../family/response-operations/schedules';
+import {alertAcknowledger} from '../reviews/acknowledger';
 import {directPolicies} from '../schedule-coordination/direct';
 import type {PagingStanding} from './words';
 
@@ -32,8 +34,9 @@ function answers(state: State): Answered[] {
     if (entry) for (const id of alerts) if (!incidents.has(id)) incidents.set(id, entry);
   }
   return state.alerts.flatMap(alert => {
-    const entry = alert.coordination?.history.find(row => row.kind === 'bulk-acknowledge') ?? incidents.get(alert.id);
-    return alert.onCall && entry && !entry.metadata?.agent ? [{alert, run: alert.onCall, member: entry.actor, at: entry.at}] : [];
+    const own = alertAnswers(alert)[0], entry = own ?? incidents.get(alert.id);
+    const agent = own ? alertAcknowledger(state, own).by === 'agent' : entry?.metadata?.agent;
+    return alert.onCall && entry && !agent ? [{alert, run: alert.onCall, member: entry.actor, at: entry.at}] : [];
   }).sort((a, b) => b.at.localeCompare(a.at));
 }
 const recent = 200;

@@ -62,14 +62,16 @@ async function readPages(env: Bindings, args: Record<string, unknown>, ctx: Tool
   const input = Object.fromEntries(['from', 'to', 'service'].filter(key => args[key] !== undefined).map(key => [key, args[key]]))
   const report = responseReport(state, input), { from, to, service } = report.cohort
   const alerts = state.alerts.filter(row => service === null || row.service === service).map(row => row.id)
-  const [guard, deliveries] = await env.DB.batch<Page & { createdAt: number }>([
+  // An accepted page counts when the run that handed it over began, so a retry belongs to the shift it reached.
+  const time = "CASE WHEN status='sent' THEN next_attempt ELSE created_at END"
+  const [guard, deliveries] = await env.DB.batch<Page & { at: number }>([
     env.DB.prepare(`SELECT 1 FROM workspace_control WHERE id=1 AND revision=? AND (${access.guard.sql})`)
       .bind(state.revision, ...access.guard.values),
-    env.DB.prepare(`SELECT ${pageColumns}, created_at AS createdAt FROM oc_page_deliveries
-      WHERE alert IN (SELECT value FROM json_each(?)) AND ${isPage} AND created_at>=? AND created_at<?
-      ORDER BY created_at, rowid`).bind(JSON.stringify(alerts), Date.parse(from), Date.parse(to)),
+    env.DB.prepare(`SELECT ${pageColumns}, ${time} AS at FROM oc_page_deliveries
+      WHERE alert IN (SELECT value FROM json_each(?)) AND ${isPage} AND ${time}>=? AND ${time}<?
+      ORDER BY at, rowid`).bind(JSON.stringify(alerts), Date.parse(from), Date.parse(to)),
   ])
   if (!guard.results.length) throw new ToolRefusal('revision_conflict')
   return pageReport(state, report, deliveries.results.map(row => ({ alert: row.alert!, member: row.member, step: row.step!,
-    channel: row.channel, attempts: row.attempts, handoff: handoff(row), at: row.createdAt })))
+    channel: row.channel, attempts: row.attempts, handoff: handoff(row), at: row.at })))
 }

@@ -1,4 +1,5 @@
 import type { Entry, Incident, State } from '../family/response-operations/domain.ts';
+import { isShared, sharedFrom } from '../orchestration/outage.ts';
 import type { IncidentRelations } from '../incident-workflows/types-relations.ts';
 
 export type Mark = { entry: Entry; from: string | null; to: string; kind: 'structured' | 'legacy-derived'; evidence?: string };
@@ -39,6 +40,18 @@ export function acknowledger(state: State, entry: Entry, incident?: Incident & I
     return { by: 'agent', agent: label ?? client?.name ?? null, member: named ?? null, name: named === null ? 'Erased member' : memberName(state, named ?? null) };
   return state.members.some(row => row.id === entry.actor)
     ? { by: 'person', agent: null, member: entry.actor, name: memberName(state, entry.actor) } : unknown;
+}
+
+/** Who recorded an answer on the alert itself. A shared one names the person at work, so an agent's acknowledgment of the
+ * incident it came from stays the agent's. */
+export function alertAcknowledger(state: State, entry: Entry): Acknowledger {
+  const source = state.alerts.find(alert => alert.id === sharedFrom(entry));
+  if (!source || source.coordination?.history.some(row => row.kind === 'bulk-acknowledge' && !isShared(row) && row.actor === entry.actor)) return acknowledger(state, entry);
+  const given = state.incidents.filter(incident => incident.alerts.includes(source.id))
+    .flatMap(incident => acknowledgements(incident).map(row => ({row, incident})))
+    .filter(({row}) => Date.parse(row.at) <= Date.parse(entry.at)).sort((a, b) => Date.parse(b.row.at) - Date.parse(a.row.at))[0];
+  const by = given && acknowledger(state, given.row, given.incident);
+  return by?.by === 'agent' ? by : acknowledger(state, entry);
 }
 
 /** One sentence for a person reading the report. */

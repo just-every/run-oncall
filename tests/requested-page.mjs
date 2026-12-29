@@ -6,12 +6,14 @@ import {ownerDoor} from './worker.mjs';
 import {autonomousPolicy,heldPolicy} from '../src/modules/agent-door/conformance/crypto.mjs';
 
 const minute=60_000,start=Math.floor(Date.now()/minute)*minute,mail=[];
-let now=start;
+let now=start,bounce=()=>false;
 const w=await agentRuntime({clock:start,pagingRecorder:{
  bindings:{MAIL_PROVIDER:'resend',MAIL_RECIPIENTS:'any',MAIL_API_KEY:randomBytes(16).toString('hex'),MAIL_FROM:'Oncall <oncall@kilnbook.invalid>'},
  async fetch(request){
   assert.equal(request.url,'https://api.resend.com/emails','Only the captured mail sender may be reached');
-  const {to,text}=await request.json();mail.push({to:[to].flat()[0],text});
+  const {to,text}=await request.json();
+  if(bounce([to].flat()[0],text))return Response.json({message:'Synthetic refusal'},{status:422});
+  mail.push({to:[to].flat()[0],text});
   return Response.json({id:'mail-'+mail.length});
  }}});
 try{
@@ -221,6 +223,26 @@ try{
  assert.deepEqual(await alertPress(reader.http),[true]);
  assert.deepEqual(await alertPress(w.http),['Alert changed. Reload before applying your edit.'],'Somebody else has it');
  await tick(6);assert.deepEqual(sent(),[],'The answer ends its pages');
+ // Mo answers an outage. Mail about its second alert cannot reach Mo, so Oncall ends that answer and pages Priya.
+ // The shift report and the alert list then credit whoever really answers, never Mo.
+ const mo=await w.memberSession('Mo Adeyemi','responder'),toMo='mo@kilnbook.invalid',from=new Date(now).toISOString();
+ await api('/api/members/'+mo.member.id+'/notification-rules',{revision:0,contacts:[{id:'work',type:'email',label:'Work email',address:toMo,countryCode:null}],rules:[{id:'now',contact:'work',delayMinutes:0,urgency:'high'}]});
+ await service('tills');await api('/api/command',{type:'service',id:'tills',field:'pageTogether',from:null,to:15});
+ await api('/api/paging/schedules',{id:'tills',service:'tills',name:'Tills rota',revision:0,timezone:'UTC',validFrom:'2026-01-01T00:00:00.000Z',validUntil:null,primary:rota(mo.member),backup:rota(priya),overrides:[]});
+ await api('/api/paging/policies',{service:'tills',scheduleId:'tills',revision:0,secondStep:'backup',primaryWaitSeconds:300,backupWaitSeconds:180,retrySeconds:10,maxAttempts:1});
+ const tillKey=randomBytes(32).toString('hex');await api('/api/intake/sources',{id:'tills',name:'Tills monitor',provider:'pagerduty',service:'tills',key:tillKey,revision:0},201);
+ const till=(dedup_key,event_action='trigger')=>api('/v2/enqueue',{routing_key:tillKey,event_action,dedup_key,payload:{summary:'Till '+dedup_key,source:'monitor',severity:'critical'}},202);
+ const tillAlert=async key=>(await api('/api/state')).alerts.find(row=>row.service==='tills'&&row.key===key);
+ const take=async(http,key)=>{const row=await tillAlert(key),{results}=await (await http('/api/triage/bulk',{operationId:randomUUID(),action:'acknowledge',items:[{id:row.id,revision:row.revision??1,kind:'alert'}],confirmedCount:1,reason:'Acknowledged from the alert'})).json();assert.equal(results[0].ok,true)};
+ const credited=async key=>{const {id}=await tillAlert(key),pages=done(await w.tool('oncall.analytics.read',{view:'pages',service:'tills',from,to:new Date(now+minute).toISOString()})),list=done(await w.tool('oncall.alerts.list',{service:'tills'})).alerts;
+  return [pages.alerts.find(row=>row.alert===id).answered?.name??null,list.find(row=>row.id===id).acknowledged?.by??null]};
+ await till('screen');await tick(1);assert.deepEqual(sent(),[toMo]);await take(mo.http,'screen');
+ bounce=(to,text)=>to===toMo&&text.includes('Till printer');
+ await till('printer');await tick(1);await tick(1);assert.deepEqual(sent(),[toPriya],'Nobody heard of the second alert, so it pages on');
+ assert.deepEqual(await credited('printer'),[null,null]);
+ await take(reader.http,'printer');
+ assert.deepEqual([await credited('screen'),await credited('printer')],[['Mo Adeyemi',mo.member.id],['Noor Haddad',reader.member.id]]);
+ await till('screen','resolve');await till('printer','resolve');bounce=()=>false;
  // When the minute job stops, a page that is due stays. A private address says so to a monitor outside Oncall. An
  // administrator shows and renews it, and an agent with an administrator behind it reads it.
  const {address}=await api('/api/readiness/monitor/show',{}),ask=async(url=address)=>{const answer=await fetch(url);return [answer.status,await answer.text()]};

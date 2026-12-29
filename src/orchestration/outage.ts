@@ -113,6 +113,8 @@ export type Answer = {at: number; member: string; atWork: string; alert: Alert; 
 // An answer carried over from another alert names that alert, so it never counts as an answer of its own.
 const shared = 'with:';
 export const isShared = (entry: {operationId?: string}) => !!entry.operationId?.startsWith(shared);
+/** The alert whose answer a shared entry carried over. */
+export const sharedFrom = (entry: {operationId?: string}) => isShared(entry) ? entry.operationId!.slice(shared.length) : null;
 export const answeredWith = (alert: Alert) => {
   const last = alert.coordination?.state === 'acknowledged' ? alert.coordination.history.findLast(entry => entry.kind === 'bulk-acknowledge') : undefined;
   return last?.operationId?.startsWith(shared) ? last.operationId.slice(shared.length) : null;
