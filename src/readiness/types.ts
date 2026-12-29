@@ -36,12 +36,18 @@ export type DueWork = {
 export type WaitingPages = DueWork & {
  withAttempts: number; sending: number; oldestWaitingAt: string | null;
 };
+export type UntimedPages = Omit<WaitingPages, 'dueNow' | 'dueByNextMinute'> & {
+ dueNow: null; dueByNextMinute: null;
+};
 export type ScheduledContact = {
  nextMinute: string;
  emailConfigured: boolean; textRelayConfigured: boolean;
  alertChecks: DueWork | null;
+ pageRechecks: number | null;
  pages: {email: WaitingPages; text: WaitingPages} | null;
+ partialPages?: {email: WaitingPages | UntimedPages; text: WaitingPages | UntimedPages};
  responseEvents: (DueWork & {withAttempts: number; retryable: number}) | null;
+ sendingResponseEvents: number | null;
 };
 export type Readiness = {
  observedAt: string; complete: boolean;

@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {chromium, expect} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import {automationRuntime} from './worker.mjs';
+import {shiftRechecks} from './shift-recheck.mjs';
 
 // Retained rows only. There is no service, live rule, automation recipient or
 // signing material. Never invoke the scheduler to manufacture evidence.
@@ -43,7 +44,7 @@ async function retainedWork(db, member, now, next) {
  ]);
 }
 
-async function installation(browser, text) {
+async function installation(browser, text, previousBuild) {
  const now = Math.floor(Date.now() / minute) * minute + 30_000, next = now + 30_000;
  // A loopback string is a presence marker only. The Worker edge refuses every request.
  const runtime = await automationRuntime(undefined, {clock:now, bindings:origin => text
@@ -76,12 +77,22 @@ async function installation(browser, text) {
   const check = page.getByRole('link', {name:'check the next scheduled run'});
   await check.click();
   await expect(panel).toContainText('No waiting pages or response events are due by the next minute.');
+  const snapshot = () => Promise.all(['oc_page_deliveries','oc_on_call_due','oc_api_outbox','oc_alerts','oc_admin_audit']
+   .map(async table => (await runtime.db.prepare('SELECT * FROM ' + table + ' ORDER BY rowid').all()).results));
+  const refresh = async status => {
+   const response = page.waitForResponse(res => res.url() === runtime.origin + '/api/readiness');
+   await page.getByRole('button', {name:'Refresh readiness'}).click();
+   const res = await response;
+   assert.equal(res.request().method(), 'GET');
+   assert.equal(res.status(), status);
+   await panel.waitFor();
+   return res.json();
+  };
+  await shiftRechecks({runtime, page, panel, refresh, snapshot, now, next, text, previousBuild});
   await page.goto('about:blank');
 
   await retainedWork(runtime.db, owner.value.member.id, now, next);
   await runtime.restart();
-  const snapshot = () => Promise.all(['oc_page_deliveries','oc_on_call_due','oc_api_outbox','oc_alerts','oc_admin_audit']
-   .map(async table => (await runtime.db.prepare('SELECT * FROM ' + table + ' ORDER BY rowid').all()).results));
   const before = await snapshot();
   const result = await read(), report = result.value;
   assert.equal(result.status, 200);
@@ -115,15 +126,6 @@ async function installation(browser, text) {
    const axe = await new AxeBuilder({page}).include('.readiness-scheduled').withTags(['wcag2a','wcag2aa','wcag22aa']).analyze();
    assert.deepEqual(axe.violations.filter(v => ['serious','critical'].includes(v.impact)), []);
   }
-  const refresh = async status => {
-   const response = page.waitForResponse(res => res.url() === runtime.origin + '/api/readiness');
-   await page.getByRole('button', {name:'Refresh readiness'}).click();
-   const res = await response;
-   assert.equal(res.request().method(), 'GET');
-   assert.equal(res.status(), status);
-   await panel.waitFor();
-   return res.json();
-  };
   const populated = await snapshot();
   assert.deepEqual((await refresh(200)).scheduledContact, work);
   assert.deepEqual(await snapshot(), populated);
@@ -137,6 +139,8 @@ async function installation(browser, text) {
   try {
    const partial = await refresh(503);
    assert.equal(partial.scheduledContact.pages, null);
+   assert.equal(partial.scheduledContact.pageRechecks, null);
+   await expect(panel).toContainText('Rechecks after failed or skipped pages are unknown');
    assert.deepEqual(partial.scheduledContact.responseEvents, work.responseEvents);
    await expect(panel).toContainText('The next run may try response events. Some queues are unknown.');
    await expect(panel).toContainText('Unknown');
@@ -200,13 +204,13 @@ async function installation(browser, text) {
  }
 }
 
-export async function shiftStart(browser) {
+export async function shiftStart(browser, previousBuild) {
  await installation(browser, false);
- await installation(browser, true);
+ await installation(browser, true, previousBuild);
  console.log('PASS shift start on retained stores with paging off and with text only, including refresh, missing source, page log and outbox. Zero outbound requests.');
 }
 
 if (import.meta.main) {
  const browser = await chromium.launch({executablePath:process.env.ONCALL_CHROMIUM_PATH ?? process.env.CHROMIUM_EXECUTABLE_PATH});
- try { await shiftStart(browser); } finally { await browser.close(); }
+ try { await shiftStart(browser, process.argv[2]); } finally { await browser.close(); }
 }

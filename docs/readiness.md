@@ -9,15 +9,22 @@ observation. It sends nothing, starts no timer and changes no configuration.
 
 From **On call**, choose **check the next scheduled run**. In **Settings → Readiness**, press **Refresh readiness** and check the observation time. Starting an updated installation makes no paging attempt by itself. On the same store, the first minute job can pick up earlier work, including retries from an escalation that already ended. Restoring an [archive](data.md) instead holds pending work inactive.
 
-**Next scheduled run** shows what is due now, what else falls due by the next full minute and what waits longer. A late run, new work or a change in eligibility can change the result. There is no heartbeat here to confirm when the job will run. **Unknown** means the source could not be read.
+**Next scheduled run** shows what is due now, what else falls due by the next full minute and what waits longer. Read the first line even when both retry counts are zero. A late run, new work or a change in eligibility can change the result. There is no heartbeat here to confirm when the job will run.
 
-- **Email pages and owner texts** count waiting retries separately. Work can wait with its sender off. Stopping high-urgency email for one address leaves other rules and owner texts unchanged. A configured relay may be tried even before it has accepted a text.
-- **Alert checks** can start pages or check an answer, a handover or the end of a hold. An owner warning can also be generated during the run, even with no text retry waiting. These counts cannot predict recipients or message totals.
+- **Failed or skipped pages** can bring a check forward. If the primary page failed, the next run could try the backup even if the saved wait ends several minutes later. The first line counts each affected alert once, even if several pages failed. The same alert can appear under **Scheduled alert checks**. Don't add the counts. A check can leave the wait unchanged.
+- **Email pages and owner texts** count waiting retries separately. If a retry time is unreadable, the affected channel shows **Retry timing unknown**. Its waiting and prior-attempt counts and the other channel's timing remain visible. Work can wait with its sender off. Stopping high-urgency email for one address leaves other rules and owner texts unchanged. A configured relay may be tried even before it has accepted a text.
+- **Scheduled alert checks** can start pages or check an answer, a handover or the end of a hold. An owner warning can also be generated during the run, even with no text retry waiting. These counts cannot predict recipients or message totals.
 - **Response events** can go to approved integrations even with both paging channels off. The count covers queued and retryable failed events marked authorized. The job handles up to ten operations and checks authority again before sending. Administrators can inspect **Settings → Integrations → Outbox**. Inspecting the list requires no dispatch or replay.
 
 Open an alert under **Alerts → Who this alert goes to** to check the page log. A waiting record can have zero attempts. An attempt can fail or lose its reply, so a message may already have arrived. A sender or receiver accepting it cannot establish delivery to a person or their acknowledgment. A record marked **sending** can be interrupted before handoff. Old page claims can return to the retry queue. An expired response-event lease becomes uncertain and does not automatically retry.
 
-The protected `GET /api/readiness` report exposes these counts in `scheduledContact`. `dueByNextMinute` includes `dueNow`. Each pending record with at least one earlier attempt counts once in `withAttempts`. An unreadable queue is `null`. This view covers pages and response events. It does not check other activity such as provider connection cleanup.
+The protected `GET /api/readiness` report exposes these counts in `scheduledContact`. `dueByNextMinute` includes `dueNow`. Each pending record with at least one earlier attempt counts once in `withAttempts`.
+
+- `alertChecks` uses the saved times. `pageRechecks` counts distinct alerts selected separately for the next minute after a recent failure or skip. It uses the job's ten-minute lookback and excludes steps with a pending retry, a sending or accepted page, or evidence that someone may already have been told.
+- `responseEvents` and `sendingResponseEvents` come from one read. Use them together. The independent delivery backlog can observe a different moment.
+- An unreadable queue is `null`. When a channel's retry timing is unknown, the report remains incomplete (HTTP 503), `pages` is `null` and `partialPages` preserves both channels with `null` for the affected time counts. Refresh after checking the page log. Treat missing information as unknown.
+
+This view covers pages and response events. It does not check other activity such as provider connection cleanup.
 
 Pager coverage reports email and texts separately using the same state as
 `GET /api/paging/channels`. Email can be on for the owner or all selected

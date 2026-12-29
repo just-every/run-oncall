@@ -42,6 +42,7 @@ export async function assembleReadiness(env:Bindings,now=Date.now(),ownerSignedI
   const [release,signals,mail,line,scheduled]=await Promise.all([readinessMatrix(env.DB),readinessSignals(env.DB,now,channels,contact),observeSignInMail(env),standingLine(env,now),contact]);
   const matrix=release.map(row=>row.id==='paging'?pagingRow(row,channels,line):row);
   const complete=!!(channels && scheduled.alertChecks && scheduled.pages && scheduled.responseEvents)
+   && scheduled.pageRechecks!==null && scheduled.sendingResponseEvents!==null
    && mail.state!=='unavailable'&&!signals.some(row=>row.state==='unavailable')&&!matrix.some(row=>row.observation?.state==='unavailable');
   return {observedAt:new Date(now).toISOString(),complete,scheduledContact:scheduled,
    release:{...__ONCALL_RELEASE__,deployment:deploymentHealth(env).deployment},matrix,signals,

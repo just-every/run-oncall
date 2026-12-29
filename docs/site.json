@@ -233,6 +233,10 @@
       "reason": "Developer reference for the private checkpoint CLI and its session-file handling; owners read Export and restore"
     },
     {
+      "source": "evidence/shift-recheck.md",
+      "reason": "Local reproduction and rollback steps for maintainers of the next scheduled run panel"
+    },
+    {
       "source": "public/fonts/README.md",
       "reason": "Font licence and fallback notes kept beside the font files"
     },
