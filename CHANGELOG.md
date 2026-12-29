@@ -1,3 +1,25 @@
+# 0.5.103 · 2026-12-29
+
+The shift report could credit someone who never answered. When alerts page together for an outage, one answer covers them all. If Oncall could not tell the person who answered about a later alert, or that alert became worse, it ended the answer for that alert and paged again. The report still counted the ended answer. The alert page, the alert list and a service’s last answer could also name the first person after somebody else had really answered. This has been wrong since 0.5.91. An ended answer now counts for nobody, and the alert stays unanswered until somebody acknowledges it. An answer that still holds keeps its name and time, also after the alert closes. If an agent gave it, the report says so.
+
+A page accepted on a second or later attempt now shows in the shift report at the time it was accepted, and belongs to the shift with that time. Before, it showed the time of the first attempt. An accepted page is still no proof that it woke anyone.
+
+The comparison with your old pager is corrected too. When a new ticket joins an alert that somebody already answered, Oncall sends no fresh page. The comparison now counts that for the old pager. A request to one person no longer counts as the reason another person answered. **Saved comparisons keep their old verdict. Run the period again before you rely on one.**
+
+When the clock goes back, choose **First** or **Second** for a cover time that occurs twice.
+
+Who is paged, and when, has not changed. Neither has any saved answer. Keep your existing pager in service.
+
+### Upgrade from 0.5.102
+
+Keep the current release and a consistent backup. No migration is needed. Keep the same stores, bindings, grants and sender settings. Refresh open clients. Read shift reports again for any period since 0.5.91 in which alerts paged together, because names, answer times and unanswered counts can change. Run saved pager comparisons again. Keep the existing pager in service.
+
+If updating from 0.5.95 or earlier with an unanswered alert and a clock change in the next day, make sure someone has the alert first. Its next check can still be late. From 0.5.96 or earlier, export both periods again before comparing load on shared rotas.
+
+### Return to 0.5.102
+
+Stop Oncall and take a consistent backup. Try the complete signed 0.5.102 release on an isolated copy first, with paging off, then run it on the same stores and bindings. Keep all later answers, pages and schedules. Do not restore old data over them, replay events or resend pages. Reports and alert pages will again credit the wrong person after a shared answer has ended, and show retried pages at their first attempt. Save any shift report you need first. New comparisons use the old rules again. Cover you already saved keeps its exact times. Before going back past 0.5.95, read **Back to 0.5.94** in `docs/going-back.md` for incidents that have risen by themselves.
+
 # 0.5.102 · 2026-12-29
 
 From **On call**, choose **check the next scheduled run** before taking a shift. If the primary page failed or was skipped, the next run could try the backup early, even when no retries are due. Check the alert’s page log now. The alert can still show the full saved wait. A sender’s acceptance clears that reason for an early check. Only an acknowledgment tells you someone answered.
