@@ -196,7 +196,7 @@
       "executable": false
     },
     "docs/agents.md": {
-      "sha256": "d5927964a6cf4254cbede46861410256e5bc32e36489fdf868c6bf6c88ddc68b",
+      "sha256": "9fefcec091be47c31571dc7ef2f40aa7616fbfcaa7618172e09d574d106066fc",
       "executable": false
     },
     "docs/audit.md": {
@@ -276,7 +276,7 @@
       "executable": false
     },
     "docs/move-in.md": {
-      "sha256": "d3a964751b59295a7e272a360feb44968f683d14c114d7b379463fd680c03f58",
+      "sha256": "38d85d282dafea8291d68ff2cffd910c61beebc9853f4af87614fd7de5c693ec",
       "executable": false
     },
     "docs/overview.md": {
@@ -1940,7 +1940,7 @@
       "executable": false
     },
     "src/agent-door/dry-run-tool.ts": {
-      "sha256": "a35fcf4280ca8ca10faedd74f0bca44141e66d820b4069d6d02b368f634e80a0",
+      "sha256": "d0f4e49f0a40d0ab3e88686f16668bb33eceb4ee49cd5d902d025e807cd470d2",
       "executable": false
     },
     "src/agent-door/effect-authority.ts": {
@@ -2800,11 +2800,11 @@
       "executable": false
     },
     "src/dry-run/DryRunPage.tsx": {
-      "sha256": "0da609110b20e3093b9ad78c58e2bb7a1a08b8e778eab0fb78f717963db84bee",
+      "sha256": "9491630ef75a5f4a870458f66723ea668aeb62d8184d86f7d989165ab8d90802",
       "executable": false
     },
     "src/dry-run/events.ts": {
-      "sha256": "83f73bd40595001ad3f49014b03c2f33a3c078e16e27c68c1d7af483d8ab0216",
+      "sha256": "46442a21f682b8eb9d94d79582b3636a392cf0bd02d669481d8d3bd0edc04adc",
       "executable": false
     },
     "src/dry-run/replay.ts": {
@@ -2812,7 +2812,7 @@
       "executable": false
     },
     "src/dry-run/report.ts": {
-      "sha256": "735a226bb7a23c51754e17e9bec317add4272e5543088fee6795be96cf74ec00",
+      "sha256": "25c36fc77c29186ca9662bc4eac60960d5a8edaef4b04053c3ace398487da7ca",
       "executable": false
     },
     "src/email/api.ts": {
@@ -8257,6 +8257,10 @@
     },
     "tests/health-outcomes.mjs": {
       "sha256": "87b44540c09d94ff450b26c835d8adc1205635577484da111e7395d164dcf063",
+      "executable": false
+    },
+    "tests/history-dry-run.mjs": {
+      "sha256": "782ed70c12cd9aa7456bf84609bd04b4643cc31e5bb3a9fdb9fd4aa08d59481a",
       "executable": false
     },
     "tests/import-door.mjs": {

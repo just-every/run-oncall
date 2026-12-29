@@ -48,7 +48,7 @@ function dryRunInput() {
       closed_by: { enum: ['monitor', 'person', 'timeout'], description: 'What ended it: the monitor’s own clear, a person by hand, or the old service’s own time limit. Always give it for events that share a key. After a close by hand the next event with its key pages again. After a time limit Oncall still holds the alert open until its monitor clears it, so a repeat may page nobody. Left out, the monitor is assumed.' },
       pages: { type: 'integer', minimum: 0, maximum: 10000, description: 'Messages the old service sent.' }, escalations: { type: 'integer', minimum: 0, maximum: 1000, description: 'Times it moved on to the next person.' },
       asked: { type: 'array', maxItems: 200, description: 'Every message the old service sent about it up to the answer: when, and to whom. In PagerDuty these are the notify_log_entry rows; where an export has none, use its assign and escalate rows. An empty list means it asked nobody. Leave it out when the history does not say: a late answer is then reported as one nobody can judge.', items: input({ at: time, to: { type: 'string', minLength: 1, maxLength: 200, description: 'The name of the person asked.' } }, ['at']) },
-      asked_again_at: { ...time, description: 'When that answer ran out and the old service asked again, if somebody else then took it up. In PagerDuty this is an unacknowledge_log_entry. An answer in Oncall does not run out.' },
+      asked_again_at: { ...time, description: 'When the first answer ran out and the old service asked again. In PagerDuty this is an unacknowledge_log_entry. This time alone leaves the next responder and their response time unknown. An answer in Oncall does not run out.' },
       incomplete: { const: true, description: 'Set it when the old service’s record of this event has a gap: no log, a log that was cut off, or an answer dated before the event began. Leave that answer out. An unanswered event is then reported as one nobody can judge, not as one nobody answered.' },
     }, ['at', 'service', 'title', 'urgency']) },
   }, ['from', 'to'])
@@ -82,7 +82,7 @@ function historyReplay(env: Bindings) {
     // Start again from the same snapshot. An answer can also stop a later step or a shared outage.
     // Keep every close, including a manual close which the old service also counted as an answer.
     const alternative = 'compare' in options && options.compare
-      ? await replay(events.map(({ acknowledged_at, acknowledged_by, asked_again_at, ...event }) => event)) : undefined
+      ? await replay(events.map(({ acknowledged_at, acknowledged_by, asked_again_at, follow_up, ...event }) => event)) : undefined
     if ('compare' in options) {
       // An unsaved read has no guarded insert. Recheck the grant and both snapshots before returning it.
       const valid = await env.DB.prepare(`SELECT 1 FROM workspace_control WHERE id=1 AND revision=?

@@ -37,8 +37,11 @@ export function DryRunLinks({request}: {request: Request}) {
 export function DryRunPage({id, request}: {id: string; request: Request}) {
   const {value: report, error} = useRead<DryRunReport>(request, '/api/move-in/dry-runs/' + encodeURIComponent(id));
   const [only, setOnly] = useState<'all' | keyof typeof verdict>('all');
-  // The cases arrive after the page, so a link to one of them is followed here.
-  useEffect(() => {if (report && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();}, [report]);
+  // Cases arrive after the browser resolves the fragment. Follow it once the target exists,
+  // so a direct link both scrolls to the case and highlights it without adding a history entry.
+  useEffect(() => {
+    if (report && location.hash && document.getElementById(location.hash.slice(1))) location.replace(location.hash);
+  }, [report]);
   if (error) return <section className="scheduling-panel"><h2>Dry run</h2><p role="alert">{error}</p><p><a href="/settings/move-in">Back to Move in</a></p></section>;
   if (!report) return <p role="status">Reading the dry run…</p>;
   const shown = report.all.filter(row => only === 'all' || (row.better ?? 'none') === only);
@@ -50,7 +53,7 @@ export function DryRunPage({id, request}: {id: string; request: Request}) {
       <p>A replay of {report.source === 'import' ? 'the PagerDuty history you imported' : 'the events your agent supplied'} on {moment(report.ran_at)}. Nobody was paged and nothing in Oncall changed.</p>
     </section>
     {report.measures.length > 0 && <section className="scheduling-panel" aria-labelledby="dry-run-measures"><h2 id="dry-run-measures">Side by side</h2>
-      <table><thead><tr><th scope="col">Measure</th><th scope="col">Old service</th><th scope="col">Oncall</th></tr></thead>
+      <table><thead><tr><th scope="col">Measure</th><th scope="col">Old service</th><th scope="col">Oncall plan</th></tr></thead>
         <tbody>{report.measures.map(row => <tr key={row.label}><th scope="row">{row.label}</th>
           <td className={row.better === 'old' ? 'dry-run-ahead' : undefined}>{row.old ?? 'Not known'}</td><td className={row.better === 'new' ? 'dry-run-ahead' : undefined}>{row.new ?? 'Not known'}</td></tr>)}</tbody></table>
     </section>}
@@ -62,7 +65,7 @@ export function DryRunPage({id, request}: {id: string; request: Request}) {
       <ol className="dry-run-cases">{shown.map(row => <li key={row.n} id={`case-${row.n}`} data-better={row.better ?? 'none'}>
         <div className="dry-run-case-heading"><h3>{row.n}. {row.title}</h3><strong>{label(row.better)}</strong></div>
         <p className="dry-run-period"><time dateTime={row.at}>{moment(row.at)}</time> · {row.service} · {row.urgency} urgency</p>
-        <dl><div><dt>Old service</dt><dd>{row.old}</dd></div><div><dt>Oncall</dt><dd>{row.new}</dd></div></dl>
+        <dl><div><dt>Old service</dt><dd>{row.old}</dd></div><div><dt>Oncall plan</dt><dd>{row.new}</dd></div></dl>
         {row.note && <p>{row.note}</p>}
       </li>)}</ol></section>}
     <p><a href="/settings/move-in">Back to Move in</a></p>

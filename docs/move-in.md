@@ -204,7 +204,9 @@ Before you switch, ask your agent to replay the old pager’s past incidents wit
 
 If somebody already answered before the first scheduled page, the replay credits Oncall with no page. Ask your agent to [compare without old acknowledgements](agents.md#compare-without-old-acknowledgements) to see which extra pages and escalations the current setup projects. This read saves no report. A problem that clears before the first page can still stay quiet.
 
-**Settings → Move in → Dry runs** lists the newest 20 for administrators. Each one names people and quotes event titles, so any erasure in Oncall removes them all, and archives leave them out. Run the period again when you need it.
+Check repeats after an answer. A new ticket with the same service and key can join an open alert whose pages have stopped. The earlier answer cannot tell you who still owns it. If you need a fresh response to each ticket, keep your pager in place.
+
+**Settings → Move in → Dry runs** lists the newest 20 for administrators. Each one names people and quotes event titles, so any erasure in Oncall removes them all, and archives leave them out. Saved reports keep their original verdicts. Run the period again with the same history to get a new comparison.
 
 ## Before you trust it
 

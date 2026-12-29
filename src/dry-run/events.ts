@@ -17,8 +17,10 @@ export type OldEvent = {
   /** Each message up to the answer, and whom it went to. Counts cannot stand in for it: three messages may be
    * one person's phone in one minute, or an hour of asking. Left out, nobody knows when the old service asked. */
   asked?: {at: string; to?: string}[];
-  /** When that answer ran out and the old service asked again, if somebody else then took it up. */
+  /** When the first answer ran out and the old service asked again. */
   asked_again_at?: string;
+  /** Only a retained log can also identify a later person's action. It never replaces the first answer. */
+  follow_up?: {at: string; by?: string; closed: boolean};
   /** The old service's own record of this event has a known gap, so who answered, and when, is not known. */
   incomplete?: true;
   /** The name beside an imported service ID. */
@@ -92,21 +94,29 @@ export function importedEvents(plan: ImportPlan, period: Period): {events: OldEv
     const answered = entries('acknowledge').find(entry => !entry.agent || person(entry.agent)) ?? (closed_by === 'person' ? ended : undefined);
     const cleared = ended?.at ?? read(incident.resolved_at) ?? (incident.status === 'resolved' ? read(incident.last_status_change_at) : undefined);
     const early = !!answered && answered.at < at, answer = early ? undefined : answered, who = nameOf(answer?.agent);
-    // An acknowledgement can run out. Renewed by the same person it changed nothing. Taken up by another, it did.
-    const lapsed = answer?.agent && entries('unacknowledge').find(entry => entry.at >= answer.at && [...entries('acknowledge'), ...entries('resolve')].some(later => later.at >= entry.at && person(later.agent) && later.agent.id !== answer.agent.id));
+    // A new request can be recorded even when a handoff is not. Only a different person's
+    // own acknowledgement or close identifies them, independently of the notification recipient.
+    const notifications = entries('notify'), requested = (entry: Record<string, any>) => !['failed', 'blackout'].includes(entry.channel?.notification?.status);
+    const lapsed = answer && entries('unacknowledge').find(entry => entry.at >= answer.at);
+    const later = lapsed && answer?.agent?.id && log.find(entry => entry.at >= lapsed.at && /^(acknowledge|resolve)_log_entry$/.test(entry.type)
+      && person(entry.agent) && entry.agent.id && entry.agent.id !== answer.agent.id);
+    const askedAgainAt = lapsed && (later || notifications.some(entry => entry.at >= lapsed.at && requested(entry))) ? lapsed.at : undefined;
     // A log that never says how the incident reached its own status was cut short, or not saved at all.
     const incomplete = !log.length || early || !answer && (incident.status === 'acknowledged' || incident.status === 'resolved' && !ended);
     const until = (entry: Record<string, any>) => !answer || entry.at <= answer.at;
     // Each message, or without them each hand-over: PagerDuty asks whoever it assigns.
-    const messages = entries('notify').filter(until), handed = log.filter(entry => /^(?:assign|escalate)_log_entry$/.test(entry.type)).filter(until);
-    const asked = messages.length ? messages.filter(entry => !['failed', 'blackout'].includes(entry.channel?.notification?.status)).map(entry => ({at: entry.at as string, to: nameOf(entry.user)}))
+    // A later message still counts in the history, but cannot explain the first answer.
+    const messages = notifications.filter(until), handed = log.filter(entry => /^(?:assign|escalate)_log_entry$/.test(entry.type)).filter(until);
+    const asked = messages.length ? messages.filter(requested).map(entry => ({at: entry.at as string, to: nameOf(entry.user)}))
       : handed.flatMap(entry => (Array.isArray(entry.assignees) && entry.assignees.length ? entry.assignees : [undefined]).map((person: unknown) => ({at: entry.at as string, to: nameOf(person)})));
     return [{at, service: String(incident.service.id), service_name: String(services.get(incident.service.id) ?? incident.service.summary ?? incident.service.id),
       title: String(incident.title ?? row.name).slice(0, 300), urgency: incident.urgency === 'low' ? 'low' : 'high',
       ...(typeof incident.incident_key === 'string' && incident.incident_key ? {key: incident.incident_key.slice(0, 200)} : {}),
-      ...(answer ? {acknowledged_at: answer.at, ...(who ? {acknowledged_by: who} : {})} : {}), ...(lapsed ? {asked_again_at: lapsed.at as string} : {}),
+      ...(answer ? {acknowledged_at: answer.at, ...(who ? {acknowledged_by: who} : {})} : {}),
+      ...(askedAgainAt ? {asked_again_at: askedAgainAt} : {}),
+      ...(later ? {follow_up: {at: later.at, by: nameOf(later.agent), closed: later.type === 'resolve_log_entry'}} : {}),
       ...(cleared && cleared >= at ? {resolved_at: cleared, closed_by} : {}),
-      ...(messages.length ? {pages: messages.length} : {}), ...(messages.length || handed.length ? {escalations: entries('escalate').filter(until).length, asked: asked.map(({at, to}) => ({at, ...(to ? {to} : {})}))} : {}),
+      ...(notifications.length ? {pages: notifications.length} : {}), ...(messages.length || handed.length ? {escalations: entries('escalate').length, asked: asked.map(({at, to}) => ({at, ...(to ? {to} : {})}))} : {}),
       ...(incomplete ? {incomplete: true as const} : {})}];
   });
   return {events: checked(events, period), unreadable};
