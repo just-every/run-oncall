@@ -4,27 +4,29 @@ import { Form } from '../forms';
 import { ClientCreate,permissionAreas } from './ClientCreate';
 import { ClientPolicyNotice } from './ClientPolicyNotice';
 import { OneTimeSecret } from '../integrations/OneTimeSecret';
-import { privateKey, shortTime, type IntegrationProps } from '../integrations/catalog';
+import { privateKey, type IntegrationProps } from '../integrations/catalog';
+import { shortTime } from '../reviews/time';
 import '../integrations/integrations.css';
 
 export function AutomationSettings({state,admin,busy,run}:IntegrationProps) {
  const [clientForm,setClientForm]=useState(!(state.apiClients??[]).length),[recipientForm,setRecipientForm]=useState(false);
  const [recipient,setRecipient]=useState<{name:string;url:string;client:string}>(),[selected,setSelected]=useState('');
  const [action,setAction]=useState<{kind:'clients'|'endpoints'|'outbox';id:string;verb:'rotate'|'revoke'|'replay'}>(),[revealed,setRevealed]=useState('');
- const eventNames:Record<string,string>={trigger:'Triggered',acknowledgment:'Acknowledged',reassignment:'Reassigned',resolution:'Resolved',role:'People changed','follow-up':'Follow-up changed'},outcomes:Record<string,string>={queued:'Waiting',sending:'Sending',sent:'Sent',failed:'Failed',interrupted:'Interrupted',uncertain:'Unconfirmed',terminal:'Stopped'};
+ const eventNames:Record<string,string>={trigger:'Triggered',acknowledgment:'Acknowledged',reassignment:'Reassigned',resolution:'Resolved',role:'People changed','follow-up':'Follow-up changed'},outcomes:Record<string,string>={queued:'Waiting',sending:'Marked sending, outcome unknown',sent:'Sent',failed:'Failed',interrupted:'Interrupted',uncertain:'Unconfirmed',terminal:'Stopped'};
  const clients=state.apiClients??[],endpoints=state.apiEndpoints??[],outbox=state.apiOutbox??[],activeClients=clients.filter(c=>c.active);
  const confirmation=action&&action.kind!=='outbox'?(action.kind==='clients'?clients:endpoints).find(r=>r.id===action.id):undefined;
  return <section className="panel padded integrations" id="response-api" aria-label="API clients, recipients and outbox">
   {!admin&&<p>An administrator manages clients, recipients and delivery failures.</p>}
-  <details><summary>API clients ({clients.length})</summary><h2>API clients</h2>
+  <details><summary>API clients{admin&&` (${clients.length})`}</summary><h2>API clients</h2>
    {admin&&<ClientPolicyNotice revision={state.revision}/>}
-   {!clients.length&&<p>No API clients configured.</p>}
+   {admin&&!clients.length&&<p>No API clients configured.</p>}
    <ul className="integration-rows">{clients.map(c=><li key={c.id}><strong>{c.name}</strong><p>{c.services.map(id=>state.services.find(s=>s.id===id)?.name??'Service unavailable').join(', ')}{!c.active?' · Inactive':''}</p><details><summary>Permissions</summary><ul>{permissionAreas.filter(([area])=>c.permissions.includes(area+':read')).map(([area,label])=><li key={area}>{label} · {c.permissions.includes(area+':write')?'Read and change':'Read'}</li>)}{c.permissions.includes('grouping:write') && <li>Alert grouping · Requires service delegation</li>}</ul></details>{admin&&<details className="integration-entry-actions integration-client-actions"><summary>Client actions</summary><button disabled={busy} onClick={()=>setAction({kind:'clients',id:c.id,verb:'rotate'})}>Rotate {c.name}</button><button disabled={busy||!c.active} onClick={()=>setAction({kind:'clients',id:c.id,verb:'revoke'})}>Revoke {c.name}</button></details>}</li>)}</ul>
    {admin&&<>{clientForm||!clients.length?<ClientCreate state={state} busy={busy} run={run} onDone={()=>setClientForm(false)}/>:<button type="button" onClick={()=>setClientForm(true)}>Add client</button>}</>}
    <a className="integration-link" href="/docs/response-api">API reference</a>
   </details>
-  <details><summary>Recipients ({endpoints.length})</summary><h2>Recipients</h2>
-   {!endpoints.length&&<p>No recipients approved. Incident changes send nothing.</p>}
+  <details><summary>Recipients{admin&&` (${endpoints.length})`}</summary><h2>Recipients</h2>
+   {admin&&!endpoints.length&&<p>No recipients approved for response events.</p>}
+   {!admin&&<p>Only administrators can see approved recipients.</p>}
    <ul>{endpoints.map(e=><li key={e.id}><strong>{e.name}</strong><p>{e.url}{!e.active?' · Inactive':''}</p>{admin&&<details className="integration-entry-actions"><summary>Recipient actions</summary><button disabled={busy} onClick={()=>setAction({kind:'endpoints',id:e.id,verb:'rotate'})}>Renew {e.name}</button><button disabled={busy||!e.active} onClick={()=>setAction({kind:'endpoints',id:e.id,verb:'revoke'})}>Revoke {e.name}</button></details>}</li>)}</ul>
    {admin&&(!activeClients.length?<p>Create a client to approve a recipient.</p>:recipientForm||!endpoints.length?<Form busy={busy} label="Approve" onSubmit={async data=>{setRecipient({name:data.name,url:data.url,client:selected||activeClients[0].id});return false;}}>
     <label className="field">Name<input name="name" required maxLength={100}/></label><label className="field">Address<input name="url" type="url" required maxLength={1000}/></label>
@@ -35,9 +37,23 @@ export function AutomationSettings({state,admin,busy,run}:IntegrationProps) {
     if(await run('/api/automation/endpoints',{...recipient,services:client?.services,key,approve:true},'Recipient approved')){setRecipient(undefined);setRecipientForm(false);setRevealed(key);}
    }}>{recipient.name} at {recipient.url} will receive signed incident events for {clients.find(c=>c.id===recipient.client)?.services.map(id=>state.services.find(s=>s.id===id)?.name).join(', ')}: event type, operation and incident identifiers, service, revision, state and time. Approve this recipient?</InlineConfirm>}
   </details>
-  <details><summary>Outbox ({outbox.length})</summary><h2>Outbox</h2>{admin&&<button disabled={busy} onClick={()=>run('/api/automation/dispatch',{},'Outbox checked')}>Send next now</button>}
-   {!outbox.length&&<p>No outbound events yet.</p>}
-   <ul>{outbox.slice().reverse().map(o=><li key={o.id}><strong>{state.incidents.find(i=>i.id===o.incident)?.title??eventNames[o.event]}</strong><p>{eventNames[o.event]} · {outcomes[o.status]} · {shortTime(o.due)} · {o.attempts} attempts</p><p>{({ 'receiver-refused':'The recipient refused this event.', 'network-ambiguous':'Delivery could not be confirmed.', 'receiver-failed':'The recipient could not accept this event.', 'budget-exhausted':'Delivery attempts are exhausted.', 'accepted':'The recipient accepted this event.' } as Record<string,string>)[o.history.at(-1)?.reason??'']}</p>{admin&&['failed','uncertain','interrupted','terminal'].includes(o.status)&&<button disabled={busy||o.attempts>=5} onClick={()=>setAction({kind:'outbox',id:o.id,verb:'replay'})}>Authorize replay {o.event}</button>}</li>)}</ul>
+  <details><summary>Outbox{admin&&` (${outbox.length})`}</summary><h2>Outbox</h2>
+   {admin ? <p>The scheduled run can try waiting events and retry failed ones even with paging off. Held events cannot go out automatically. An attempt is recorded before handoff. Sent means the receiving system accepted the event. Human acknowledgment is separate.</p>
+    : <p>Only administrators see individual events. <a href="/settings/readiness">Check scheduled work in Readiness</a>.</p>}
+   {admin&&<button disabled={busy} onClick={()=>run('/api/automation/dispatch',{},'Outbox checked')}>Send next now</button>}
+   {admin&&!outbox.length&&<p>No outbound events yet.</p>}
+   <ul>{outbox.slice().reverse().map(o=>{
+    const pending=['queued','failed'].includes(o.status), held=pending&&!o.authorized;
+    const last=o.history.at(-1);
+    const when=pending&&!held
+     ? Number.isFinite(Date.parse(o.due))?`Due ${shortTime(o.due)}`:'Due time unknown'
+     : `Updated ${shortTime(last?.at??o.at)}`;
+    return <li key={o.id}><strong>{state.incidents.find(i=>i.id===o.incident)?.title??eventNames[o.event]}</strong>
+     <p>{eventNames[o.event]} · {held?'Held':outcomes[o.status]} · {when} · {o.attempts} {o.attempts===1?'attempt':'attempts'}</p>
+     <p>{({ 'receiver-refused':'The recipient refused this event.', 'network-ambiguous':'Delivery could not be confirmed.', 'receiver-failed':'The recipient could not accept this event.', 'budget-exhausted':'Delivery attempts are exhausted.', 'accepted':'The recipient accepted this event.' } as Record<string,string>)[last?.reason??'']}</p>
+     {admin&&['failed','uncertain','interrupted','terminal'].includes(o.status)&&<button disabled={busy||o.attempts>=5} onClick={()=>setAction({kind:'outbox',id:o.id,verb:'replay'})}>Authorize replay {o.event}</button>}
+    </li>;
+   })}</ul>
   </details>
   {action&&<InlineConfirm action={action.verb==='rotate'?'Rotate key':action.verb==='revoke'?'Revoke key':'Authorize replay'} keep="Cancel" busy={busy} onCancel={()=>setAction(undefined)} onConfirm={async()=>{
    const record=action.kind==='outbox'?outbox.find(o=>o.id===action.id):confirmation;if(!record)return;

@@ -311,6 +311,8 @@ For email-link sign-in, use a SendGrid account enabled for sending. Complete its
 
 ### Update a hosted installation
 
+An update keeps pending work in the same store. A quiet startup tells you nothing about the next scheduled run. Check [what could go out before your shift](readiness.md#before-your-shift), including retries from earlier alerts and response events for approved integrations.
+
 Keep this checkout's `.rer/deploy/` records. Back up the hosted database first, from this checkout with the private file the installation was deployed with. The database name comes from the deployment record:
 
 ```sh
@@ -372,7 +374,7 @@ issuing the [private URL described above](#owner-access-without-email). Keep tha
 
 Email sign-in links and invitations return `503 mail_unavailable`. Existing
 workspace members can still use their installation-local passwords. Schedules,
-incident coordination and public pages keep working. With no mail sender, no email pages leave. A connected text relay can still page the installation owner.
+incident coordination and public pages keep working. With no mail sender, no email pages leave. A connected text relay can still page the installation owner. [Response events](response-api.md) can go to approved recipients even with both paging channels off.
 
 To enable mail, choose `sendgrid`, `resend`, `cloudflare` or `rer` and supply
 `MAIL_FROM` and `MAIL_API_KEY`. The direct providers also accept their native

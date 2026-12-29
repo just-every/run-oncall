@@ -5,12 +5,27 @@ Open **Settings → Readiness** as a current workspace member. The read-only
 sessions have no access; stakeholders cannot read it. Refresh reads a new
 observation. It sends nothing, starts no timer and changes no configuration.
 
+## Before your shift
+
+From **On call**, choose **check the next scheduled run**. In **Settings → Readiness**, press **Refresh readiness** and check the observation time. Starting an updated installation makes no paging attempt by itself. On the same store, the first minute job can pick up earlier work, including retries from an escalation that already ended. Restoring an [archive](data.md) instead holds pending work inactive.
+
+**Next scheduled run** shows what is due now, what else falls due by the next full minute and what waits longer. A late run, new work or a change in eligibility can change the result. There is no heartbeat here to confirm when the job will run. **Unknown** means the source could not be read.
+
+- **Email pages and owner texts** count waiting retries separately. Work can wait with its sender off. Stopping high-urgency email for one address leaves other rules and owner texts unchanged. A configured relay may be tried even before it has accepted a text.
+- **Alert checks** can start pages or check an answer, a handover or the end of a hold. An owner warning can also be generated during the run, even with no text retry waiting. These counts cannot predict recipients or message totals.
+- **Response events** can go to approved integrations even with both paging channels off. The count covers queued and retryable failed events marked authorized. The job handles up to ten operations and checks authority again before sending. Administrators can inspect **Settings → Integrations → Outbox**. Inspecting the list requires no dispatch or replay.
+
+Open an alert under **Alerts → Who this alert goes to** to check the page log. A waiting record can have zero attempts. An attempt can fail or lose its reply, so a message may already have arrived. A sender or receiver accepting it cannot establish delivery to a person or their acknowledgment. A record marked **sending** can be interrupted before handoff. Old page claims can return to the retry queue. An expired response-event lease becomes uncertain and does not automatically retry.
+
+The protected `GET /api/readiness` report exposes these counts in `scheduledContact`. `dueByNextMinute` includes `dueNow`. Each pending record with at least one earlier attempt counts once in `withAttempts`. An unreadable queue is `null`. This view covers pages and response events. It does not check other activity such as provider connection cleanup.
+
 Pager coverage reports email and texts separately using the same state as
 `GET /api/paging/channels`. Email can be on for the owner or all selected
 recipients. Text status reflects the relay configuration and the latest
 recorded relay result that established availability, required owner mobile
-confirmation or reported that the platform had no text provider. A newly
-configured relay shows as waiting for its first result. Keep your existing
+confirmation or reported that the platform had no text provider. With email
+off and a configured relay whose availability is unconfirmed, `pagerCoverage`
+reports `paging: "unknown"` and `sender: null`. The relay can still be tried. Keep your existing
 pager authoritative. Live acceptance requires an authorized real-phone drill.
 OC-054 remains PARTIAL.
 
@@ -97,7 +112,7 @@ the installation and storage; they are not an independent availability monitor.
 - **Main/standby authority:** the installation's workspace revision and single local authority. No standby, authority lease or split-site fencing is provided.
 - **Configuration freshness:** last retained accepted schedule, service and policy change from retained configuration audit and permanent audit, with separate ages and current counts. Missing history is unknown. There is no freshness threshold or configuration synchronization guarantee.
 - **Delivery backlog:** unfinished queued/sending/failed response-event deliveries against the existing 1,000-slot capacity. Failed, uncertain, interrupted and terminal outcomes are reported separately. This is not a paging queue. Reading it never dispatches work.
-- **Pages waiting to be sent:** emails and texts that the mail service or the text relay has not taken, since when, and whether the owner is told by text if mail stops. It is degraded while email paging is on and no text can reach the owner.
+- **Pages waiting to be sent:** waiting email and text records and the oldest wait. The text warning for stalled mail describes a possible fallback. The legacy `ownerToldByText` indicator is false if either channel is off, true if the configured relay last reported accepting a text, and `null` if its availability is unconfirmed. It cannot tell you whether the owner received a warning.
 - **Room for people's records:** how much of the 1 MB for incidents, notes, rotas, settings and their history is used. It is degraded from 80 per cent and failing when full. New records and changes are then refused; alarms, pages and answers are not. [Export a copy](data.md) before that.
 - **Failed obligations:** recorded no-sender obligations and unanswered records, overdue unfired deadlines, fired deadlines without a target, failed workflow steps, interrupted work and uncertain outcomes or expired running leases. An acknowledgment is coordination, not evidence that a phone received a page. Alert ages use retained admission times when available; otherwise they stay unknown.
 

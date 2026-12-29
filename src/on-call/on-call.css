@@ -20,6 +20,7 @@
 .oc-open-line strong { color:var(--oc-now-ink); }
 .oc-open-line a, .oc-band-rota h3 a { text-underline-offset:3px; }
 .oc-oncall > [data-paging-lead] { margin-bottom:18px; padding:10px 14px; color:var(--oc-ink-soft); background:var(--oc-paper-deep); border-radius:6px; font-size:14px; }
+.oc-oncall > .oc-shift-check { margin-bottom:18px; }
 .oc-open-line p + p { margin-top:6px; }
 .oc-rota-list { display:grid; margin-bottom:20px; border:1px solid var(--oc-line); border-radius:var(--oc-radius-card); background:var(--oc-surface); box-shadow:var(--oc-shadow-card); }
 .oc-rota-row + .oc-rota-row { border-top:1px solid var(--oc-line); }

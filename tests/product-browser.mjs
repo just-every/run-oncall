@@ -1,4 +1,5 @@
 import {alertNotificationRunBrowser} from './alert-notification-run-browser.mjs';
+import {shiftStart} from './shift-start.mjs';
 // Owner fault regression: synthetic data through the emitted Worker and browser doors.
 async function ownerFaultsBrowser(page,context,worker) {
  const request=async(path,data,status=200,cookie)=>{
@@ -1631,6 +1632,7 @@ try {
  }
  }
  if(!['sender-setup','response-policy','imported-email','events-source','accessibility','triage','limitations','roles','move-in-guide','support-start','readable-times','rota-timeline','owner-faults','move-in','workspace-links','alert-run'].includes(focused))await readinessBrowser(page,context,!focused)
+ if(!focused||focused==='readiness')await shiftStart(browser)
  if(!focused)await importedEmailBrowser(page,context,worker)
  if(!focused)await responseReportBrowser(browser)
  if(!focused)await eventsSourceBrowser(page,context)

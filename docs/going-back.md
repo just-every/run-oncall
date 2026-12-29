@@ -26,7 +26,7 @@ Put the notice date in a calendar, a month ahead. If one of these is still missi
 
 ## Put back an earlier version of Oncall
 
-An update pages nobody by itself, and neither does putting back an earlier version on the same store.
+Starting a different version on the same store makes no paging attempt by itself. The next scheduled run can still retry an earlier page. Even with paging off, queued response events can go to approved integrations. Before switching versions, [check the waiting work in Readiness](readiness.md#before-your-shift).
 
 **Back to 0.5.100** requires no migration. Run 0.5.100 on the same stores and bindings. Keep saved answers, monitor events and rota edits. Check incident links and each open alert after answering. The older grouping can misstate who still needs an answer. Use the first accepted clear per alert generation for shifts and verify repeated rota times in UTC. Do not rewind data, repeat imports, replay acknowledgements or resend pages.
 
@@ -78,4 +78,4 @@ Every earlier version below has the same limit once an incident has risen by its
 3. **Wait until no page is waiting.** **Settings → Readiness** shows none under **Pages waiting to be sent**, and no open alert is still being escalated. The earlier version gives up a page whose first try failed, sends what waits for the Business relay as one page for every alert, and pages no third person. It also counts an alert as answered with its outage when this version pages it again because the person who answered could not be told. If you cannot wait, tell those people yourself and acknowledge the alerts.
 4. **Get people's records under 1 MB.** **Settings → Readiness** shows less than 100 per cent under **Room for people’s records**. Above it, the earlier version refuses more than this one does. [Export everything](data.md#export-everything), then erase what you no longer need under **Settings → Archive**.
 
-Export a copy with the earlier version once it runs. It refuses to restore an archive that this version made while one of the first two settings was on, or that holds an alert which had a third step or an incident that a later alert of its outage joined. Updating again later pages nobody either. Choose both settings again then.
+Export a copy with the earlier version once it runs. It refuses to restore an archive that this version made while one of the first two settings was on, or that holds an alert which had a third step or an incident that a later alert of its outage joined. When updating again later, check pending work and choose both settings again.

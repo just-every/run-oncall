@@ -29,7 +29,7 @@ export const consentPage = (own: boolean) => privatePage('High-urgency email · 
 <p>${own ? 'High-urgency alerts are mailed to this address. Confirm that you read it, and each of those mails carries a private link that signs you in once, so you can answer.'
   : 'Get an email when you’re paged for a high-urgency alert. Each email includes the alert title, service and a link.'} They come from the address that sent you this link: let it make a sound on your phone at night, also when the phone is on silent.</p>
 <p id="times"></p>
-<p>This choice applies only to the address that received this link. Keep the link to stop these pages later.${own ? ' If you did not expect to be paged, stop them now.' : ''}</p>
+<p>This choice covers high-urgency email pages for this address only. Stopping them leaves other rules and texts to the installation owner unchanged. Keep the link to stop these pages later.${own ? ' If you did not expect to be paged, stop them now.' : ''}</p>
 <div hidden><button value="on">${own ? 'Confirm this mailbox' : 'Turn on email pages'}</button><button value="off">Stop email pages</button></div>
 <p role="status"></p><noscript>Enable JavaScript to save your choice.</noscript>`, `
 const token=location.hash.slice(1), actions=document.querySelector('article div'), statusLine=document.querySelector('[role=status]')
@@ -51,7 +51,7 @@ for(const button of actions.children) button.onclick=async()=>{
   for(const item of actions.children)item.disabled=true
   try{
     const {enabled}=await send(button.value)
-    statusLine.textContent=enabled?'${own ? 'Mailbox confirmed. Your next page mail can sign you in.' : 'High-urgency email pages are on.'}':'High-urgency email pages are off.'
+    statusLine.textContent=enabled?'${own ? 'Mailbox confirmed. Your next page mail can sign you in.' : 'High-urgency email pages are on.'}':'High-urgency email pages are off for this address. Other rules and owner texts are unchanged.'
     actions.firstElementChild.hidden=true
     actions.hidden=!enabled
   }catch{statusLine.textContent='Choice not saved. Check the original link or ask for a new one.'}

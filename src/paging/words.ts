@@ -14,9 +14,9 @@ export const pagingEnabled = (state: PagingChannels) => pagingSender(state) !== 
 export function textPagingLine(text: PagingChannels['text']) {
   switch (text) {
     case 'on': return 'Texts are on via the relay for the installation owner.';
-    case 'owner-phone-required': return 'The owner has not confirmed a mobile.';
-    case 'unavailable': return 'Texts are not set up on the platform yet.';
-    case 'unverified': return 'Text relay is configured. Waiting for the first page result.';
+    case 'owner-phone-required': return 'The text relay last asked the owner to confirm a mobile. The next run may still try the relay.';
+    case 'unavailable': return 'The relay last reported texts unavailable. The next run may still try the relay.';
+    case 'unverified': return 'The text relay is configured for the owner. No result has confirmed availability yet.';
     case 'not-configured': return 'Text paging is off.';
   }
 }
@@ -32,9 +32,8 @@ export function pagingChannels(state: PagingChannels) {
 export function mailSilence(state: PagingChannels) {
   if (!state.email) return '';
   switch (state.text) {
-    case 'on': return ' If mail stops working, the owner is told by text.';
-    case 'unverified': return ' If mail stops working, the owner is told by text. No text has been accepted here yet.';
-    default: return ' If mail stops working, nobody is told, because no text can reach the owner. Pages wait and the alert page says so.';
+    case 'not-configured': return ' If mail stops working, nobody is told by text. Check the alert for waiting pages.';
+    default: return ' If mail stops working, the next run may try to warn the owner by text.';
   }
 }
 
@@ -46,13 +45,13 @@ const few = (rows: {name: string}[]) => rows.slice(0, 3).map(row => row.name).jo
 /** Who wakes people here: what this installation can send now and what has been tried, never what is merely switched on. */
 export function pagingLine({services}: PagingStanding, date = (at: string) => at.slice(0, 10)) {
   const reached = services.filter(row => row.by.length);
-  if (!reached.length) return 'Oncall cannot page anybody yet. Keep your other pager: it wakes people, and Oncall records who is on call.';
+  if (!reached.length) return 'No service shows a reachable responder for a new high-urgency alert. Keep your other pager.';
   const by = ['email', 'text'].filter(channel => reached.some(row => row.by.some(used => used === channel))).join(' and ');
   const missing = services.filter(row => !row.by.length), untried = reached.filter(row => !row.answered), open = missing.length + untried.length;
-  const start = `Oncall pages people by ${by}. It does not phone.`;
+  const start = `New high-urgency alerts can trigger pages by ${by}. Phone calls are unavailable.`;
   if (!open) return `${start} Somebody answered a page for every service, the longest ago on ${date(reached.map(row => row.answered!).sort()[0])}.`;
   return [start, open === services.length ? 'Keep your other pager.' : `Keep your other pager for ${open} of ${services.length} services.`,
-    ...missing.length ? [`Nobody is paged for: ${few(missing)}.`] : [], ...untried.length ? [`No page answered yet for: ${few(untried)}.`] : []].join(' ');
+    ...missing.length ? [`No reachable responder for ${few(missing)}.`] : [], ...untried.length ? [`No page answered yet for ${few(untried)}.`] : []].join(' ');
 }
 
 export function coverageReason(state: PagingChannels, line: string) {

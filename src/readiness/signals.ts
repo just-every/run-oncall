@@ -5,10 +5,10 @@ import {obligationMeasurements} from './obligations';
 import {authoredLimit} from '../workspace-profile';
 import {storedAuthoredBytes} from '../workspace-store';
 import {mailSilence,type PagingChannels} from '../paging/words';
-import type {Signal,SignalState} from './types';
+import type {ScheduledContact,Signal,SignalState} from './types';
 
 type Measurement={state:SignalState;values:Signal['values'];at:string|null;reason:string};
-export async function readinessSignals(db:D1Database,now:number,channels:PagingChannels):Promise<Signal[]> {
+export async function readinessSignals(db:D1Database,now:number,channels:PagingChannels|null,contact:Promise<ScheduledContact>):Promise<Signal[]> {
  const observedAt=new Date(now).toISOString();
  const work=readinessWork(db);
  const definitions:{id:string;name:string;read:()=>Promise<Measurement>}[]=[
@@ -65,13 +65,16 @@ export async function readinessSignals(db:D1Database,now:number,channels:PagingC
    const unfinished=rows.filter(row=>['queued','sending','failed'].includes(row.status)),failed=count('failed'),uncertain=count('uncertain'),interrupted=count('interrupted'),terminal=count('terminal');
    const oldestAt=oldest(unfinished.map(row=>row.at));
    return {state:failed||uncertain||terminal||unfinished.length>=deliveryCapacity?'failing':unfinished.length||interrupted?'degraded':'ok',at:oldestAt,
-    values:{unfinished:unfinished.length,capacity:deliveryCapacity,availableSlots:Math.max(0,deliveryCapacity-unfinished.length),queued:count('queued'),sending:count('sending'),failed,uncertain,interrupted,terminal,oldestUnfinishedAt:oldestAt},reason:'Response-event outbox slots, separate from paging. Failed work consumes a slot; uncertain and interrupted outcomes remain visible outside that count. This read dispatches nothing.'};
+    values:{unfinished:unfinished.length,capacity:deliveryCapacity,availableSlots:Math.max(0,deliveryCapacity-unfinished.length),queued:count('queued'),sending:count('sending'),failed,uncertain,interrupted,terminal,oldestUnfinishedAt:oldestAt},reason:'Response events can go to approved recipients even with paging off. Queued, sending and failed events occupy slots. Uncertain, interrupted and stopped events do not retry automatically. Reading this list sends nothing.'};
   }},
   {id:'waiting-pages',name:'Pages waiting to be sent',read:async()=>{
-   const {n,at}=(await db.prepare("SELECT COUNT(*) AS n,MIN(created_at) AS at FROM oc_page_deliveries WHERE status='retry' AND (id GLOB 'email:*' OR id GLOB 'sms:*')").first<{n:number;at:number|null}>())!;
-   const since=at===null?null:new Date(at).toISOString(),told=channels.text==='on'||channels.text==='unverified';
-   return {state:n?'failing':channels.email&&!told?'degraded':'ok',at:since,values:{waiting:n,oldestWaitingAt:since,ownerToldByText:told},
-    reason:'Emails and texts that the mail service or the text relay has not taken. They are sent once it does, while nobody has answered the alert.'+(channels.email?mailSilence(channels):' Email paging is off.')};
+   const {pages}=await contact;
+   if(!pages||!channels)throw Error('Page observations unavailable');
+   const n=pages.email.pending+pages.text.pending, since=oldest([pages.email.oldestWaitingAt,pages.text.oldestWaitingAt]);
+   // The legacy field describes relay availability, never a receipt for a warning.
+   const fallback=!channels.email||channels.text==='not-configured'?false:channels.text==='on'?true:null;
+   return {state:n?'failing':channels.email&&!fallback?'degraded':'ok',at:since,values:{waiting:n,oldestWaitingAt:since,ownerToldByText:fallback},
+    reason:'Waiting pages may have no attempts yet. If a sender gave no answer, the page may already have arrived. Each retry depends on the channel, alert and current rules.'+mailSilence(channels)};
   }},
   {id:'records',name:'Room for people’s records',read:async()=>{
    const usedBytes=await storedAuthoredBytes(db),percentUsed=Math.floor(usedBytes/authoredLimit*100);

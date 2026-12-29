@@ -6,6 +6,11 @@
 .readiness-intro p {margin:0;max-width:65ch;}
 .readiness button {flex:none;font-size:15px;}
 .readiness .readiness-coverage {margin:0;}
+.readiness-scheduled dl {margin:16px 0;}
+.readiness-scheduled dl div {border-top:1px solid var(--oc-line);padding:8px 0;}
+.readiness .readiness-scheduled dt {font-weight:650;color:inherit;}
+.readiness-scheduled p:last-child {margin:0;}
+@media(max-width:600px){.readiness .readiness-scheduled dl div {grid-template-columns:1fr;gap:2px;}}
 .readiness-monitor .intake-actions {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;}
 .readiness-release {display:grid;gap:8px;margin:16px 0;}
 .readiness dl div {display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,2fr);gap:12px;}

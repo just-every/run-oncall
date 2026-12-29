@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {useWorkspaceContext} from '../app/shell/WorkspaceContext';
 import type {HostingChecks, InstallationDependency, Readiness} from './types';
 import {MonitorAddress} from './MonitorAddress';
+import {ScheduledContactPanel} from './ScheduledContactPanel';
 import './readiness.css';
 import {shortTime} from '../reviews/time';
 
@@ -22,6 +23,11 @@ const hostingStateLabel:Record<HostingChecks[keyof HostingChecks]['state'],strin
  'signed-in':'Signed in as owner','owner-session-required':'Owner session needed',
  'not-done':'Not done','not-applicable':'Not required here',
 };
+function textWarning(contact:Readiness['scheduledContact']) {
+ if(!contact)return 'Unknown';
+ if(!contact.emailConfigured)return 'Email off';
+ return contact.textRelayConfigured?'May be attempted':'No relay';
+}
 function HostingStatus({checks}:{checks:HostingChecks}) {
  if(checks.identity.state==='not-applicable')return <p>{checks.identity.detail}</p>;
  return <ul className="readiness-hosting">{(Object.keys(hostingLabels) as (keyof HostingChecks)[]).map(id=>{
@@ -51,10 +57,12 @@ function ReadinessPage({admin}:{admin:boolean}) {
   return ()=>abort.abort();
  },[version]);
  return <div className="readiness">
-  <div className="readiness-intro"><p>Release evidence and current durable observations.</p><button disabled={loading} onClick={()=>setVersion(v=>v+1)}>Refresh readiness</button></div>
+  <div className="readiness-intro"><p>{report && <>Observed <time dateTime={report.observedAt}>{shortTime(report.observedAt)}</time>. </>}Refreshing sends nothing.</p><button disabled={loading} onClick={()=>setVersion(v=>v+1)}>Refresh readiness</button></div>
   {loading&&<p role="status">Reading readiness…</p>}
   {error&&<p role="alert">{error}</p>}
   {report&&<>
+   {report.scheduledContact ? <ScheduledContactPanel report={report} admin={admin}/>
+    : <p role="alert">This report does not include the next scheduled run. Pending contact is unknown.</p>}
    <section className="panel padded readiness-coverage" aria-labelledby="coverage-title" data-coverage={report.pagerCoverage.state}>
     <h2 id="coverage-title">Pager coverage: {report.pagerCoverage.state}</h2><p>{report.pagerCoverage.reason}</p>
    </section>
@@ -86,7 +94,9 @@ function ReadinessPage({admin}:{admin:boolean}) {
    <section aria-labelledby="signals-title"><h2 id="signals-title">Independent health signals</h2><p>These observations share this installation’s storage. They are separate reads, not an independent external watch.</p>
     <div className="readiness-signals">{report.signals.map(signal=><article className="panel padded" key={signal.id} data-readiness-signal={signal.id}>
      <div className="readiness-signal-title"><h3>{signal.name}</h3><strong data-state={signal.state}>{label(signal.state)}</strong></div>
-     <p>{signal.reason}</p><dl>{Object.entries(signal.values).map(([key,value])=><div key={key}><dt>{label(key)}</dt><dd>{display(value)}</dd></div>)}</dl>
+     <p>{signal.reason}</p><dl>{Object.entries(signal.values).map(([key,value])=>key==='ownerToldByText'
+      ? <div key={key}><dt>Text warning if mail stalls</dt><dd>{textWarning(report.scheduledContact)}</dd></div>
+      : <div key={key}><dt>{label(key)}</dt><dd>{display(value)}</dd></div>)}</dl>
      <p className="readiness-observed">Observed <time dateTime={signal.observedAt}>{shortTime(signal.observedAt)}</time><br/>Age of known relevant record: {signal.ageSeconds===null?'Unknown':signal.ageSeconds.toLocaleString()+' seconds'}</p>
     </article>)}</div>
    </section>

@@ -2,7 +2,7 @@
 
 Oncall pages by mail and text and makes no telephone calls. Run it beside a pager that rings until your company is content without one.
 
-Oncall pages from a [hosted installation](getting-started.md#host-for-your-team) with a mail sender. A copy on your own computer pages nobody, whatever mail settings you give it.
+A [hosted installation](getting-started.md#host-for-your-team) can use a mail sender for email pages and a separate relay for texts to the owner. Turning off email leaves text rules and [response events](response-api.md) unchanged. Before a shift or after an update, [check what could go out](readiness.md#before-your-shift).
 
 ## Before your first night
 
@@ -14,7 +14,7 @@ Oncall does not watch your site itself. You need a monitor that notices a fault 
 4. Rehearse with a **critical** event: a warning has low urgency and does not use a high-urgency rule. Watch the mail arrive on each phone, open its link there and sign in. Let the first person stay silent once, so you see the backup's page too.
 5. Rehearse once while people sleep, in a week they have agreed to. A mail that rings by day may not wake somebody at night, and Oncall has nothing louder. Somebody it does not wake should not be first or second at night: keep a pager that calls for those nights. Let a [monitor outside Oncall](#watch-oncall-from-outside) call somebody when nobody answers.
 
-A due page leaves on the next full minute. Each person gets one mail per rule. Someone who sleeps heavily can be [mailed again](#mail-somebody-again-until-they-answer). If the backup stays silent too, the run ends and nobody else is paged until the rota changes hands. Let the sender's mail ring at night in your phone's own settings.
+The minute job checks due pages. Each matching email rule can start a page. Someone who sleeps heavily can be [mailed again](#mail-somebody-again-until-they-answer). If the backup stays silent too, the run ends and nobody else is paged until the rota changes hands. Let the sender's mail ring at night in your phone's own settings.
 
 ## Answer a page
 
@@ -56,18 +56,18 @@ Pages keep going out while a request is open. Changing the person, their contact
 
 `GET /health` and `GET /api/paging/channels` report `email: "team"` for the configured Business sender. This describes capability only.
 
-The line at the top of every page says who wakes people here, and [Readiness](readiness.md) and `GET /api/paging/standing` report the same. Oncall works it out from what it can do now, service by service:
+The line at the top of every page reports coverage for a new high-urgency alert, as do [Readiness](readiness.md) and `GET /api/paging/standing`. For earlier alerts, retries and independent response events, [check the next scheduled run](readiness.md#before-your-shift). Oncall works out coverage service by service.
 
 | What Oncall finds | What the line says |
 | --- | --- |
-| Nobody on call can be paged for any service | Oncall cannot page anybody yet. Keep your other pager. |
+| Nobody on call can be paged for any service | No service shows a reachable responder for a new high-urgency alert. Keep your other pager. |
 | Some services reach nobody now | Keep your other pager for those services, by name. |
 | A service reaches somebody, and nobody has answered a page yet | Keep your other pager for that service, by name. |
 | Somebody Oncall paged has answered for every service | Oncall pages people, by which channel, and how long ago the oldest answer was. |
 
 A page counts as answered when its sender accepted it and the person it went to acknowledged the alert or its incident themselves. An agent's acknowledgment does not count. Changing the escalation of a service asks for a new test. An answered page shows that the way worked that day. It does not measure delivery, and Oncall sends mail and texts only: it never phones. When to give up the other pager stays your decision.
 
-The scheduled job processes due email rules each minute and sends one page for each. A page that did not go out is [sent again](#when-a-page-does-not-go-out) at Oncall's own times; the retry wait and maximum attempts saved with an escalation policy do not change that. When an alert's email and text rules have the same due time, email goes first. A saved escalation policy controls when the next step begins and whether it pages the primary again or the backup. It can also name [one more person](#name-one-more-person-when-nobody-answers). When the rota changes hands while an alert is open and unanswered, also after its last step, the person who is first on call from then on is paged once. That covers alerts the rota pages, not one that a rule or a person gave to somebody by name, and nobody whom the same alert already paged or pages at a step still to come. A dry run leaves these pages out. Rules whose delay falls outside their step are skipped. When there is no saved policy, the assigned person's matching rules run as one step. When a later trigger raises an open alert from low to high urgency, the high-urgency rules start from that trigger, at the first step of the same escalation policy. Low-urgency pages already sent stay in the log and pending ones stop. An acknowledged, resolved or recovered alert gets no new pages. Acknowledgment, resolution or source recovery stops later pages. The email contains the alert title, service, urgency, a link to the alert and the evidence link its source sent, if any. Someone without a sign-in can still open that evidence where the other tool allows it. The alert's delivery log shows the provider outcome, including refusal or failure.
+The scheduled job checks due rules and [waiting retries](#when-a-page-does-not-go-out) each minute. Page retries use Oncall's own timing regardless of the retry wait and maximum attempts saved with an escalation policy. When an alert's email and text rules have the same due time, email goes first. A saved escalation policy controls when the next step begins and whether it pages the primary again or the backup. It can also name [one more person](#name-one-more-person-when-nobody-answers). When the rota changes hands while an alert is open and unanswered, also after its last step, the person who is first on call from then on is paged once. That covers alerts the rota pages, not one that a rule or a person gave to somebody by name, and nobody whom the same alert already paged or pages at a step still to come. A dry run leaves these pages out. Rules whose delay falls outside their step are skipped. When there is no saved policy, the assigned person's matching rules run as one step. When a later trigger raises an open alert from low to high urgency, the high-urgency rules start from that trigger, at the first step of the same escalation policy. Low-urgency pages already sent stay in the log and pending ones stop. An acknowledged, resolved or recovered alert gets no new pages. Acknowledgment, resolution or source recovery stops later pages. The email contains the alert title, service, urgency, a link to the alert and the evidence link its source sent, if any. Someone without a sign-in can still open that evidence where the other tool allows it. The alert's delivery log shows the provider outcome, including refusal or failure.
 
 ### Name one more person when nobody answers
 
@@ -132,13 +132,13 @@ An earlier version of Oncall does not know this setting: see [what to do before 
 
 ### When a page does not go out
 
-An email that the mail service did not take, or a text that the text relay did not take, waits with status `retry`, and Oncall tries it again while its alert waits for somebody. The escalation goes on meanwhile, so the next person is paged at their own time, and nobody it passed is left out: each person whose page waited still gets it. That includes somebody who was first on call when the page was due and has handed over since. The person who is first on call now is paged too, once.
+A page marked `retry` is waiting. It can have zero attempts, a failed attempt or an unknown outcome. If the sender's answer was lost, the page may already have arrived. With its channel off, a page can stay in the store until the channel returns. Oncall checks eligibility again before trying it. The escalation can advance or end while the page waits. A retry can still go to someone whose shift has ended, even when the new primary gets a separate page.
 
 What waits for one person about one alert, or about [one outage](#one-page-for-an-outage), goes out as one page, whatever it waits for. The worst alert leads it, and a page of a later step goes instead of an earlier one. The page is tried on its own clock, and a new alert of the same outage joins it. A new alert that is worse is sent at once.
 
 | What the mail service or the text relay did | What Oncall does |
 | --- | --- |
-| Took the message | Nothing more. The page is sent. |
+| Took the message | The log records sender acceptance. Delivery to a person is still unconfirmed. |
 | Answered with an error (a 5xx status), asked Oncall to slow down (429), or the Business relay gave no answer about the address | Tries again the next minute. When the text relay names a time, Oncall waits until then. |
 | Gave no answer after the message was handed over: a time-out (also one reported by a gateway, HTTP 504 or 524 from the text relay), a lost connection, a missing receipt, or Oncall was interrupted | Tries again after 1 minute, then after 2, then every 5 minutes. A text goes every 30 minutes [after its first hour](#a-text-whose-answer-is-lost). The first message may have arrived, so somebody can get the page twice. That is a smaller harm than nobody hearing. |
 | Refused the address, the number, the sender or the key | Does not try again. The page log gives the reason. |

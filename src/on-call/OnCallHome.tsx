@@ -19,6 +19,7 @@ export function OnCallHome({state, actor, value}: {state: State; actor: Member; 
     <OpenLine state={state}/>
     <MissedAcknowledgments state={state} openOnly/>
     <PagerNotice {...paging}/>
+    <p className="oc-shift-check">Before your shift, <a href="/settings/readiness">check the next scheduled run</a>. Response events can go out even with paging off.</p>
     <UnreachableNotice revision={state.revision}/>
     {actor.role === 'admin' && <SignInGaps revision={state.revision}/>}
     {value && !value.rotas.length && !value.unrostered.length && <section className="oc-card"><h2>Start with a service</h2>{actor.role==='admin'?<Link className="oc-button" to={'/settings/services' as any}>Add service</Link>:<p>A workspace administrator can add a service for your rota.</p>}</section>}

@@ -4,21 +4,30 @@ import {readinessMember} from './authority';
 import {readinessMatrix} from './observations';
 import {installationChecklist} from './matrix';
 import {readinessSignals} from './signals';
+import {scheduledContact} from './scheduled';
 import {observeSignInMail} from './sign-in-mail';
 import {hostingChecks} from './hosting';
 import type {MatrixRow, Readiness} from './types';
-import {readPagingChannels} from '../paging/channels';
+import {pagingInputs, readPagingChannels} from '../paging/channels';
 import {pagingStanding} from '../paging/standing';
-import {coverageReason, pagingChannels, pagingEnabled, pagingLine, pagingSender, standingUnknown, type PagingChannels} from '../paging/words';
+import {coverageReason, pagingChannels, pagingLine, pagingSender, standingUnknown, type PagingChannels} from '../paging/words';
 import {pagingSnapshot} from '../paging-store';
 import type {Bindings} from '../auth.server';
 
 declare const __ONCALL_RELEASE__: Pick<Readiness['release'],'package'|'version'>;
 
-// Channel configuration can show paging is on. Live delivery still needs field proof.
-function pagingRow(row:MatrixRow,channels:PagingChannels,line:string):MatrixRow {
- const active=pagingEnabled(channels);
- const evidence=channels.text==='on'
+const unknownChannels='Channel history is unavailable. Check the configured senders and keep your other pager.';
+// A configured relay can be tried before it has confirmed availability.
+function coverage(channels:PagingChannels|null,line:string):Readiness['pagerCoverage'] {
+ if(!channels)return {state:'unproven',paging:'unknown',sender:null,reason:unknownChannels};
+ const sender=pagingSender(channels),reason=coverageReason(channels,line);
+ if(sender==='none' && channels.text!=='not-configured')return {state:'unproven',paging:'unknown',sender:null,reason};
+ return {state:'unproven',paging:sender==='none'?'off':'on',sender,reason};
+}
+function pagingRow(row:MatrixRow,channels:PagingChannels|null,line:string):MatrixRow {
+ if (!channels) return {...row,state:'unproven-live',evidence:{kind:'none',reference:null},limitation:unknownChannels};
+ const active=channels.email!==null || channels.text!=='not-configured';
+ const evidence=channels.text!=='not-configured'
   ? {kind:'maintained-journey' as const,reference:'tests/paging-sender.mjs'}
   : channels.email ? {kind:'none' as const,reference:null} : row.evidence;
  return {...row,state:active?'unproven-live':'off',evidence,limitation:`${pagingChannels(channels)} ${line}`};
@@ -28,14 +37,16 @@ const standingLine=(env:Bindings,now:number)=>pagingSnapshot(env.DB).then(({work
 
 /** Native readiness projection; each door retains its own current authority and read audit. */
 export async function assembleReadiness(env:Bindings,now=Date.now(),ownerSignedIn=false):Promise<Readiness> {
-  const channels=await readPagingChannels(env.DB,env);
-  const [release,signals,mail,line]=await Promise.all([readinessMatrix(env.DB),readinessSignals(env.DB,now,channels),observeSignInMail(env),standingLine(env,now)]);
+  const channels=await readPagingChannels(env.DB,env).catch(()=>null);
+  const contact=scheduledContact(env.DB,now,pagingInputs(env));
+  const [release,signals,mail,line,scheduled]=await Promise.all([readinessMatrix(env.DB),readinessSignals(env.DB,now,channels,contact),observeSignInMail(env),standingLine(env,now),contact]);
   const matrix=release.map(row=>row.id==='paging'?pagingRow(row,channels,line):row);
-  const complete=mail.state!=='unavailable'&&!signals.some(row=>row.state==='unavailable')&&!matrix.some(row=>row.observation?.state==='unavailable');
-  return {observedAt:new Date(now).toISOString(),complete,
+  const complete=!!(channels && scheduled.alertChecks && scheduled.pages && scheduled.responseEvents)
+   && mail.state!=='unavailable'&&!signals.some(row=>row.state==='unavailable')&&!matrix.some(row=>row.observation?.state==='unavailable');
+  return {observedAt:new Date(now).toISOString(),complete,scheduledContact:scheduled,
    release:{...__ONCALL_RELEASE__,deployment:deploymentHealth(env).deployment},matrix,signals,
    installation:installationChecklist(matrix,mail,hostingChecks(env,signals,ownerSignedIn)),
-   pagerCoverage:{state:'unproven',paging:pagingEnabled(channels)?'on':'off',sender:pagingSender(channels),reason:coverageReason(channels,line)}};
+   pagerCoverage:coverage(channels,line)};
 }
 
 export function installReadiness(api:any) {

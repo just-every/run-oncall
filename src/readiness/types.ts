@@ -30,9 +30,23 @@ export type InstallationDependency = {
 export type InstallationChecklist = {
  country: 'US'; reviewedOn: string; items: InstallationDependency[];
 };
+export type DueWork = {
+ pending: number; dueNow: number; dueByNextMinute: number;
+};
+export type WaitingPages = DueWork & {
+ withAttempts: number; sending: number; oldestWaitingAt: string | null;
+};
+export type ScheduledContact = {
+ nextMinute: string;
+ emailConfigured: boolean; textRelayConfigured: boolean;
+ alertChecks: DueWork | null;
+ pages: {email: WaitingPages; text: WaitingPages} | null;
+ responseEvents: (DueWork & {withAttempts: number; retryable: number}) | null;
+};
 export type Readiness = {
  observedAt: string; complete: boolean;
  release: {package: string; version: string; deployment: {sourceSha: string | null; fingerprint: string | null; versionId: string | null}};
  matrix: MatrixRow[]; signals: Signal[]; installation: InstallationChecklist;
- pagerCoverage: {state: 'unproven'; paging: 'on' | 'off'; sender: PagingSender; reason: string};
+ scheduledContact: ScheduledContact;
+ pagerCoverage: {state: 'unproven'; paging: 'on' | 'off' | 'unknown'; sender: PagingSender | null; reason: string};
 };
