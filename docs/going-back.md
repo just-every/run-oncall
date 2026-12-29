@@ -28,6 +28,8 @@ Put the notice date in a calendar, a month ahead. If one of these is still missi
 
 Starting a different version on the same store makes no paging attempt by itself. The next scheduled run can still retry an earlier page. Even with paging off, queued response events can go to approved integrations. Before switching versions, [check the waiting work in Readiness](readiness.md#before-your-shift).
 
+**Back to 0.5.101** requires no migration. Run the complete signed 0.5.101 release on the same stores and bindings. Refresh open clients. The next-run panel disappears. Check unanswered alerts and page logs for failures or skips and have an administrator inspect the integration outbox. Pending work can still run. Keep saved answers and schedules. Do not restore old data, replay events or resend pages.
+
 **Back to 0.5.100** requires no migration. Run 0.5.100 on the same stores and bindings. Keep saved answers, monitor events and rota edits. Check incident links and each open alert after answering. The older grouping can misstate who still needs an answer. Use the first accepted clear per alert generation for shifts and verify repeated rota times in UTC. Do not rewind data, repeat imports, replay acknowledgements or resend pages.
 
 **Back to 0.5.99** requires no migration. Keep the same stores and bindings. The saved rota still includes later changes to cover. The swap card shows only what was accepted, so check the rota timeline or calendar for the person on duty and any gaps. When a clock hour repeats, compare the offsets. Do not rewind the stores, repeat imports or resend pages.

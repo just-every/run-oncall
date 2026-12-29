@@ -1,3 +1,21 @@
+# 0.5.102 · 2026-12-29
+
+From **On call**, choose **check the next scheduled run** before taking a shift. If the primary page failed or was skipped, the next run could try the backup early, even when no retries are due. Check the alert’s page log now. The alert can still show the full saved wait. A sender’s acceptance clears that reason for an early check. Only an acknowledgment tells you someone answered.
+
+Readiness counts affected alerts once. The same alert may also have a later scheduled check. Keep the counts separate. If one retry time is unreadable, you can still see the other channel’s timing. A damaged creation time can leave both channels unknown.
+
+Approved integrations can receive response events even with email and text paging off. Readiness counts a claimed event once and shows an unresolved outcome while it is marked sending. The Outbox can still show Waiting just after a claim. Reload the page to check the latest recorded status. Refreshing sends nothing. Paging rules, schedules and linked acknowledgments are unchanged.
+
+### Upgrade from 0.5.101
+
+Keep the current release and a consistent backup. No migration is needed. Keep the same stores, bindings, grants and sender settings. Refresh clients and check Settings → Readiness. Startup can be quiet while the first scheduled run picks up earlier work. An unknown count or time does not mean the queue is empty. Keep the existing pager in service.
+
+If updating from 0.5.95 or earlier with an unanswered alert and a clock change in the next day, make sure someone has the alert first. Its next check can still be late. From 0.5.96 or earlier, export both periods again before comparing load on shared rotas.
+
+### Return to 0.5.101
+
+Run the complete signed 0.5.101 release on the same stores and bindings. Refresh open clients. The next-run panel disappears. Check unanswered alerts and page logs for failures or skips and have an administrator inspect the integration outbox. Pending work can still run. Keep saved answers and schedules. Do not restore old data, replay events or resend pages. Before going back past 0.5.95, read **Back to 0.5.94** in `docs/going-back.md` for incidents that have risen by themselves.
+
 # 0.5.101 · 2026-12-29
 
 Before you choose **Acknowledge**, check **Down together**. If Cache and Search belong to one declared incident, answering either acknowledges that incident even if the monitors now page separately. Follow the incident link to check its linked alerts. Separate incidents still need separate answers.
