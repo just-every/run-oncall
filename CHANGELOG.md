@@ -1,6 +1,6 @@
 # 0.5.103 · 2026-12-29
 
-The shift report could credit someone who never answered. When alerts page together for an outage, one answer covers them all. If Oncall could not tell the person who answered about a later alert, or that alert became worse, it ended the answer for that alert and paged again. The report still counted the ended answer. The alert page, the alert list and a service’s last answer could also name the first person after somebody else had really answered. This has been wrong since 0.5.91. An ended answer now counts for nobody, and the alert stays unanswered until somebody acknowledges it. An answer that still holds keeps its name and time, also after the alert closes. If an agent gave it, the report says so.
+The shift report could credit someone who never answered. When alerts page together for an outage, one answer covers them all. If Oncall could not tell the person who answered about a later alert, or that alert became worse, it ended the answer for that alert and paged again. The report still counted the ended answer. The alert page, the alert list and a service’s last answer could also name the first person after somebody else had really answered. This was wrong from 0.5.91 to 0.5.102. An ended answer now counts for nobody, and the alert stays unanswered until somebody acknowledges it. An answer that still holds keeps its name and time, also after the alert closes. If an agent gave it, the report says so.
 
 A page accepted on a second or later attempt now shows in the shift report at the time it was accepted, and belongs to the shift with that time. Before, it showed the time of the first attempt. An accepted page is still no proof that it woke anyone.
 
@@ -9,6 +9,8 @@ The comparison with your old pager is corrected too. When a new ticket joins an 
 When the clock goes back, choose **First** or **Second** for a cover time that occurs twice.
 
 Who is paged, and when, has not changed. Neither has any saved answer. Keep your existing pager in service.
+
+One existing test changed. `tests/oncall-agent-people.mjs` now reads the shift report one second after a retried page is accepted. Its clock stood still at that instant, and a report does not include its end time.
 
 ### Upgrade from 0.5.102
 

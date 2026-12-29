@@ -168,7 +168,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "77fd3a680865e76af658ecacd873caff3ee5daaa22524aa1f03782efcc1fcfb2",
+      "sha256": "d8586cb6f0ce8378548180584e12771afea1f7eb7decf49fd6370bfec530f347",
       "executable": false
     },
     "CLAUDE.md": {
@@ -1000,7 +1000,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "cce87b5358de01ba1cc1888a4cd466c6e7f0001ac66e98072acd9f0f5d53b91e",
+      "sha256": "a6595de7f8384b445630c531991d30bac7a3c47623d1dd14cc315fcd4e196ed9",
       "executable": false
     },
     "RELEASE.md": {
@@ -8464,7 +8464,7 @@
       "executable": false
     },
     "tests/oncall-agent-people.mjs": {
-      "sha256": "608e734c5ed39beacbeb59bfe0e0a65071aa1e22452469b3b08e704c0ecc9448",
+      "sha256": "3fe9c5a694c2552707c7276b73b7a2b17d12fd393b8ee773e19e9bb5fe590a4c",
       "executable": false
     },
     "tests/oncall-agent-quiet.mjs": {

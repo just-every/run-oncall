@@ -246,7 +246,7 @@ async function scenario(mode) {
     await cron(stamp+1000);await cron(stamp+70_000);await cron(stamp+75_000)
     assert.deepEqual(await standing(),{name:service.name,by:['email'],answered:null},'A page nobody answered proves nothing')
     assert.match((await json('/api/readiness')).pagerCoverage.reason,/Keep your other pager/)
-    if(mode==='owner'){await cron(stamp+130_000);assert.equal((await w.adopt()).status,200)}
+    if(mode==='owner'){await cron(stamp+130_000);await w.time(stamp+131_000);assert.equal((await w.adopt()).status,200)}
     const run=(await json('/api/on-call/notifications')).runs[0]
     assert.ok(run.records.some(r=>r.step===1&&r.person.id===owner.id),'Level one is the owner')
     const second=run.records.filter(r=>r.step===2&&r.person.id===person.id)
