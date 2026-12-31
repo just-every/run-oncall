@@ -474,6 +474,20 @@ With no sender, `projection` is `rules_only`. The plan assumes both channels and
 
 The owner can let in an agent they run themselves, such as Claude Code or Codex, without a Business account. Open **Agents**, then **Your own agent** (`/agents/keys`). Name the agent, choose what it may do, choose 1 to 90 days, and copy the key. Oncall shows a key once.
 
+On a fresh standalone installation, making the first key starts the default
+agent policy unless you already saved answers. **Look and work** can use its
+tools straight away. The default asks the owner about gated steps and money,
+sets no spending allowance and lets other actions run within the key’s access.
+Review **What this opens** or save your own answers in **Agents** first.
+Later keys share the installation’s policy.
+
+Updating Oncall leaves existing keys and saved answers, including every No,
+as they were. If there was already an agent key, a API client, or prior
+agent activity, making another key does not start the defaults. If a key still
+shows no tools because answers are missing, open **Agents**, review and save
+the policy, then reconnect. A linked Business still controls its policy.
+Pause, stopped keys and existing approvals keep their effect.
+
 | Access | What it opens |
 | --- | --- |
 | Look only | Reads services, coverage, incidents, follow-ups, policies, drills, templates, integrations, imports and access. This includes automation records and the private monitor address with the access described below. Every call that would write answers HTTP 403 `insufficient_scope`. |
