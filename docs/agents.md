@@ -482,7 +482,7 @@ Review **What this opens** or save your own answers in **Agents** first.
 Later keys share the installation’s policy.
 
 Updating Oncall leaves existing keys and saved answers, including every No,
-as they were. If there was already an agent key, a API client, or prior
+as they were. If there was already an agent key, an API client, or prior
 agent activity, making another key does not start the defaults. If a key still
 shows no tools because answers are missing, open **Agents**, review and save
 the policy, then reconnect. A linked Business still controls its policy.

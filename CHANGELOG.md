@@ -1,3 +1,31 @@
+# 0.5.104 · 2027-01-01
+
+**On a fresh installation, the first key you make for your own agent now works straight away.** Before, the agent connected and saw no tools until you had saved a page of answers under **Agents**. The agent was not told why, and the key page said only that the policy was not complete. Now making the first key on a standalone installation, one without a linked Business, starts the default agent policy.
+
+**What the default allows.** It asks you before steps marked as gated and before anything about money, and it sets no spending allowance. Everything else runs within what the key opens. **A Look and work key can therefore page the people on call and change schedules without asking you first.** A **Look only** key cannot write. Read **What this opens** on the key page before you choose, or save your own answers under **Agents** first. All keys of the installation share one policy.
+
+**An installation that already had keys stays closed until you answer.** If it already has an agent key, an API client, earlier agent activity, a pause or a linked Business, and no saved answers, neither the update nor another key opens anything. The key page says that the agent sees no tools. Open **Agents**, review the answers, save them and connect the agent again. An older installation that never had any of these gets the default with its first key.
+
+**Every answer you saved stays, including each No.** So do stopped keys, a pause, waiting approvals and the policy of a linked Business.
+
+Who is paged, and when, has not changed. This was tried with invented people and services, and no real page was sent. Keep your existing pager in service.
+
+### Upgrade from 0.5.103
+
+Keep the current release and a consistent backup. No migration is needed. Keep the same stores, bindings, grants and sender settings. Refresh open clients. Under **Agents**, check that your saved answers, your keys and every stop are as you left them. If a key shows no tools, review and save the answers there, then connect the agent again. Keep the existing pager in service.
+
+If updating from 0.5.102 or earlier, read shift reports again for any period since 0.5.91 in which alerts paged together, because names, answer times and unanswered counts can change. Run saved pager comparisons again.
+
+If updating from 0.5.95 or earlier with an unanswered alert and a clock change in the next day, make sure someone has the alert first. Its next check can still be late. From 0.5.96 or earlier, export both periods again before comparing load on shared rotas.
+
+### Return to 0.5.103
+
+Going back is for inspection. Stop Oncall and take a consistent backup. Open the complete signed 0.5.103 release on a stopped, isolated copy of the latest stores and bindings, with paging off. Keep all later answers, pages, schedules and keys. Do not restore old data over them, replay events or resend pages. Go forward to 0.5.104 or a repair on the latest state before you resume.
+
+**Going back does not undo keys or the policy.** If the first key started the default policy, 0.5.103 keeps it in force and that key goes on working, also to page people. Before you go back, open **Agents**, read the policy, and stop each key you do not want or pause all agents. The old fault returns: on a fresh installation a first key made with 0.5.103 shows no tools until you save the answers.
+
+Before going back past 0.5.95, read **Back to 0.5.94** in `docs/going-back.md` for incidents that have risen by themselves.
+
 # 0.5.103 · 2026-12-29
 
 The shift report could credit someone who never answered. When alerts page together for an outage, one answer covers them all. If Oncall could not tell the person who answered about a later alert, or that alert became worse, it ended the answer for that alert and paged again. The report still counted the ended answer. The alert page, the alert list and a service’s last answer could also name the first person after somebody else had really answered. This was wrong from 0.5.91 to 0.5.102. An ended answer now counts for nobody, and the alert stays unanswered until somebody acknowledges it. An answer that still holds keeps its name and time, also after the alert closes. If an agent gave it, the report says so.
